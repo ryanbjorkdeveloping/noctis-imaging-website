@@ -1,7 +1,7 @@
 import cv2
 import numpy as np
 
-image = cv2.imread("input_images/space_img.jpg")
+image = cv2.imread("input_images/rubin_img_sample.webp")
 
 gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
 
@@ -20,5 +20,5 @@ for i, contour in enumerate(contours):
     cv2.rectangle(image, (x, y), (x + w, y + h), (0, 255, 0), 2)
     print(f"Object {i}: x={x}, y={y}, w={w}, h={h}, area={area:.1f}px")
 
-cv2.imwrite("output_images/output_detected_space.jpg", image)
-print("Saved to output_detected_space.jpg")
+cv2.imwrite("output_images/rubin_img_sample.webp", image)
+print("Saved to rubin_img_sample.webp")
