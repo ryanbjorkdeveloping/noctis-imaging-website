@@ -23,14 +23,28 @@ Detect astronomical objects (stars, asteroids, etc.) in images using computer vi
 ## Project Structure
 ```
 astronomical_image_ai_detection/
-├── opencv_inference_testing.py   # Classical CV detection on space_img.jpg
-├── opencv_testing_different.py   # Galaxy + star detection on Rubin webp image
+├── opencv_testing_dark_vs_light.py   # Minimal threshold/contour detection template
+├── opencv_testing_blur_technique.py  # Multi-pass galaxy + star detection (Rubin webp)
+├── main.py                       # Thin launcher → runs the connector over input images
+├── close_up_object_detection/
+│   ├── __init__.py
+│   ├── detect_star_features.py     # Score a close-up image as "Star" or not
+│   ├── detect_planet_features.py   # Score/label each object as "Planet" or not
+│   ├── detect_asteroid_features.py # Score/label each object as "Asteroid" or not
+│   ├── detect_comet_features.py    # Score/label each object as "Comet" or not
+│   └── detect_galaxy_features.py   # Score/label each object as "Galaxy" or not
+├── connectors/
+│   └── id_all_close_samples.py     # Runs all 5 close-up detectors, picks the winner
+├── utilities/
+│   ├── __init__.py
+│   └── image_io.py                 # Shared image batch/CLI scaffolding (reusable)
 ├── notebook/
 │   └── rubin_static_img.ipynb    # Rubin/LSST notebook (RSP-only, not runnable locally)
 ├── yolo11n.pt                    # YOLO nano model weights (not committed)
 ├── input_images/                 # Source images (not committed)
 │   ├── space_img.jpg
 │   ├── asteroid_sample.jpeg
+│   ├── single_isolated_galaxy.jpeg
 │   └── rubin_img_sample.webp
 ├── output_images/                # Detection output images (not committed)
 │   ├── output_detected.jpg
@@ -48,20 +62,546 @@ astronomical_image_ai_detection/
 
 ## Current Scripts
 
-### `opencv_inference_testing.py`
-Classical brightness-threshold detection using OpenCV:
-1. Reads `input_images/space_img.jpg`
+### `opencv_testing_dark_vs_light.py`
+Minimal brightness-threshold detection template using OpenCV:
+1. Reads `input_images/rubin_img_sample.webp`
 2. Converts to grayscale
 3. Binary threshold at brightness > 20
 4. Finds external contours, skips area < 5px
 5. Draws green bounding boxes, prints detections to stdout
-6. Writes result to `output_images/output_detected_space.jpg`
+6. Writes result to `output_images/`
 
 **Status:** Working. Detects bright spots in space images without any model training.
 
 ---
 
-### `opencv_testing_different.py`
+### `close_up_object_detection/detect_star_features.py`
+`DetectStarFeatures` class — finds **every** round object (star + planets) in a
+close-up image and labels each Star / not. Handles multiple objects per image
+and batch-processing a whole folder.
+
+**Detection — `_detect_candidate_disks`** gathers round-disk candidates from two
+sources (no single detector catches everything):
+  - **Bright contour pass** (high thresholds 220/200/180) — isolates a luminous
+    star's core, which fuses into a low-roundness mega-blob at low thresholds.
+  - **Hough circles** (`cv2.HoughCircles`) — catches darker round planets, and a
+    bright full-frame star whose clipped contour fails the bright pass.
+  - Each candidate is **grown to its full disk** (`_grow_to_full_disk`) by snapping
+    to the low-threshold contour containing its center, so the limb (and flares)
+    sit inside the scored disk. `_dedupe_circles` drops overlaps. Candidates below
+    `MIN_RADIUS` (25px) or `MIN_ROUNDNESS` (0.6) are skipped (rejects nebula specks).
+  - `_set_current_disk` points the feature methods at one candidate (circular mask).
+
+**Appearance features (each returns [0,1], computed per candidate):**
+  - `detect_blob_brightness` — 95th-percentile brightness + fraction > 150
+  - `detect_blob_color` — dominant-hue concentration + color saturation
+  - `detect_surface_texture` — Laplacian variance over the eroded disk interior
+  - `detect_edge_flares` — fraction of very-bright pixels (>230) in the **bright-core limb annulus (0.62–0.78 R)**, scaled ×20. NOT the outer rim: the grow step expands the disk out to its full glow, burying a star's flares well inside the geometric edge, so the outer rim reads black for stars and bright-background for planets. At the core limb, a star's plasma flares register (~0.015 fraction) while planets/asteroids are near-zero (≤0.003–0.014) — this is the only band that separates them.
+
+**Decision — flares only.** `_score_current_disk` labels **Star iff `edge_flares ≥
+FLARE_STAR_THRESHOLD` (0.30)**. Instrumentation showed limb flares are the ONLY
+feature that separates a star from a reflective body: brightness/color/texture are
+all confounded (a sunlit reddish cratered planet is bright, warm, and "textured"
+too). The other three features are still computed/returned for inspection but do
+NOT drive the label.
+
+**Reported confidence (`combined_score`) is decoupled from the raw flare amount.**
+The PRESENCE of a clear flare is the star signal — a compact two-spot flare is as
+conclusive as a full ring (planets don't flare at all), and brightness/flare-area
+vary with camera. So once flare clears the threshold, confidence is mapped into a
+high **0.85–1.0 band** (lone star ~0.85, big-ring Sun → 1.0) rather than the small
+raw fraction. Below threshold, confidence = the raw (low) flare value so non-stars
+stay honestly low. This changes only the reported number, not the decision boundary.
+  - **HONEST LIMITATION:** a real star with weak/absent visible flares is, by
+    appearance alone, indistinguishable from a planet and is missed. Separating
+    that case needs the motion/kinematics approach or a trained model.
+
+**Methods:** `scoring_all()` → list of per-object results (`circle`, `features`,
+`combined_score`=flare score, `label`). `draw_results()` → boxes every object on
+one image (green=Star, red=not), saves `output_images/<input-stem>_star_detected.jpg`.
+
+**CLI:** `python close_up_object_detection/detect_star_features.py [target]`
+  - `target` = a **folder** → batch-processes every image in it (`process_folder`).
+  - `target` = a **single image** → processes just that file (`process_image`).
+  - Defaults to `input_images/` (the whole folder).
+
+**Status:** Working. Current results across all sample images:
+- `multiple_planets_and_a_star.jpg` → Sun = **Star** (1.000), all 4 detected planets = not-Star ✅
+- `star_close_up_example.jpg` → **Star** (0.852) ✅ (core-limb flare measurement; confidence in the high band)
+- `asteroid_sample.jpeg` → all not-Star (≤0.061) ✅
+- `space_img.jpg` / `rubin_img_sample.webp` → no qualifying disks detected ✅
+
+**Known gaps / caveats:** (1) The star-vs-planet flare margin is THIN — the single star's
+core-limb flare (~0.0155 fraction) sits just above the top planet (~0.0137); the ×20 scale
++ 0.30 threshold thread that gap but are calibrated on these specific images and could
+misfire on new ones. (2) Detection coverage misses some planets at frame edges / the ringed
+planet (Hough + bright-pass don't catch every object). More flaring-star and planet samples
+would harden the calibration.
+
+---
+
+### `close_up_object_detection/detect_planet_features.py`
+`DetectPlanetFeatures` class — **standalone** planet scorer, sibling to the star
+detector. Answers ONE question per object: *"is this a planet?"* It does NOT
+compare classes or vote across classes — that is the connector's job. It reports
+the raw `planet_score` AND a per-class verdict: labels **"Planet" iff
+`planet_score ≥ PLANET_THRESHOLD` (0.55)**, else label is None (consistent with
+the asteroid/comet detectors, so the connector can trust each detector's own
+label). The 0.55 floor passes clean flare-free round disks (sample planets score
+0.79–1.00) while rejecting the merged Sun mega-blob (~0.16).
+
+**Detection scaffold** is adapted from the star detector but uses a stricter,
+shape-honest roundness measurement (the star file's roundness was too lenient and
+let a jagged comet / cratered asteroid read as a perfect disk). Two candidate
+sources, both class-agnostic, with `MIN_RADIUS` (25):
+  - **Bright-contour pass** (thresholds 220/200/180) — roundness measured by
+    `_circularity` = `4π·area / perimeter²` on a `approxPolyDP`-simplified contour
+    (1.0 = perfect circle, collapses for spiky outlines). Gated at `MIN_ROUNDNESS`
+    (0.5). Replaces the old `area/(π r²)` fill ratio, which couldn't tell a jagged
+    shape (fill ~0.63) from a disk. `_grow_to_full_disk` snaps the bright core out
+    to its full glowing disk, keeping the candidate's own circularity on fallback.
+  - **Hough pass** — roundness measured by `_ring_roundness` (NOT circularity): walk
+    180 sectors around the fitted circle and count how many have a strong image
+    gradient in a thin annulus at the limb radius. Measures the FULL disk boundary,
+    so a phase-lit crescent planet (whose *bright* region is a sliver) still reads
+    round (~0.97–1.0) while a comet/asteroid limb only intermittently meets the
+    circle (~0.34–0.67). Gated at `MIN_RING_ROUNDNESS` (0.85).
+
+A local-contrast "blob pass" (third source) was TRIALED and REVERTED — see the
+Known gaps below; it produced empty-space false positives that no cheap feature
+could filter, and the project rule is that a missed planet beats a false positive.
+
+Each candidate carries its measured roundness as a 4th tuple element
+`(cx, cy, radius, roundness)` to scoring. `_dedupe_circles` treats two circles as
+the same object only when concentric AND comparable in size (center within the
+SMALLER radius of the pair) — keeping a tight distinct planet that merely overlaps
+a much larger blob, rather than letting a frame-spanning blob swallow it.
+
+**Lumpy-body suppression (`_suppress_inside_lumpy_body`)** — rejects a cratered
+asteroid (e.g. Vesta) being fragmented into many "planets." Hough fits a circle to
+each crater RIM, and a crisp rim scores high ring-roundness on its small radius, so
+craters survive as spurious disks. Fix: find the dominant object's footprint
+(`_dominant_footprint`, largest contour vs dark sky); if it is LARGE
+(≥ `LUMPY_BODY_MIN_RADIUS_FRAC` 0.35 of the min image dim) AND its own limb is NOT
+round (`_ring_roundness` < gate, ~0.49 for Vesta), every candidate sitting inside it
+is a surface feature and is dropped. A round dominant body (a real planet, or the
+Sun's bright core) passes the ring gate, so it is not treated as lumpy and is kept.
+
+**Planet score** combines the two signals the user named, into [0, 1]:
+```
+planet_score = 0.65 * edge_sharpness + 0.35 * roundness_score
+```
+  - **`detect_edge_sharpness` (weight 0.65, `PLANET_EDGE_WEIGHT`)** — the real
+    discriminator: a planet has a crisp, flare-free limb; a star flares. Inverse
+    of the star detector's flare measure: sample the core-limb annulus (0.62–0.78 R),
+    take fraction of very-bright (>230) pixels = `flare_fraction`, then
+    `edge_sharpness = 1 - clip(flare_fraction*20, 0, 1)`. Flaring object → ~0, clean
+    limb → ~1. The 20× scaling matches the star file so both agree on "a flare".
+  - **`detect_roundness_score` (weight 0.35, `PLANET_ROUND_WEIGHT`)** — graded
+    roundness: the candidate's measured roundness (circularity for bright-pass,
+    ring-support for Hough; both 1.0 for a perfect circle) mapped linearly from
+    `MIN_ROUNDNESS` (0.5) → 1.0 onto [0, 1].
+
+**Methods:** `scoring_all()` → list of per-object results (`circle`, `features`
+=`{edge_sharpness, roundness_score}`, `planet_score`, `label` = "Planet" when the
+score clears `PLANET_THRESHOLD`, else None). `draw_results()` → boxes ONLY
+Planet-labeled objects (blue), saves
+`output_images/<input-stem>_planet_detected.jpg`.
+
+**CLI:** `python close_up_object_detection/detect_planet_features.py [target]`
+(folder → batch, single image → one file; defaults to `input_images/`). Same shape
+as the star detector.
+
+**Status:** Working on the primary cases. **Design priority: a missed planet is
+acceptable, a FALSE POSITIVE is not** — detection is deliberately conservative.
+- `multiple_planets_and_a_star.jpg` → **4 real planets labeled Planet** (0.79–1.00)
+  with ZERO empty-space false positives; the merged Sun mega-blob (0.16) correctly NOT
+  a planet ✅. The dim blue planet, Saturn, and frame-clipped Mars are NOT detected
+  (see Known gaps) — accepted, because the only way found to catch them also boxed
+  empty colored nebula.
+- `asteroid_sample.jpeg` (Vesta) → **0 objects** ✅ — lumpy-body suppression rejects
+  the cratered asteroid that previously scored 0.82–1.00 as a planet (the reported bug).
+- `space_img.jpg` → no qualifying disks ✅.
+- `star_close_up_example.jpg` → **0 objects** — the Sun's bright core is suppressed as
+  "inside a lumpy halo." Acceptable for a *planet* detector (the Sun is not a planet),
+  but the mechanism is incidental, not a principled star rejection.
+- `rubin_img_sample.webp` → one merged-blob leak (r=33, roundness 0.405) clears 0.55
+  on edge_sharpness alone and is mislabeled **Planet 0.79** ✗ — the lone remaining leak.
+
+**Known gaps / WIP:** (1) **Frame-clipped, ringed, and dim planets are missed.** In
+`multiple_planets_and_a_star.jpg` the blue planet (dim, ring-support ~0.32), Saturn
+(rings break the circular limb, ~0.00), and Mars (clipped by the frame, ~0.15) all
+fall far below `MIN_RING_ROUNDNESS` (0.85). **A local-contrast blob pass was trialed
+to catch them but REVERTED**: the colored nebula has soft round glowy patches that
+mimic a planet, and NONE of four tested features (limb-roundness, color saturation,
+edge brightness-drop, interior solidity) separates those patches from real planets —
+the populations overlap — so it boxed empty space. Per the project rule (no false
+positives), these planets stay missed; catching them needs a fundamentally different
+detector (partial-arc / ellipse fitting, matched filtering). (2) The lone merged-blob
+leak above is a DETECTION-coverage gap (over-grown bright-pass blob passes on
+edge_sharpness despite low roundness), not a threshold issue.
+
+---
+
+### `close_up_object_detection/detect_asteroid_features.py`
+`DetectAsteroidFeatures` class — standalone asteroid scorer, sibling to the star
+and planet detectors. Finds every compact body in a close-up image (one image or
+a whole folder), scores each on the four asteroid factors the user named, and
+**highlights only the objects that clear the decision threshold** (labeled
+"Asteroid <confidence>"); non-asteroids get NO highlight, by requirement.
+
+**Detection scaffold — deliberately roundness-AGNOSTIC.** Unlike the planet/star
+detectors (Hough + a roundness gate), an asteroid is irregular and would be
+rejected by both, so candidates come from a single low-threshold (30) silhouette
+pass: threshold the body off the black sky, `MORPH_CLOSE` (7×7) to keep crater
+shadows from fragmenting it, take external contours above `MIN_RADIUS` (25). The
+key gate is **`MIN_FILL` (0.6)** — fraction of the bounding circle the contour
+fills. A real compact body fills ~0.80; a multi-object scene whose objects merge
+into one threshold blob fills far less (Sun-scene ~0.35, Rubin/observatory scene
+~0.53), so 0.6 rejects those merged-scene blobs (the false positives an earlier
+0.35 gate produced). Each candidate carries its measured **limb roughness**
+(`_limb_roughness` = radial-distance std/mean from the centroid). `_set_current_object`
+points the feature methods at one candidate via its filled CONTOUR mask (not a
+circle), so the lumpy silhouette is sampled faithfully.
+
+**Features (each returns [0,1]):**
+  - `detect_color_being_gray` (**weight 0.40**, the cleanest discriminator) — mean
+    HSV saturation over the footprint, mapped inversely (`GRAY_SAT_LOW` 0.12 →
+    `GRAY_SAT_HIGH` 0.40). Vesta ~0.00 saturation vs the Sun ~0.96 — a wide margin
+    that excludes every colored planet and the orange Sun.
+  - `detect_rocky_surface` (**weight 0.30**) — interior Laplacian variance over the
+    eroded footprint / `TEXTURE_NORM` (120). Vesta ~825 vs a smooth Sun disk ~54.
+  - `detect_rugged_edge` (**weight 0.18**) — carried-in limb roughness mapped
+    `ROUGH_SMOOTH` (0.065) → `ROUGH_JAGGED` (0.20). HONEST CAVEAT: this is a THIN
+    signal on the sample — Vesta is a fairly round asteroid (roughness ~0.076, vs a
+    true circle ~0.002 and the Sun's flaring limb ~0.056), so it scores only ~0.05
+    and is intentionally NOT the lead feature despite "rugged edge" being the user's
+    first-named factor. It earns its keep on genuinely jagged rocks.
+  - `detect_craters` (**weight 0.12**, lightest) — count of small Hough circles
+    whose centers lie inside the eroded interior / `CRATER_COUNT_NORM` (8). A real
+    positive cue, but noisy: solar granulation also produces Hough circles (the Sun
+    scores 1.0 here too), so it only corroborates — the gray/rocky features are what
+    actually reject the Sun.
+
+**Decision.** `scoring()` combines the four weighted features into `asteroid_score`
+and labels **"Asteroid" iff `asteroid_score ≥ ASTEROID_THRESHOLD` (0.55)**;
+otherwise label is None and no box is drawn. `combined`/confidence reported IS the
+raw weighted score (no remapping, unlike the star detector's band).
+
+**Methods:** `scoring_all()` → per-object results (`circle`, `bbox`, `features`,
+`asteroid_score`, `label`). `draw_results()` → boxes ONLY asteroid-labeled objects
+(cyan-gray), saves `output_images/<input-stem>_asteroid_detected.jpg`.
+
+**CLI:** `python close_up_object_detection/detect_asteroid_features.py [target]`
+(folder → batch, single image → one file; defaults to `input_images/`). Same shape
+as the sibling detectors.
+
+**Status:** Working across all sample images:
+- `asteroid_sample.jpeg` (Vesta) → **Asteroid 0.828** ✅ (gray 1.0, rocky 1.0,
+  craters 1.0; rugged honestly thin at 0.05). Clean margin over the 0.55 threshold.
+- `star_close_up_example.jpg` (Sun) → not asteroid (0.255) ✅ — gray 0.0 + low rocky
+  sink it well below threshold despite craters reading 1.0.
+- `multiple_planets_and_a_star.jpg` / `rubin_img_sample.webp` → 0 objects ✅ — the
+  merged-scene blobs are rejected by the 0.6 fill gate (no false positives).
+- `space_img.jpg` → 0 objects ✅.
+
+**Known gaps / caveats:** (1) Calibrated on ONE positive (Vesta, a fairly round,
+high-res asteroid) and the project's negatives — the gray + rocky margins are wide,
+but the rugged-edge window and crater scaling are essentially unvalidated against a
+JAGGED or low-res asteroid. (2) `detect_craters` fires on solar granulation; only
+its low weight + the gray/rocky features keep the Sun rejected — a busier or
+desaturated star could expose this. (3) Same merged-blob limitation as the planet
+detector: a real asteroid sitting inside a busy multi-object frame would be absorbed
+into a low-fill scene blob and dropped. More asteroid samples (jagged, low-res,
+in-scene) would harden the calibration.
+
+---
+
+### `close_up_object_detection/detect_comet_features.py`
+`DetectCometFeatures` class — standalone comet scorer, fourth sibling to the
+star/planet/asteroid detectors. Finds **every** object in a close-up image
+(one image or a whole folder), scores each on whether it could be a comet, and
+**highlights only objects that clear the decision threshold** (labeled
+"Comet <confidence>", magenta box); non-comets get NO highlight.
+
+**Why comets are different.** A star/planet/asteroid is a COMPACT, roughly-ROUND
+blob; a comet is a **directional streak with a brightness gradient** — a bright
+nucleus/head at one end and a fading tail "path" trailing off the other (the
+user's model: "a pathway, a bright-line shape, fading at one part while bright on
+the other end, the faded part following the bright end like a path"). The sibling
+detectors' gates (Hough circles, roundness floors, fill gates) would THROW A COMET
+AWAY, so the candidate finder uses the OPPOSITE filter.
+
+**Detection — `_detect_candidate_objects` (the "all objects" loop).** Threshold the
+sky away, MORPH_CLOSE small gaps, take every external contour above `MIN_RADIUS`
+(18px), roundness-AGNOSTIC. Each candidate carries its oriented geometry
+(`minAreaRect` → major/minor axis + the two long-axis endpoints). Key knob:
+**`THRESH` (90), a MID threshold**, isolates the comet's bright elongated SPINE
+(head + brightest tail core); a low threshold instead grabs the whole diffuse fan,
+which fuses into a near-round fat blob and destroys the elongation signal (measured
+on `comet_sighting.jpg`: th=28 → elong 1.36 round blob; th≈90 → elong ~2.85 the
+bright path emerges). **`CLOSE_KERNEL` (5)** is small on purpose — a large kernel
+re-fuses the comet back into a round blob.
+
+**Brightness profile — distance from the head.** The `minAreaRect` long axis is
+unreliable (set by the fat fan, not the head→tail direction), so brightness is
+binned by **distance from the HEAD** (`_head_distance_bins`): the head is the
+centroid of the brightest decile of the object's pixels (`HEAD_PERCENTILE` 90),
+and every mask pixel is binned by normalized distance from it. A comet falls off
+MONOTONICALLY from a bright head (measured ~204→91); a uniform trail stays flat; a
+limb-brightened star disk RISES outward; a wandering blob is non-monotonic.
+
+**Features (each returns [0,1]):**
+  - `detect_bright_line_shape` — ELONGATION: `major/minor` axis ratio, mapped on a
+    STEEP early-saturating ramp (`ELONGATION_MIN` 1.8 → `ELONGATION_FULL` 2.6). It
+    acts as a near-binary "is this a streak at all?" gate, NOT a magnitude — once
+    clearly elongated, more elongation must not let a thin trail outrank a real
+    comet on raw length.
+  - `detect_fading_end` — total normalized brightness DROP from the head ring to
+    the tail-tip ring, mapped by `FADE_FULL` (0.55, the comet's measured drop).
+  - `detect_bright_end` — the CLEAN MONOTONIC FALLOFF fraction
+    (`_monotonic_falloff`): fraction of adjacent head-distance rings that are
+    non-increasing. The single most comet-specific cue — "the faded part follows
+    the bright end like a path." Already [0,1], needs no scalar constant.
+  - `detect_pathway` — LINEARITY: oriented-box fill (`area/(major·minor)`), mapped
+    `PATH_FILL_LOW` (0.20) → `PATH_FILL_HIGH` (0.55). Weakest discriminator (a
+    round glow also fills its box), used only as a small bonus.
+
+**Decision — CONJUNCTIVE, not a weighted sum.** A comet must be BOTH a streak AND
+show a clean fade; a weighted sum fails (round blobs fade from center too; thin
+trails are elongated too). So `scoring` MULTIPLIES:
+```
+core        = bright_line_shape  *  (fading_end * bright_end)
+comet_score = core + W_PATHWAY (0.10) * pathway * core   # bonus, gated by core
+```
+Labeled **"Comet" iff `comet_score ≥ COMET_THRESHOLD` (0.60)**. Because the
+elongation term is a steep gate (~1.0 for any real streak), the FADE QUALITY
+(`fading_end * bright_end`) is what actually ranks streaks — the comet's perfect
+fade (1.0×1.0) beats a partial-fade trail (~0.63×0.71). NOTE: the legacy
+`W_BRIGHT_END/W_FADING_END/W_BRIGHT_LINE` constants are no longer used by the
+multiplicative `scoring` (kept only as documentation of feature ordering).
+
+**Methods:** `scoring_all()` → per-object results (`circle`, `bbox`, `features`,
+`comet_score`, `elongation`, `label`). `draw_results()` → boxes ONLY comet-labeled
+objects (magenta), saves `output_images/<input-stem>_comet_detected.jpg`.
+
+**CLI:** `python close_up_object_detection/detect_comet_features.py [target]`
+(folder → batch, single image → one file; defaults to `input_images/`). Same shape
+as the sibling detectors.
+
+**Status:** Working across all sample images:
+- `comet_sighting.jpg` → **Comet 1.000** ✅ — the ONLY object labeled, box spans
+  head + full fan tail; all background stars ignored.
+- `multiple_planets_and_a_star.jpg` / `rubin_img_sample.webp` / `space_img.jpg` /
+  `asteroid_sample.jpeg` / `star_close_up_example.jpg` → **0 comets** ✅. Closest
+  non-comet is an elongated bright trail in `space_img.jpg` at ~0.49 — well under
+  the 0.60 threshold (comet at 1.000 → wide margin).
+
+**Known gaps / caveats:** (1) Calibrated on a SINGLE positive (`comet_sighting.jpg`,
+a bright classic comet) + the project's negatives; thresholds may not generalize to
+faint or oddly-oriented comets. (2) A faint, TAIL-LESS comet collapses to a fuzzy
+dot in a still — the geometric features have nothing to grab; that case needs
+multi-frame motion, not single-image appearance. (3) Color (green/blue coma) and
+texture are intentionally NOT load-bearing (exposure/processing dependent), like the
+asteroid detector's craters. More comet samples (faint, varied orientation) would
+harden the calibration.
+
+---
+
+### `close_up_object_detection/detect_galaxy_features.py`
+`DetectGalaxyFeatures` class — fifth sibling to the star/planet/asteroid/comet
+detectors. Answers ONE question per object: *"is this a galaxy?"* A galaxy is a
+**large, diffuse, smoothly-fading glow** — the opposite of the compact bright disks
+the other detectors find — so it uses an OPPOSITE candidate finder and its own
+features. Reports `galaxy_score` and labels **"Galaxy" iff `galaxy_score ≥
+GALAXY_THRESHOLD` (0.80)**, else label is None (no highlight).
+
+**Detection — `_detect_candidate_disks` (blur technique, NOT Hough/roundness).**
+A galaxy is dim and not reliably round, so the disk/roundness gates of the other
+detectors would throw it away. Instead: heavy Gaussian blur (`BLUR_AMOUNT` 51) — a
+low-pass filter that ERASES sharp stars but KEEPS diffuse galaxies — then a LOW
+threshold (`THRESHOLD` 30) to catch faint glow, `findContours`, and `cv2.fitEllipse`
+on each contour (≥5 points, area ≥ `MIN_AREA`). Roundness-AGNOSTIC. Each candidate is
+a fitted ellipse `((cx,cy),(major,minor),angle)` — one fit yields center, size, AND
+the axis ratio for the elliptical-shape feature. `_set_current_object(ellipse)` fills
+the per-candidate scratchpad (filled-ellipse mask, center, major/minor/angle, bbox).
+  - **Frame-fraction gate (`MIN_FRAME_FRAC` 0.15 / `MAX_FRAME_FRAC` 0.70)** — the key
+    false-positive control. Busy star-fields otherwise emit 7–11 junk blobs; gating each
+    candidate's ellipse-area/frame-area to [0.15, 0.70] kills the tiny star-field specks
+    (frac < 0.15) AND the whole-frame merged-scene blob (e.g. Rubin's frac ≈ 1.005), so
+    busy images collapse from many candidates to ~0–1. Attacks the root cause (too many
+    candidates) rather than masking it with the threshold.
+
+**Features (each returns [0,1], per candidate):**
+  - `detect_ratio_diffusion` (**weight 0.15**, `W_SIZE`) — DIFFUSENESS: area of pixels
+    above a LOW threshold ÷ area above a HIGH threshold, both masked to the object
+    (`LOW_THRESH` 30 / `HIGH_THRESH` 120, mapped by `DIFFUSE_FULL` 4.0). A galaxy spreads
+    light into dim outskirts (big ratio); a compact body's light is all in the core
+    (ratio ≈ 1). Rejects asteroids/planets well (asteroid 0.08), but does NOT separate a
+    galaxy from a flaring star (the Sun's corona is diffuse too — Sun scored 1.0 here).
+  - `detect_bright_center` (**weight 0.65**, `W_CENTER`, the LEAD feature) — RADIAL
+    FALLOFF: bin the object's pixels into `N_RINGS` (8) by distance from center, take mean
+    brightness per ring, score the fraction of adjacent rings that are non-increasing
+    (monotonic dimming outward). The ONLY feature that separates a galaxy from a flaring
+    star: the galaxy glides smoothly down (0.86); the Sun's flare ring spikes brightness
+    UP, breaking monotonicity (0.57). Already [0,1].
+  - `detect_soft_edge` (**weight 0.15**, `W_SOFT`) — EDGE SOFTNESS: erode/dilate the mask
+    (`EDGE_KERNEL` 9) to carve a thin ring just inside vs. just outside the limb; the
+    brightness DROP across it is big for a hard planet edge, small for a galaxy's fade.
+    Mapped inversely (`1 - clip(drop/DROP_FULL, 0, 1)`, `DROP_FULL` 80). Weak on the
+    samples — the blur finder never isolates an individual hard-edged planet to test it on.
+  - `detect_elliptical_shape` (**weight 0.05**, `W_ELLIPSE`, weakest) — `max(major,minor) /
+    min(major,minor)` axis ratio (max/min because `fitEllipse` does NOT guarantee major >
+    minor), mapped 1.0→`ELLIPSE_FULL` (2.0). A bonus cue for edge-on galaxies; ≈0 on the
+    only (face-on, round) galaxy sample.
+
+**Decision — weighted sum** (`galaxy_scoring`, mirrors the planet/asteroid pattern):
+```
+galaxy_score = 0.15·ratio_diffusion + 0.65·bright_center
+             + 0.05·elliptical_shape + 0.15·soft_edge
+```
+Weighted HARD toward `bright_center` (0.65) because it is the only galaxy-vs-star
+separator; `ratio_diffusion` (0.15) supports it by killing compact bodies; the other
+two are light bonuses. Labeled **"Galaxy" iff `galaxy_score ≥ 0.80`**.
+
+**Methods:** `scoring_all()` → per-object results (`features`, `galaxy_score`, `label`,
+`bbox`). `draw_results()` → boxes ONLY Galaxy-labeled objects (cyan), saves
+`output_images/<input-stem>_galaxy_detected.jpg`.
+
+**Status:** Working across all sample images (GALAXY_THRESHOLD = 0.80):
+- `single_isolated_galaxy.jpeg` → **Galaxy 0.816** ✅ (ratio_diffusion 0.73, bright_center
+  0.86, soft_edge 0.96; elliptical 0.11 since it's face-on).
+- `star_close_up_example.jpg` (Sun) → not galaxy (0.664) ✅ — bright_center 0.57 sinks it.
+- `asteroid_sample.jpeg` → not galaxy (0.671) ✅ — ratio_diffusion 0.08 sinks it.
+- `comet_sighting.jpg` / `rubin_img_sample.webp` → **0 candidates** ✅ — frame-fraction gate
+  rejects them before scoring.
+- `multiple_planets_and_a_star.jpg` → not galaxy (top 0.726) ✅.
+- `space_img.jpg` → not galaxy (0.781, just under 0.80) ✅ — no false positive (the
+  connector then reports it as the generic "Object").
+
+**Known gaps / caveats:** (1) **Thin margin** — galaxy 0.816 vs space_img 0.781 is only
+0.035; calibrated on ONE galaxy positive + the project's negatives, so 0.80 threads a narrow
+gap and could misfire on new star-fields. (2) `bright_center` carries almost all the signal;
+`soft_edge`/`elliptical_shape` are near-unused on these samples (no hard-edged-planet or
+edge-on-galaxy candidate to exercise them). (3) Single-image appearance can't fully separate a
+galaxy from any bright-center-soft-fade fuzzy blob — more galaxy samples (and Rubin-field
+access for distant galaxies) would harden it. (4) The file still ends with a temporary
+`__main__` probe instead of a real `process_image`+`run_cli` CLI, so unlike its siblings it is
+not yet runnable standalone (it IS fully usable via the connector / `main.py`).
+
+---
+
+### `utilities/image_io.py`
+Shared, reusable image batch/CLI scaffolding — the plumbing every close-up
+detector (and the connector) needs, factored out of the four detector files where
+it used to be copied verbatim. Provides:
+  - `IMAGE_EXTS` — accepted image extensions.
+  - `list_images(folder)` — sorted image filenames in a folder.
+  - `process_folder(folder, process_image_fn)` — batch-run a per-image function.
+  - `run_cli(process_image_fn, default="input_images")` — the standard CLI:
+    a folder arg → batch every image; a single image arg → process that file;
+    no arg → the `input_images/` default.
+
+Each detector/connector keeps its OWN `process_image(path)` (per-class print
+formatting differs) and ends with `run_cli(process_image)` instead of a copied
+`__main__` block. Scripts run from the project root insert the root onto
+`sys.path` (a one-line bootstrap above the import) so `utilities` resolves even
+though the script's own directory is what lands on `sys.path`.
+
+**Status:** Working. All five detectors and the connector import from it; no
+detector still defines its own `IMAGE_EXTS`/`process_folder`/`__main__` loop.
+(The galaxy detector consumes the same scaffolding via the connector but does not
+yet wire its own standalone `run_cli` CLI — see its Known gaps.)
+
+---
+
+### `main.py`
+Thin top-level launcher — the project's single entry point. Holds NO logic: it
+imports the connector's `process_image` and the shared `run_cli`, and runs
+`run_cli(process_image)`. So `python main.py [target]` drives the FULL identifier
+(all five detectors → one verdict per image) over a folder (batch) or a single image,
+defaulting to `input_images/`. All the real work lives in the connector and detectors;
+`main.py` is just the door.
+  - **CLI:** `python main.py` (all of `input_images/`), or
+    `python main.py input_images/single_isolated_galaxy.jpeg` (one image).
+  - **Gotcha avoided:** it imports `process_image` ONLY from the connector. Importing the
+    same name from a detector too would silently overwrite it (last import wins) and run
+    that single detector instead of the connector — keep `main.py`'s imports connector-only.
+
+**Status:** Working. `python main.py` reproduces the connector's full run across all 7
+sample images, galaxy detector included.
+
+---
+
+### `connectors/id_all_close_samples.py`
+`IdAllCloseSamples` class — the **connector** that ties the five close-up
+detectors together to identify what an object actually IS (the per-class detectors
+only each score ONE class). Imports helpers from `utilities/`; the connector logic
+lives only here. Adding a detector is 3 lines: an import, a `DETECTORS` tuple
+`(Class, score_key, label)`, and a `CLASS_COLORS` entry — the connector loop is
+class-agnostic. The galaxy detector was wired in exactly this way
+(`(DetectGalaxyFeatures, "galaxy_score", "Galaxy")`, color cyan `(255,255,0)`).
+
+**Strategy — identify EVERY object, plus a top prediction.** Runs all five
+detectors on the image and gathers every detection. It does NOT re-implement
+thresholds: a detection's own `label` is non-None only when that detector's
+threshold was met (star 0.30 flare, planet 0.55, asteroid 0.55, comet 0.60,
+galaxy 0.80), so the connector trusts each detector's verdict. A multi-body scene (a star WITH
+planets around it) is fully labeled — every cleared detection becomes an identified
+object tagged with its class; where two detectors claim the SAME physical object
+(overlapping boxes) the higher score wins it, so each object is reported once.
+**If NO detector clears any threshold**, the strongest detection is still
+highlighted but labeled the generic **"Object"** (something is there, but no class
+is confident) — per the user's requirement.
+
+**Methods:**
+  - `extract_close_up_detection_scripts()` → flat list of detection dicts
+    (`class`, `score`, `cleared`, `bbox`) across all five detectors.
+  - `identify_all_objects(detections=None)` → ALL distinct objects, each a
+    detection dict with a `prediction` field; cross-detector overlaps merged to one
+    object apiece (highest score wins). This is what labels the planets AND the star
+    in a multi-body frame.
+  - `determine_highest_scoring_caliber(detections=None)` → the single top-scoring
+    cleared detection (its class, or "Object" if none cleared) — the image's
+    headline prediction; None if nothing was detected at all.
+  - `draw_results(objects)` → boxes EVERY identified object colored by class
+    (green=Star, blue=Planet, cyan-gray=Asteroid, magenta=Comet, cyan=Galaxy,
+    amber="Object"), saves `output_images/<input-stem>_identified.jpg`.
+
+**CLI:** `python connectors/id_all_close_samples.py [target]` (folder → batch,
+single image → one file; defaults to `input_images/`).
+
+**Status:** Working across the sample images (now with the galaxy detector wired in;
+verified end-to-end via `python main.py`):
+- `single_isolated_galaxy.jpeg` → **1 Galaxy** (0.82) ✅ — the galaxy detector fires here
+  and ONLY here.
+- `star_close_up_example.jpg` → **1 Star** (0.85) ✅
+- `multiple_planets_and_a_star.jpg` → **1 Star + 3 Planets** ✅ — the star AND the
+  planets around it are all boxed (top prediction Star 1.00) with NO empty-space false
+  positives. Saturn, the blue planet, and frame-clipped Mars are missed (planet
+  detector's ring-roundness limitation — a deliberate no-false-positive tradeoff,
+  documented above).
+- `asteroid_sample.jpeg` → **1 Asteroid** (0.83) ✅
+- `comet_sighting.jpg` → **1 Comet** (1.00) ✅
+- `space_img.jpg` → **Object** (best 0.78, as Galaxy but below 0.80) ✅ — fallback fires;
+  the galaxy detector held the line (no false positive), the connector named the leftover
+  "Object". (The headline number rose from the old 0.49 because the galaxy detector is now
+  the strongest non-cleared candidate here.)
+- `rubin_img_sample.webp` → **1 Planet** (0.79) ✗ — inherits the planet detector's
+  lone merged-blob leak (see that detector's Known gaps); the only miss. The galaxy detector
+  contributes 0 candidates here (frame-fraction gate rejects the whole-frame blob).
+
+**Known limitation — cross-class score scales differ.** The star detector reports
+a 0.85–1.0 confidence band on a pass while planet/asteroid/comet report raw
+weighted scores, so comparing raw scores across classes is only roughly fair. On
+the current one-object-per-image samples each image has a single dominant true
+class that clears only its own threshold, so contests are rare; once images
+contain multiple competing real objects, the scores should be normalized to a
+common scale before comparison.
+
+---
+
+### `opencv_testing_blur_technique.py`
 Two-pass galaxy + star detection on `input_images/rubin_img_sample.webp`:
 
 **Pass 1 — Galaxy detection:**
@@ -86,15 +626,31 @@ Two-pass galaxy + star detection on `input_images/rubin_img_sample.webp`:
 
 ## What's Not Built Yet
 - YOLO inference script using `yolo11n.pt` (weights are present, no script yet)
+- **Cross-class score normalization** — the multi-class decision layer now exists
+  (`connectors/id_all_close_samples.py`), but it compares per-class scores on
+  different scales (star's 0.85–1.0 band vs raw planet/asteroid/comet/galaxy). Normalizing
+  to a common scale is needed before it can fairly arbitrate images with multiple
+  competing real objects.
+- `detect_galaxy_features.py` standalone CLI — the file still ends with a temporary
+  `__main__` probe; give it a real `process_image` + `run_cli` (+ sys.path bootstrap) to
+  match its siblings. It is already fully usable via the connector / `main.py`.
+- More galaxy samples (and Rubin-field access for distant galaxies) to widen the galaxy
+  detector's thin 0.80 margin (currently 1 positive: galaxy 0.816 vs space_img 0.781).
+- Fix the planet detector's merged-blob leak (the connector's one miss on
+  `rubin_img_sample.webp`) — a detection-coverage gap, not a threshold issue.
+- More close-up star + planet/asteroid samples to widen `detect_star_features.py`'s thin calibration margin (currently tuned on 1 positive + 1 hard negative)
 - Training pipeline / custom dataset
-- Multi-image batch processing
 - Any evaluation metrics (mAP, precision/recall)
-- CLI interface or config file
+- Config file (detectors/connector have a simple CLI arg; thresholds are hardcoded)
 
 ---
 
 ## Dev Notes
 - Activate the venv: `source .venv/bin/activate`
-- Run detection: `python opencv_inference_testing.py`
+- Run a single-class detector, e.g.: `python close_up_object_detection/detect_star_features.py`
+  (note: the galaxy detector has no standalone CLI yet — reach it via the connector/`main.py`)
+- Run the full identifier (all 5 detectors → one verdict per image), either:
+  `python main.py [folder-or-image]`  or  `python connectors/id_all_close_samples.py [folder-or-image]`
+- Run scripts from the PROJECT ROOT so the `utilities` import resolves.
 - Model weights (`*.pt`, `*.pth`, `*.onnx`) are gitignored — do not commit them
 - Input/output image directories are also gitignored
