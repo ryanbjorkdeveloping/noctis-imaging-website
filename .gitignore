@@ -41,3 +41,7 @@ output_images/
 # Environment variables
 .env
 .env.*
+!.env.example
+
+# ZTF downloaded data (large FITS files)
+ztfdata/

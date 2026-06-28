@@ -18,6 +18,14 @@ Detect astronomical objects (stars, asteroids, etc.) in images using computer vi
 - **Ultralytics** 8.4.67 (`ultralytics`, `ultralytics-thop`) — YOLO model training/inference
 - **YOLO model weight:** `yolo11n.pt` (nano variant, at project root; excluded from git via `.gitignore`)
 
+### Stage-1 ZTF data pipeline (added for the time-series sky-image work)
+- **ztfquery** 1.28.0 — queries IRSA (ZTF data server at NASA/IPAC) and downloads ZTF FITS images
+- **astropy** 8.0.0 — reads FITS files + their WCS (pixel↔sky coordinate map); pulls in `astropy-iers-data`, `astropy-healpix`
+- **reproject** 0.21.0 — WCS-based resampling of images onto a common pixel grid (the alignment step)
+- **photutils** 3.0.0 — source detection (find stars to verify alignment)
+- **python-dotenv** 1.2.2 — loads `.env` into env vars so `ztfquery` sees `$ZTFDATA`
+- **`$ZTFDATA`** — env var (set from `.env`) pointing at the `ztfdata/` download folder (see Stage 1 section below)
+
 ---
 
 ## Project Structure
@@ -26,6 +34,10 @@ astronomical_image_ai_detection/
 ├── opencv_testing_dark_vs_light.py   # Minimal threshold/contour detection template
 ├── opencv_testing_blur_technique.py  # Multi-pass galaxy + star detection (Rubin webp)
 ├── main.py                       # Thin launcher → runs the connector over input images
+├── config.py                     # Loads .env → sets $ZTFDATA before ztfquery is imported (Stage 1)
+├── .env                          # ZTFDATA path (gitignored, not committed)
+├── .env.example                  # Committed template for .env (no secrets)
+├── ztfdata/                      # ZTF FITS download folder ($ZTFDATA target; gitignored)
 ├── close_up_object_detection/
 │   ├── __init__.py
 │   ├── detect_star_features.py     # Score a close-up image as "Star" or not
@@ -39,7 +51,10 @@ astronomical_image_ai_detection/
 │   ├── __init__.py
 │   └── image_io.py                 # Shared image batch/CLI scaffolding (reusable)
 ├── notebook/
-│   └── rubin_static_img.ipynb    # Rubin/LSST notebook (RSP-only, not runnable locally)
+│   ├── rubin_static_img.ipynb    # Rubin/LSST notebook (RSP-only, not runnable locally)
+│   ├── ztf_image_grabbing.ipynb  # Stage 1: query IRSA + download ZTF sciimg.fits sequence
+│   └── ztfdata_stage1_alignment.ipynb  # Stage 1: reproject epochs onto a common grid + verify
+├── stage1_ztf_handoff_briefing.md  # Stage-1 design/context (ZTF pipeline plan)
 ├── yolo11n.pt                    # YOLO nano model weights (not committed)
 ├── input_images/                 # Source images (not committed)
 │   ├── space_img.jpg
@@ -624,6 +639,76 @@ Two-pass galaxy + star detection on `input_images/rubin_img_sample.webp`:
 
 ---
 
+## Stage 1 — ZTF Time-Series Pipeline (NEW work, separate from the close-up detectors)
+
+A second, parallel track has begun: a machine-learning pipeline that compares **time-series
+sky images** (multiple epochs of the same sky patch) to find asteroids, meteors, satellites,
+and transients. The data source is the **Zwicky Transient Facility (ZTF)**, served free by
+**IRSA** at NASA/IPAC. Full design context lives in `stage1_ztf_handoff_briefing.md`. The
+pipeline is framed in stages (a teaching scaffold, not universal terminology); **Stage 1 =
+registration/alignment** — line up multiple epochs onto a common pixel grid so fixed stars
+land on identical pixels (the trustworthy reference frame for later difference imaging).
+
+**This is unrelated to the OpenCV close-up detectors above** — those classify a single
+close-up image of one object; this track aligns wide-field survey frames across time. They
+share the repo and venv, not code.
+
+### Environment setup (DONE — verified end-to-end)
+The local environment to download + work with ZTF data is fully configured:
+- **`config.py`** (project root) — the config loader. Runs `load_dotenv()` to read `.env`,
+  validates `ZTFDATA` is set (raises a helpful error if not), and `mkdir`s the download
+  folder. **CRITICAL: import this FIRST in any ZTF script** (`import config` before any
+  `ztfquery` import). `ztfquery` reads `$ZTFDATA` *at import time*; loading `.env` first is
+  what makes it resolve to the project's `ztfdata/` instead of ztfquery's `./Data/` default.
+  It ALSO installs a **NumPy compat shim** (`np.in1d = np.isin`): ztfquery 1.28.0 calls
+  `np.in1d`, removed in NumPy 2.0, which crashes its post-download file-check on our NumPy
+  2.x. The shim restores the old name (identical to `np.isin`) — no NumPy downgrade, so the
+  OpenCV detectors are unaffected. Guarded by `hasattr`, so it's a no-op on older NumPy.
+- **`.env`** (gitignored) — holds only `ZTFDATA=<abs path to ztfdata/>`. IRSA credentials are
+  NOT stored here.
+- **`.env.example`** (committed) — placeholder template. `.gitignore` ignores `.env` and
+  `.env.*` but has a `!.env.example` negation so the template is tracked.
+- **`ztfdata/`** (gitignored) — the `$ZTFDATA` download target; ztfquery fills it with FITS.
+- **IRSA auth** — a free IRSA account is required to download. `ztfquery` prompts for the
+  login on the **first** `download_data` call, then caches it **encrypted under `~/.ztfquery`**
+  (so it's never in `.env` or the repo).
+- **Verified:** `python -c "import config; from ztfquery.io import LOCALSOURCE; print(LOCALSOURCE)"`
+  prints the project's `ztfdata/` path — `.env` → `config.py` → `$ZTFDATA` → ztfquery all connect.
+
+### Stage-1 pipeline — COMPLETE (two notebooks, run end-to-end & verified)
+
+**`notebook/ztf_image_grabbing.ipynb` — data acquisition.** Queries IRSA and downloads a
+ZTF epoch sequence. Flow: (1) setup — `import config` first, then ztfquery/astropy; (2) pick
+a target field (RA 150, Dec 2 — a well-observed equatorial field; `zr` filter); (3)
+`load_metadata` → 1105 available images (a pandas DataFrame); (4) narrow to ONE pixel grid by
+grouping on `(field, ccdid, qid)` and keeping clean frames (`infobits==0`) → field 468 / ccd 3
+/ qid 2 had 861 clean epochs; (4b) slice to the first `N_EPOCHS=5` by `obsjd`; (5)
+`download_data("sciimg.fits", indexes=...)` (NOT by reassigning the read-only `metatable`) →
+5 `sciimg.fits` into `ztfdata/sci/...`; (6) verify one FITS with astropy (header/WCS; center
+pixel maps back to ~RA 150, Dec 2). **Gotchas hit & solved:** IRSA password with `&` broke
+ztfquery's unencoded login URL (reset password, no URL-special chars); `np.in1d` removed in
+NumPy 2.0 (fixed by the `config.py` shim); `ipywidgets` needed for `show_progress`.
+
+**`notebook/ztfdata_stage1_alignment.ipynb` — registration/alignment (the Stage-1 deliverable).**
+Aligns the 5 downloaded epochs onto a common grid and PROVES it. Flow: (1) setup + glob the 5
+`sciimg.fits`; (2) load each as a `(data, wcs, name)` triple (`data.astype(float)`); (3) choose
+the reference = SHARPEST frame (lowest `SEEING` header value, `np.argmin`; seeing ranged
+1.75–3.45 arcsec, ref = the 1.752 frame) — its WCS+shape define the target grid; (4) **the
+alignment step** — `reproject_interp((data, wcs), ref_wcs, shape_out=ref_shape)` redraws each
+image onto the reference grid (reference → 0 NaN; others → small edge-only NaN ≤~2% from their
+pointing offset); (5) stack with `np.nanmean` and view → sharp single star points (not smeared);
+(6) **verify** — subtract two aligned frames → static stars CANCEL to flat gray with NO dipoles
+= alignment proven. The surviving residuals (seeing-profile diffs, real variables) are a preview
+of Stage 2 difference imaging.
+
+**Method note:** alignment is **WCS-based** (`reproject`), using the Gaia-solved WCS already in
+each header — NO source/star detection. `astroalign` (star-pattern matching) is the fallback for
+when a WCS is missing/untrustworthy, not needed here. Both notebooks require the `astro-ztf`
+venv kernel and `import config` first. The aligned stack is currently in-memory only (not yet
+written to disk — a natural next step for Stage 2 to consume).
+
+---
+
 ## What's Not Built Yet
 - YOLO inference script using `yolo11n.pt` (weights are present, no script yet)
 - **Cross-class score normalization** — the multi-class decision layer now exists
@@ -654,3 +739,9 @@ Two-pass galaxy + star detection on `input_images/rubin_img_sample.webp`:
 - Run scripts from the PROJECT ROOT so the `utilities` import resolves.
 - Model weights (`*.pt`, `*.pth`, `*.onnx`) are gitignored — do not commit them
 - Input/output image directories are also gitignored
+- **ZTF (Stage 1):** any script using `ztfquery` must do `import config` BEFORE importing
+  ztfquery (load order — see the Stage 1 section). Verify the env is wired with:
+  `python -c "import config; from ztfquery.io import LOCALSOURCE; print(LOCALSOURCE)"` →
+  should print the project's `ztfdata/` path.
+- The first ZTF `download_data` call prompts for the IRSA login once, then caches it
+  encrypted under `~/.ztfquery`. `ztfdata/` and `.env` are gitignored; `.env.example` is committed.
