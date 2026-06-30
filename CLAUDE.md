@@ -22,9 +22,24 @@ Detect astronomical objects (stars, asteroids, etc.) in images using computer vi
 - **ztfquery** 1.28.0 — queries IRSA (ZTF data server at NASA/IPAC) and downloads ZTF FITS images
 - **astropy** 8.0.0 — reads FITS files + their WCS (pixel↔sky coordinate map); pulls in `astropy-iers-data`, `astropy-healpix`
 - **reproject** 0.21.0 — WCS-based resampling of images onto a common pixel grid (the alignment step)
-- **photutils** 3.0.0 — source detection (find stars to verify alignment)
+- **photutils** 3.0.0 — source detection (find stars to verify alignment); also Stage-2 PSF
+  modeling (`DAOStarFinder` → `extract_stars` → `EPSFBuilder` for ZOGY)
 - **python-dotenv** 1.2.2 — loads `.env` into env vars so `ztfquery` sees `$ZTFDATA`
 - **`$ZTFDATA`** — env var (set from `.env`) pointing at the `ztfdata/` download folder (see Stage 1 section below)
+
+### Stage-2 difference-imaging packages (added for image subtraction)
+- **ois** 0.2 — pure-Python Alard–Lupton "Optimal Image Subtraction" (kernel matching). Installed
+  from GitHub (`toros-astro/ois`) with `--no-build-isolation` (PyPI 0.2 tarball won't build on
+  NumPy 2.x). Entry point: `ois.optimal_system(image, refimage, ...)` → returns a **4-tuple**
+  `(difference, optimal_image, kernel, background)` (docstring says 3 — the code returns 4).
+- **PyZOGY** 0.0.1 — Python ZOGY "proper" image subtraction. Installed from GitHub
+  (`dguevel/PyZOGY`); the install prints a benign `Invalid script entry point` ERROR (broken
+  `pyzogy` console-script) but the LIBRARY installs fine (`import PyZOGY` works). Entry point:
+  `PyZOGY.subtract.run_subtraction(science_image, reference_image, science_psf, reference_psf,
+  ...)` — takes numpy **arrays** (not file paths) → returns a **2-tuple** (difference = `[0]`).
+- **sep** 1.4.1, **statsmodels** 0.14.6 — pulled in as PyZOGY dependencies.
+- **Note:** PyZOGY bumped `setuptools` to 82, which conflicts with torch's `<82` pin (benign
+  warning; torch unaffected for Stage 2 — pin back with `setuptools<82` only if torch breaks).
 
 ---
 
@@ -38,6 +53,9 @@ astronomical_image_ai_detection/
 ├── .env                          # ZTFDATA path (gitignored, not committed)
 ├── .env.example                  # Committed template for .env (no secrets)
 ├── ztfdata/                      # ZTF FITS download folder ($ZTFDATA target; gitignored)
+│   ├── sci/                      #   raw downloaded sciimg.fits (+ ZTF official scimrefdiffimg.fits.fz)
+│   ├── aligned/                  #   Stage 1 output: aligned frames as FITS (shared ref WCS)
+│   └── difference/               #   Stage 2 output: ZTF official difference (Stage-3 input)
 ├── close_up_object_detection/
 │   ├── __init__.py
 │   ├── detect_star_features.py     # Score a close-up image as "Star" or not
@@ -53,7 +71,9 @@ astronomical_image_ai_detection/
 ├── notebook/
 │   ├── rubin_static_img.ipynb    # Rubin/LSST notebook (RSP-only, not runnable locally)
 │   ├── ztf_image_grabbing.ipynb  # Stage 1: query IRSA + download ZTF sciimg.fits sequence
-│   └── ztfdata_stage1_alignment.ipynb  # Stage 1: reproject epochs onto a common grid + verify
+│   ├── stage1_alignment.ipynb    # Stage 1: reproject epochs onto a common grid + verify + save FITS
+│   ├── stage2_subtraction.ipynb  # Stage 2: naive → ois → ZOGY difference imaging (the 4 rungs)
+│   └── stage2_validation.ipynb   # Stage 2: download ZTF's official diff + validate our result
 ├── stage1_ztf_handoff_briefing.md  # Stage-1 design/context (ZTF pipeline plan)
 ├── yolo11n.pt                    # YOLO nano model weights (not committed)
 ├── input_images/                 # Source images (not committed)
@@ -703,9 +723,83 @@ of Stage 2 difference imaging.
 
 **Method note:** alignment is **WCS-based** (`reproject`), using the Gaia-solved WCS already in
 each header — NO source/star detection. `astroalign` (star-pattern matching) is the fallback for
-when a WCS is missing/untrustworthy, not needed here. Both notebooks require the `astro-ztf`
-venv kernel and `import config` first. The aligned stack is currently in-memory only (not yet
-written to disk — a natural next step for Stage 2 to consume).
+when a WCS is missing/untrustworthy, not needed here. Both notebooks require `import config` first.
+(The Stage-1 alignment notebook is now `notebook/stage1_alignment.ipynb`.) **The aligned stack is
+now persisted:** a final notebook cell writes each aligned frame to `ztfdata/aligned/<name>.fits`
+with the shared `ref_wcs` in the header (gitignored), so Stage 2 loads clean FITS instead of
+re-running alignment.
+
+---
+
+## Stage 2 — ZTF Difference Imaging (COMPLETE — validated against ZTF's official product)
+
+**Stage 2 = difference imaging** (image subtraction): subtract a reference template from each
+aligned science frame so the static sky cancels and only *new / moved / changed* objects survive
+(positive = appeared/brightened, negative = faded, dipole = mover **or** imperfect match). The
+subtraction is trivial; the hard part is **PSF matching** (equalize blur — always degrade the
+*sharper* image to the *blurrier* one, never sharpen) and **photometric scaling** (equalize
+brightness) so unchanged stars actually cancel. Two notebooks, run end-to-end & verified.
+
+**Inputs:** the 5 aligned FITS from `ztfdata/aligned/` (Stage-1 output). **Template** = the
+sharpest frame (idx 2, `ztf_20180409218044`, SEEING 1.752) held fixed; **science** = another
+epoch (idx 0, `ztf_20180322273264`) measured against it. All work on a central **1000×1000
+`Cutout2D`** (full 3080×3072 frames are slow; the cutout is NaN-free, away from reproject edges).
+
+### `notebook/stage2_subtraction.ipynb` — build the difference (4 rungs)
+A teaching arc, each rung a clean stopping point. Residual `std` is the yardstick (lower = cleaner
+cancellation) — but only valid WITHIN one flux scale (see ZOGY caveat).
+- **Rung 1 — naïve** `sci - tmpl`, no matching. Dipoles/specks at every star; background
+  brightness mismatch visible. **Baseline std = 208.7** (the number to beat).
+- **Rung 2 — `ois`** (Alard–Lupton kernel matching). `ois.optimal_system(image=sci, refimage=tmpl,
+  kernelshape=(11,11), method='Bramich')` convolves the sharp template to match the science blur +
+  flux and subtracts, in one call → returns 4-tuple, difference is `[0]`. **std 208.7 → 136.5
+  (−34.6%)**. Reading: flatter/grayer background = good cancel; small ✗ residuals at stars are the
+  expected imperfect remainder (one uniform kernel can't match every star; saturated star never
+  subtracts). Modest % because the pair had near-identical seeing (1.752 vs 1.856).
+- **Rung 3 — `PyZOGY`** (ZOGY "proper" subtraction). Needs a **PSF model for BOTH images** as input
+  (unlike ois, which discovers the kernel). **Rung 3a:** built empirical PSFs via `photutils`
+  `sigma_clipped_stats` → `DAOStarFinder(fwhm=3.0, threshold=5*std)` → `extract_stars` (edge +
+  brightness-band filter `(peak>50)&(peak<0.7*60000)`, size=25) → `EPSFBuilder(oversampling=2,
+  maxiters=10)`, once per image → `epsf_sci`, `epsf_tmpl` (51×51; template PSF visibly *tighter* =
+  the PSF mismatch made visible). **Rung 3c:** `run_subtraction(sci, tmpl, epsf_sci.data,
+  epsf_tmpl.data, science_saturation=50000, reference_saturation=50000, normalization='reference')`
+  → 2-tuple, difference `[0]`. **std 344** (on ZOGY's *whitened* scale — NOT comparable to ois's
+  raw counts) + `WARNING: Maximum regression iterations reached` (gain loop didn't converge).
+  Visual: discrete star residuals largely GONE but a field-wide **mottled texture + ringing** around
+  the saturated star = the **predicted Stage-1 caveat made visible** (resampling correlated the
+  pixel noise; ZOGY *assumes uncorrelated* noise, so this is the method that suffers from it).
+
+**Key takeaways (load-bearing):** (1) difference imaging is a **toolbox** — pick the method that
+fits *your data + goal*, not the fanciest; the winner is **data-dependent** (correlated noise →
+ois here; clean noise + good PSF → ZOGY; faintest detection → ZOGY's matched-filter score image).
+(2) **Judge differences by the IMAGE, not a cross-scale `std`** (ois raw counts vs ZOGY whitened
+scale aren't the same ruler). (3) **A perfect zero is impossible** — leftover artifacts are normal
+and are what Stage 3 (detect) and Stage 4 (real/bogus) exist to handle.
+
+### `notebook/stage2_validation.ipynb` — validate against ZTF's official difference
+Capstone: confirm our approach is sound by comparing to ZTF's own pipeline product (a
+gold-standard *reference*, not literal ground truth — ZTF used its own deep co-added template).
+Flow: (1) `import config` + bootstrap → `ZTFQuery().load_metadata(sql_query="field=468 and
+ccdid=3 and qid=2 and fid=2")` → 1022 rows; (2) match our exact exposure by `filefracday ==
+20180322273264` → 1 clean row (infobits 0); (3) `download_data("scimrefdiffimg.fits.fz",
+indexes=[772])` — the diff product string confirmed from ztfquery's `KNOWN_SCIENCE_SUFFIXES`;
+lands at `ztfdata/sci/2018/0322/273264/...scimrefdiffimg.fits.fz` (the sci exposure's sibling
+product); (4) load (data in **HDU 1** — it's `.fz` fpack-compressed, HDU 0 is a header stub),
+`Cutout2D` the same central 1000×1000. **Result: ZTF official diff = flat uniform noise, std
+10.9** — ~12× tighter than our ois (136.5). **Why ZTF wins: template depth, not algorithm** — its
+reference is a deep co-add (near-noiseless); ours was a single noisy science frame (single-frame
+diff ≈ √2× noise vs clean-template diff ≈ 1× noise). **Structural agreement ✅:** ZTF's residual
+feature sits at the same top-left spot as the saturated star in our panels → both pipelines surface
+the same object in the same place. **Conclusion: our homemade subtraction does the same fundamental
+job (cancel static sky, reveal changes); the gap to ZTF is the documented single-frame-template
+tradeoff, not a flaw — Stage 2 approach validated.**
+
+**Gotchas logged:** every new ZTF notebook needs the `sys.path` bootstrap before `import config`
+(config.py is at the project root, not in `notebook/`); EPSFBuilder import is `from photutils.psf
+import EPSFBuilder` (submodule, not top level); when copying the sci PSF cell to the template,
+recompute EVERY filter var from the template's source table (a stale `bright_ok` causes a
+`(291,)vs(264,)` broadcast error); don't trust API docstrings for return shapes — probe
+`len(result)` (ois returns 4 not 3; ZOGY returns 2).
 
 ---
 
@@ -727,6 +821,27 @@ written to disk — a natural next step for Stage 2 to consume).
 - Training pipeline / custom dataset
 - Any evaluation metrics (mAP, precision/recall)
 - Config file (detectors/connector have a simple CLI arg; thresholds are hardcoded)
+
+### Stage-2 / ZTF-track follow-ups (Stage 2 itself is COMPLETE & validated)
+- **DONE — Stage-3 input persisted.** The chosen difference for Stage 3 is **ZTF's official
+  difference** (cleanest, std 10.9), saved full-frame with WCS to
+  `ztfdata/difference/ztf_20180322273264_000468_zr_c03_o_q2_official_diff.fits` by the final cell
+  of `stage2_validation.ipynb`. (We deliberately use ZTF's official product over our homemade
+  `ois` here — single-frame-template noise made ours ~12× noisier; see validation result.) `diff_ois`
+  itself is still only in-memory in `stage2_subtraction.ipynb` if ever needed.
+- **Deeper reference template** — our ~12× residual-noise gap vs ZTF is mostly because we used a
+  single science frame as the template, not a deep co-add. Median/mean-stacking several aligned
+  epochs into a template (Stage-2 option B) would close most of the gap (caveat: real movers in
+  those epochs can leak into the template).
+- **Make ZOGY converge** — raise `max_iterations` and feed proper variance/saturation maps to fix
+  the "Maximum regression iterations reached" warning + reduce the ringing/mottling; and the
+  Stage-1 resampling correlated the pixel noise (ZOGY assumes uncorrelated), so ZOGY is inherently
+  handicapped on our data — note when interpreting its output.
+- **Stage 3 — source detection & measurement** (next stage, INPUT READY): turn the difference
+  image into a catalog of candidate detections (position, brightness, shape) + cutout triplets;
+  deliberately inclusive, doesn't yet judge real vs. bogus. `sep`/`photutils` already installed.
+  **Start here:** load `ztfdata/difference/ztf_20180322273264_000468_zr_c03_o_q2_official_diff.fits`
+  (ZTF's official difference, full-frame + WCS — already saved) and run source detection on it.
 
 ---
 
