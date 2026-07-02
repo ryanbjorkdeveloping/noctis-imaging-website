@@ -41,6 +41,18 @@ Detect astronomical objects (stars, asteroids, etc.) in images using computer vi
 - **Note:** PyZOGY bumped `setuptools` to 82, which conflicts with torch's `<82` pin (benign
   warning; torch unaffected for Stage 2 — pin back with `setuptools<82` only if torch breaks).
 
+### Stage-3 source-detection packages (added for detection & measurement)
+- **scikit-image** 0.26.0 — required (lazily) by `photutils.segmentation.deblend_sources`
+  (watershed backend). NOT needed for `detect_sources`, so it only bites at the deblend step
+  (Rung 3). Clean install: numpy/scipy/networkx/pillow were already satisfied by the existing
+  stack, so it only pulled `scikit-image` + a tiny `lazy-loader`. No NumPy downgrade.
+- **fastavro** 1.12.2 — required by `ztfquery.alert.AlertReader.load()` to parse ZTF `.avro`
+  alert packets (Rung 6 validation). Small pure-ish wheel, no heavy deps.
+- **photutils** 3.0.0 note: renamed several args/columns from the 2.x names — use `n_pixels`
+  (not `npixels`), `n_levels` (not `nlevels`), `.n_labels` (not `.nlabels`), and columns
+  `x_centroid`/`y_centroid`/`segment_flux_err` (not `xcentroid`/`ycentroid`/`segment_fluxerr`).
+  The old names still work but emit `AstropyDeprecationWarning` and are removed in 4.0.
+
 ---
 
 ## Project Structure
@@ -55,7 +67,10 @@ astronomical_image_ai_detection/
 ├── ztfdata/                      # ZTF FITS download folder ($ZTFDATA target; gitignored)
 │   ├── sci/                      #   raw downloaded sciimg.fits (+ ZTF official scimrefdiffimg.fits.fz)
 │   ├── aligned/                  #   Stage 1 output: aligned frames as FITS (shared ref WCS)
-│   └── difference/               #   Stage 2 output: ZTF official difference (Stage-3 input)
+│   ├── difference/               #   Stage 2 output: ZTF official difference (Stage-3 input)
+│   ├── catalog/                  #   Stage 3 output: candidate catalog (.ecsv) — Stage-4 handoff
+│   ├── cutouts/                  #   Stage 3 output: (3,63,63) sci/ref/diff triplet stamps (.npy)
+│   └── alert_sample/             #   Stage 3: one ZTF sample alert (.avro) for format validation
 ├── close_up_object_detection/
 │   ├── __init__.py
 │   ├── detect_star_features.py     # Score a close-up image as "Star" or not
@@ -73,8 +88,10 @@ astronomical_image_ai_detection/
 │   ├── ztf_image_grabbing.ipynb  # Stage 1: query IRSA + download ZTF sciimg.fits sequence
 │   ├── stage1_alignment.ipynb    # Stage 1: reproject epochs onto a common grid + verify + save FITS
 │   ├── stage2_subtraction.ipynb  # Stage 2: naive → ois → ZOGY difference imaging (the 4 rungs)
-│   └── stage2_validation.ipynb   # Stage 2: download ZTF's official diff + validate our result
+│   ├── stage2_validation.ipynb   # Stage 2: download ZTF's official diff + validate our result
+│   └── stage3_measurmenting.ipynb # Stage 3: detect + measure sources → catalog + triplets (Rungs 0–6)
 ├── stage1_ztf_handoff_briefing.md  # Stage-1 design/context (ZTF pipeline plan)
+├── stage3_ztf_handoff_briefing.md  # Stage-3 design/context (detection & measurement plan)
 ├── yolo11n.pt                    # YOLO nano model weights (not committed)
 ├── input_images/                 # Source images (not committed)
 │   ├── space_img.jpg
@@ -803,6 +820,91 @@ recompute EVERY filter var from the template's source table (a stale `bright_ok`
 
 ---
 
+## Stage 3 — Source Detection & Measurement (COMPLETE — catalog + triplets built, format-validated vs ZTF)
+
+**Stage 3 = source detection & measurement**: convert the difference *image* (pixels) into a
+**catalog** (data) — one row per blob above the noise, each with position, brightness, and shape —
+plus a saved **cutout triplet** per detection. **Deliberately inclusive:** it detects *everything*
+above threshold (real movers, transients, AND artifacts) and does **NOT** judge real vs. bogus —
+that is Stage 4's job (a faint real mover discarded here is lost forever). Full design context in
+`stage3_ztf_handoff_briefing.md`. Built as a **tutored notebook** with the Stage-2 "rung" pattern.
+
+**Approach decisions (locked with the user):** build our OWN detector/measurement (approach A, for
+learning the CV mechanics), **inclusive** threshold (completeness > purity), **segmentation** (not a
+point-source finder — catches streaks AND point sources), detect **both signs**, **63×63** stamps,
+central **1000×1000** cutout (same region as Stage 2). **Key figure/ground point:** in the
+difference image the static stars are gone (cancelled in Stage 2); the **residual blobs are the
+figure** we detect. Input = **ZTF's official difference of our field** (`ztfdata/difference/
+...official_diff.fits`, the Stage-2 output) — so Stage 3's only "ours" is the *method*, run on
+ZTF's clean diff.
+
+### `notebook/stage3_measurmenting.ipynb` — detect + measure → catalog + triplets (Rungs 0–6)
+Each rung a clean stopping point. All cells need the `sys.path` bootstrap + `import config` first
+(config.py is at the project root, not `notebook/`).
+- **Rung 0 — Setup & load.** Load the diff (HDU0 + WCS — the ONLY image we detect on) + the aligned
+  **science** (`ztf_20180322273264`, "after") and **template** (`ztf_20180409218044`, sharpest, idx
+  2, "before") frames — held only for triplet panels. `Cutout2D` all three to the same central
+  1000×1000, **carrying the sliced `cut_wcs`** (NOT the full-frame WCS, or RA/Dec is offset ~500px).
+  Verified NaN-free. Display diff vs science (`ZScaleInterval` for the science stretch — a hardcoded
+  vmax clips the aligned frame to white).
+- **Rung 1 — Background & noise map.** `photutils.background.Background2D(box_size=(64,64),
+  filter_size=(3,3), sigma_clip=SigmaClip(3.0), bkg_estimator=MedianBackground())` → the **RMS/noise
+  map** = "the ruler." For a diff the **background ≈ 0** (already subtracted); the noise map is the
+  product. Result: RMS ~7.5–7.7, smooth (LOWER than Stage-2's global std 10.9 because sigma-clipping
+  removes the dipole/residuals that inflated the global number). The threshold is `N × noise-map`.
+- **Rung 2 — Detect (both signs, inclusive).** `detect_sources(diff, N*rms, npixels=5)` on `diff`
+  AND `-diff` (negatives = faders + dipole lobes). **N = 3σ** inclusive. Result: **36 positive + 32
+  negative = 68**, scattered evenly + near-symmetric = the signature of **correlated-noise
+  over-detection** the briefing predicted (Stage-1 resampling correlated the noise, so nominal 3σ ≈
+  ~2σ independent). **Kept 3σ on purpose** — costs are asymmetric: a missed faint source is
+  irreversible, a false detection is cheap (Stage 4 filters it). Discipline = tag every detection
+  (sign + S/N), don't filter.
+- **Rung 3 — Deblend.** `deblend_sources(..., n_pixels=5, n_levels=32, contrast=0.001)` splits merged
+  clumps by finding separate brightness peaks (topographic multi-thresholding). **68 → 71** (+1 pos,
+  +2 neg) — a few real pairs separated, no over-splitting (healthy). **Needs `scikit-image`** (the
+  watershed backend) — this is where the missing-dep error surfaced.
+- **Rung 4 — Measure.** `SourceCatalog(data, segm_db, wcs=cut_wcs, error=rms)` → per-source
+  centroid (x/y), **RA/Dec** (via WCS), `segment_flux`, **S/N** (flux/`segment_flux_err`), and shape
+  (`elongation`/`ellipticity`/`orientation` = the Stage-4 features). Negatives measured on `-diff` so
+  their flux is positive; `sign` column preserves the truth. Stacked (`vstack`) into ONE combined,
+  sign-tagged table. Sanity checks all pass: **RA/Dec cluster at field center (~149.8/2.2)** = WCS
+  worked; **S/N spans ~17→157** = noise map worked; **elongation 1.07→9.42** = shape features alive
+  (source 3 = elong 9.4 → a streak *candidate*, but only 9 px area, so suggestive-not-trusted — the
+  stage's central difficulty made concrete: shape degrades near threshold).
+- **Rung 5 — Cutout triplets (THE ML deliverable).** For each of the 71 sources, `Cutout2D(...,
+  mode="partial", fill_value=0)` cuts a **63×63** box from sci/ref/diff at the **identical** pixel
+  center (valid only because all three share the Stage-1 aligned grid), stacked as **`(3,63,63)`**
+  `.npy` (channels = sci, ref, diff — the exact CNN tensor). `mode="partial"` zero-pads edge sources
+  so every stamp is uniformly 63×63 (5 of 71 were edge-padded). Each stamp's path + `on_edge` flag
+  stored back in the catalog.
+- **Rung 6 — Validate vs ZTF (format bar).** `ztfquery.alert.AlertReader.load(<sample .avro>)` on a
+  ZTF sample alert. **Confirmed: ZTF uses 63×63 stamps** (our independent choice matched the
+  professional standard) and our columns map onto their 101-field `candidate` (`ra/dec`,
+  `xpos/ypos`↔centroid, `elong`↔elongation, **`isdiffpos`↔our sign**). The one field ours lacks is
+  **`rb` (real/bogus)** — a Stage-4 CNN verdict, exactly what Stage 3 refuses to produce. **Honest
+  limitation:** the sample alert is a **different sky patch** (RA 75/Dec 35 vs our 150/2) — a
+  **format demo only**, NOT ZTF measuring our sources. A true same-patch cross-match against ZTF's
+  numbers isn't cheap: ZTF's Stage-3 pipeline is proprietary/server-side (can't run it), and their
+  per-exposure diff-*detection* catalog lives in the alert stream / DR DB, not the single-exposure
+  sibling products. (`diffimgpsf.fits` is a 25×25 PSF *model*, not a catalog; `psfcat.fits` is the
+  *science*-image star catalog = static sky, wrong figure.) So Stage 3 validates **format**, defers
+  a numeric cross-match to a future exercise.
+
+**Output (Stage-4 handoff):** `catalog.write(..., format="ascii.ecsv")` → `ztfdata/catalog/
+ztf_20180322273264_..._stage3_catalog.ecsv` (15 columns: label, x/y centroid, segment_flux,
+max_value, elongation, ellipticity, orientation, area, ra, dec, snr, sign, stamp_path, on_edge) +
+71 `(3,63,63)` triplets in `ztfdata/cutouts/`. Re-loads with one line (`Table.read`). All three
+output dirs are under the gitignored `ztfdata/`.
+
+**Gotchas logged:** `photutils` 3.0 renamed args/columns — use `n_pixels`/`n_levels`/`.n_labels`
+and `x_centroid`/`y_centroid`/`segment_flux_err` (the old names warn but work; see the Stage-3
+dependency note above). Deblend needs `scikit-image` (lazy import, only bites at Rung 3);
+AlertReader needs `fastavro`. Always carry the **sliced** `Cutout2D.wcs`, never the full-frame WCS.
+ZTF alerts are distributed as dated ~GB nightly tarballs (not queryable by field) — use a small
+sample `.avro` for format validation, not a nightly download.
+
+---
+
 ## What's Not Built Yet
 - YOLO inference script using `yolo11n.pt` (weights are present, no script yet)
 - **Cross-class score normalization** — the multi-class decision layer now exists
@@ -837,11 +939,28 @@ recompute EVERY filter var from the template's source table (a stale `bright_ok`
   the "Maximum regression iterations reached" warning + reduce the ringing/mottling; and the
   Stage-1 resampling correlated the pixel noise (ZOGY assumes uncorrelated), so ZOGY is inherently
   handicapped on our data — note when interpreting its output.
-- **Stage 3 — source detection & measurement** (next stage, INPUT READY): turn the difference
-  image into a catalog of candidate detections (position, brightness, shape) + cutout triplets;
-  deliberately inclusive, doesn't yet judge real vs. bogus. `sep`/`photutils` already installed.
-  **Start here:** load `ztfdata/difference/ztf_20180322273264_000468_zr_c03_o_q2_official_diff.fits`
-  (ZTF's official difference, full-frame + WCS — already saved) and run source detection on it.
+- **DONE — Stage 3 (source detection & measurement)** is COMPLETE — see the full Stage-3 section
+  above. Output: a 71-source `.ecsv` catalog + 71 `(3,63,63)` triplets, format-validated vs ZTF.
+
+### Stage-3 / next-stage follow-ups (Stage 3 itself is COMPLETE)
+- **Stage 4 — classification (real/bogus + type)** is the NEXT stage, INPUT READY. Load
+  `ztfdata/catalog/ztf_20180322273264_..._stage3_catalog.ecsv` (candidate rows) + the matching
+  `ztfdata/cutouts/*.npy` triplets. First build the **real/bogus gate** (the `rb` column ZTF's
+  alert has and ours doesn't), then sort survivors into the four classes (asteroid / meteor /
+  satellite / transient). Central problem: extreme class imbalance + reliable labels (human
+  scanning of the triplets, known-object cross-match, synthetic "fakes"). Elongation (already in
+  the catalog) is the main streak-vs-point separator. `photutils`/`torch`/`ultralytics` installed;
+  the triplets are already the CNN's `(3,63,63)` input tensor.
+- **True same-patch ZTF cross-match (deferred from Rung 6)** — validate our detections numerically
+  against ZTF's own diff-detection catalog for field 468 (did ZTF flag the same sources, same
+  positions?). Requires the alert-stream / DR13 database path (heavy), not the cheap single-exposure
+  products — a stronger validation than the format-only check we did.
+- **Threshold calibration** — the 3σ inclusive threshold over-detects on the correlated diff-image
+  noise (~68 raw detections, many noise). If a cleaner catalog is wanted, calibrate N empirically
+  (inspect the false-rate as N rises) rather than trusting nominal σ; but staying inclusive is
+  correct for Stage 3 (Stage 4 filters).
+- **Full-frame detection** — we detected only the central 1000×1000 cutout (fast, NaN-free). Scaling
+  to the full 3080×3072 frame needs edge-NaN masking (reproject borders) to avoid false residuals.
 
 ---
 
