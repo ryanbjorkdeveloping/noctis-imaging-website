@@ -53,6 +53,27 @@ Detect astronomical objects (stars, asteroids, etc.) in images using computer vi
   `x_centroid`/`y_centroid`/`segment_flux_err` (not `xcentroid`/`ycentroid`/`segment_fluxerr`).
   The old names still work but emit `AstropyDeprecationWarning` and are removed in 4.0.
 
+### Stage-4 real/bogus packages (added for the braai CNN gate)
+- **tensorflow** 2.21.0 (bundles **keras** 3.15.0) — runs the pretrained braai VGG6 CNN.
+  **Gotcha (load-bearing):** braai's `models/*.architecture.json` was serialized with Keras
+  **2.2.4**, which Keras 3 **cannot** `model_from_json`. So `ztf_classification/braai_realbogus.py`
+  does NOT use the spec's §3 `model_from_json` path — it **rebuilds the 6-layer VGG6 by hand**
+  and loads the `.weights.h5` **manually via h5py by layer name** (the version-robust path). If
+  the architecture ever mismatches the weights, scores come out garbage-but-not-erroring, so the
+  weight load is validated against known ZTF stamps (see below), not just "it ran."
+- **h5py** 3.14.0 — reads braai's old-Keras2 HDF5 weight file directly (weights nest under a
+  sub-group of the same layer name; keys are `kernel:0`/`bias:0`, sorted kernel-first on load).
+- **alerce** 2.3.0 — ALeRCE client = the DATA/LABEL faucet (native ZTF sci/ref/diff triplets via
+  `get_stamps(..., format="HDUList")` + ZTF's own `rb` via `query_detections`). Network-dependent;
+  old test OIDs can 404 out of ALeRCE's DB (data-availability, not a code bug).
+- **scikit-learn** 1.9.0 — evaluation metrics (precision/recall, ROC/PR-AUC, confusion matrix).
+- **astroquery** 0.4.11 — used by the separate SkyBoT cross-match track (`stage4_classification.ipynb`),
+  NOT by the braai gate.
+- braai model weights (`braai/models/*.h5`, ~9 MB) live inside the **cloned `braai/` repo** (see
+  Structure). **CAVEAT: `braai/`, `braai_testing/`, and `ztf_classification/` are currently
+  UNTRACKED and NOT in `.gitignore`** — decide whether to commit the code (yes) vs. gitignore the
+  vendored `braai/` clone + its weights (like the other model weights, which ARE gitignored).
+
 ---
 
 ## Project Structure
@@ -89,7 +110,26 @@ astronomical_image_ai_detection/
 │   ├── stage1_alignment.ipynb    # Stage 1: reproject epochs onto a common grid + verify + save FITS
 │   ├── stage2_subtraction.ipynb  # Stage 2: naive → ois → ZOGY difference imaging (the 4 rungs)
 │   ├── stage2_validation.ipynb   # Stage 2: download ZTF's official diff + validate our result
-│   └── stage3_measurmenting.ipynb # Stage 3: detect + measure sources → catalog + triplets (Rungs 0–6)
+│   ├── stage3_measurmenting.ipynb # Stage 3: detect + measure sources → catalog + triplets (Rungs 0–6)
+│   └── stage4_classification.ipynb # Stage 4 SkyBoT track (asteroid cross-match) — separate from braai
+├── ztf_classification/           # Stage-4 core code (braai gate + stamp classifier)
+│   ├── braai_realbogus.py        #   load_braai (manual VGG6 + h5py weights) / make_triplet / braai_score
+│   ├── inspect_real_cutouts.py   #   plot sci/ref/diff panels for a few Stage-3 stamps (eyeball labeling)
+│   ├── stamp_classifier.py       #   Stage-4 stamp classifier lib (Path B): classify_detection / apply_threshold + reused fns
+│   └── stamp_labels.py           #   auto-fetch gold set: fetch_examples(client) → {class: [oid,...]} from ALeRCE
+├── braai_testing/                # Stage-4 braai test scripts (run from anywhere; resolve project root)
+│   ├── test_braai_sanity.py      #   Step 2: braai vs ZTF rb on native ALeRCE stamps (network)
+│   ├── test_braai_realbogus.py   #   Step 1/5: score all 71 Stage-3 cutouts, print P(real)/verdict
+│   ├── test_braai_threshold.py   #   Step 3: score dist + threshold sweep → braai_score_distribution.png
+│   └── test_braai_evaluation.py  #   Step 4: precision/recall/PR-AUC on the 6-stamp gold set → curves.png
+├── stamp_testing/                # Stage-4 stamp-classifier test scripts (Path B; network/ALeRCE)
+│   ├── test_stamp_alerce_sample.py    #   original single-oid smoke reference (kept)
+│   ├── test_stamp_alerce_examples.py  #   Task A1 go/no-go: run pipeline on auto-fetched gold set (7/8 ✓)
+│   ├── test_stamp_our_detections.py   #   run Path B on the 3 braai-passed detections (2/3 matched)
+│   └── test_stamp_evaluation.py       #   Task A4: 4-class confusion matrix + per-class P/R → stamp_confusion_matrix.png
+├── braai/                        # Cloned dmitryduev/braai repo (models/*.h5, nb/, doc/) — UNTRACKED, has own .git
+├── stage4_braai_realbogus_setup_1.md # Stage-4 design/build spec (the braai gate plan)
+├── stage4_stationary_classifier_planning.md # Stage-4 stamp/light-curve classifier spec (Phase A/B)
 ├── stage1_ztf_handoff_briefing.md  # Stage-1 design/context (ZTF pipeline plan)
 ├── stage3_ztf_handoff_briefing.md  # Stage-3 design/context (detection & measurement plan)
 ├── yolo11n.pt                    # YOLO nano model weights (not committed)
@@ -905,6 +945,155 @@ sample `.avro` for format validation, not a nightly download.
 
 ---
 
+## Stage 4 — Real/Bogus Gate via pretrained braai (WORKING — verified end-to-end)
+
+**Stage 4 = the real/bogus gate**: take a ZTF-style `(sci, ref, diff)` triplet and return
+`P(real) ∈ [0,1]` (the `rb` column ZTF's alerts have and our Stage-3 catalog lacks). Uses the
+**pretrained `braai` CNN** (dmitryduev/braai) **as-is — NO training** (that's deferred, see the spec).
+Full build spec: `stage4_braai_realbogus_setup_1.md`. This is the real/bogus half of Stage 4; the
+object-type classification (asteroid/SN/etc.) is a separate, later phase — and a **separate SkyBoT
+asteroid cross-match track** already lives in `notebook/stage4_classification.ipynb` (unrelated to
+braai; uses `astroquery`).
+
+### `ztf_classification/braai_realbogus.py` — the core inference module
+Three functions mirroring the spec's §3, with ONE deliberate deviation:
+- **`load_braai(models_dir, base_name="braai_d6_m9")`** — the spec's `model_from_json` path does NOT
+  work here: braai's `architecture.json` was serialized with **Keras 2.2.4**, and this env has
+  **Keras 3.15.0**, which can't deserialize it. So `load_braai` **rebuilds the 6-layer VGG6 by hand**
+  (2×Conv16 → pool → 2×Conv32 → pool → Flatten → Dense256 → Dense1-sigmoid, exact braai topology) and
+  **loads `braai_d6_m9.weights.h5` manually via h5py by layer name** (old-Keras2 HDF5 nests weights
+  under a same-named sub-group; keys `kernel:0`/`bias:0` sorted kernel-first). Version-robust across
+  TF/Keras.
+- **`make_triplet(sci, tmpl, diff, l2_normalize=True)`** — NaN→0, per-cutout **L2 normalize** (correct
+  for models newer than d6_m7; d6_m9 qualifies), pad to 63×63, stack channel-last → `(63,63,3)`.
+  Channel order **science, template(reference), difference** — matches our Stage-3 `.npy` order
+  `np.stack([sci, ref, diff], axis=0)`, so `npy[0]/[1]/[2]` map straight in.
+- **`braai_score(model, triplet)`** → `float` P(real); higher = more real.
+- `inspect_real_cutouts.py` — sibling helper: plots sci/ref/diff panels for a handful of Stage-3
+  stamps to `ztfdata/inspect_real_cutouts.png` (for eyeballing the gold labels).
+
+### `braai_testing/` — the four verification scripts (spec Steps 1–4, all PASS)
+All four resolve the **project root as `dirname(dirname(__file__))`** and `sys.path.insert` it, so they
+run from any CWD (this was BROKEN in three of them — they inserted `braai_testing/` itself, so every
+`import ztf_classification` + `braai/models` + `ztfdata/…` path missed; **fixed 2026-07-07**, the
+evaluation script was already correct).
+- **`test_braai_sanity.py`** (Step 2, network) — braai vs ZTF's own `rb` on **native ALeRCE stamps**.
+  Result: `ZTF18aajupnt` → braai **0.9995** / rb **0.7285** = both HIGH, **AGREE ✅** (the Step-2
+  acceptance criterion). Two older test OIDs now **404** out of ALeRCE's DB (data-availability, handled
+  gracefully — not a code bug). Confirms the manual weight load produces genuine braai inference.
+- **`test_braai_realbogus.py`** (Steps 1/5) — scores **all 71 Stage-3 cutouts**; prints P(real)+verdict.
+  Runs clean; most near-0 (bogus, as expected on the correlated-noise diff), 3 clear 0.5.
+- **`test_braai_threshold.py`** (Step 3) — score distribution + threshold sweep (0.3→0.9) →
+  `ztfdata/braai_score_distribution.png`. min 0.0 / max 0.709 / mean 0.033; at 0.5: **3 REAL / 68 BOGUS**
+  (labels 3, 24, 9).
+- **`test_braai_evaluation.py`** (Step 4, the only originally-correct one) — precision/recall/PR-AUC on a
+  **6-stamp hand-labeled gold set** (3 real: src_p1_003/024, src_m1_009; 3 bogus: src_p1_001/005,
+  src_m1_001) → `ztfdata/evaluation_curves.png`. At 0.5: **precision 1.0, recall 1.0, ROC-AUC 1.0,
+  PR-AUC 1.0** (perfect on this tiny set; the 3 reals it flags match the threshold sweep exactly).
+
+**Extra offline validation done during this check:** braai's own `nb/*.json` sample alerts (which carry
+both the ZTF cutouts AND ZTF's `rb`) were scored directly — one alert braai **0.9845** vs rb 0.43, the
+other braai **0.0000** vs rb 0.049 (both agree it's bogus). Proves the weights are loaded correctly, not
+garbage-that-happens-to-run.
+
+**Status: WORKING.** Core module + all 4 test scripts run end-to-end on the real Stage-3 catalog and on
+native ZTF stamps; results are internally consistent and agree with ZTF's `rb` on the obvious cases —
+the spec's Definition of Done (§10) is met for the ZTF-native path and the own-cutouts bridge.
+
+**Known gaps / caveats:** (1) The **gold set is only 6 stamps**, so the 1.0/1.0 metrics are a smoke test,
+not a real evaluation — a representative (mostly-bogus) hand-vetted set of a few hundred is still needed
+for trustworthy precision/recall (spec §6). (2) On our **own** Stage-3 diff cutouts there IS domain shift
+(our difference imaging ≠ ZTF's), so most sources scoring ~0 is partly the correlated-noise over-detection
+from Stage 3, partly real domain shift — expected, per spec §5 Step 5. (3) `braai/`, `braai_testing/`,
+`ztf_classification/` are **untracked and not gitignored** — commit the code, and either commit or ignore
+the vendored `braai/` clone (its ~9 MB `models/*.h5` are like the other gitignored model weights).
+
+---
+
+## Stage 4 (Stationary Branch) — Object-Type Classification via ALeRCE Stamp Classifier (Phase A, WORKING — Path B)
+
+**What this is:** the stage *after* braai. braai answers "real or bogus?"; this answers "what TYPE?"
+(SN / AGN / variable-star / asteroid) for the detections braai passed. Full design spec:
+`stage4_stationary_classifier_planning.md`. This is the **stamp classifier** (Phase A, single-image
+type); the **light-curve classifier** (Phase B) is deferred (needs ≥6 epochs; `lc_classifier` not
+installed). Separate from the SkyBoT asteroid cross-match track in `notebook/stage4_classification.ipynb`.
+
+**Load-bearing decision — Path B (read ALeRCE's server-side result), NOT Path A (run the CNN locally).**
+The spec's literal Task A1/A3 wants the pretrained ALeRCE stamp CNN downloaded and run locally on our
+own `(21,21,3)` cubes + metadata. That model is **TF 1.14** (graph/session, `tf.contrib`), and this env
+is **TF 2.21 / Keras 3** (which removed `tf.contrib`) — the same version wall that forced braai's
+hand-rebuild, but WORSE (no plain layer list to rebuild; TF1 sessions). So we deliberately **read
+ALeRCE's own stamp-classifier probabilities** (`query_probabilities`) instead of hosting the model.
+**Honest deviation:** the object TYPE therefore comes from ALeRCE's server, not a model we run. Path A
+(local CNN) is the sequenced follow-up for typing our OWN detections at scale — see "Path A follow-up".
+
+### `ztf_classification/stamp_classifier.py` — the core library (import-safe: only defines, no side effects)
+Promoted the reusable functions out of `stamp_testing/test_stamp_alerce_sample.py` (the original
+single-oid smoke script, kept as reference) + added the coords→type bridge. Nine functions, no
+hardcoded oid, no top-level execution, `client` is always passed IN (dependency injection):
+- `fetch_stamp_probabilities(client, oid)` → `{class: prob}` from the `stamp_classifier` rows of
+  `query_probabilities`; `None` on miss (aged-out 404 handled gracefully).
+- `classify_astrophysical(probs)` → **drops `bogus`** (braai already gated real/bogus; keeping it lets
+  a high `bogus` hijack the argmax and rob the real classes), **renormalizes** the 4 astro classes to
+  sum=1, argmax → `(top_class, top_prob, astro_dict)`. This is Task A3.
+- `apply_threshold(top_class, top_prob, threshold=0.5)` → `top_class` if `top_prob≥threshold` else
+  `"uncertain"` (Task A4 per-class cutoff; refuses to guess on borderline objects).
+- **`resolve_oid_for_coords(client, ra, dec, radius_arcsec=2.0)`** — the missing bridge: our detection's
+  RA/Dec → `query_objects(ra=, dec=, radius=)` cone-search → nearest `oid`, or **`None` if the cone is
+  empty (a NORMAL result** — our field may have no ALeRCE-ingested object there).
+- **`classify_detection(client, ra, dec, ...)`** — end-to-end wrapper: `resolve_oid_for_coords` →
+  `fetch_stamp_probabilities` → `classify_astrophysical`; returns
+  `{matched, oid, top_class, top_prob, astro}` (or `matched=False` on no object / no probs).
+- `find_objects_of_class`, `center_crop`, `fetch_cube`, `assemble_metadata_vector` moved in too.
+  **`fetch_cube`/`assemble_metadata_vector` + `META_FIELDS` are a labeled Path-A SCAFFOLD** — the
+  `(21,21,3)` cube + 8-field metadata vector are the input contract a future LOCAL CNN would eat;
+  **Path B does NOT feed them to any model** (verdict comes from `query_probabilities`).
+
+### `ztf_classification/stamp_labels.py` — the auto-fetch gold set (evaluation answer key)
+`fetch_examples(client, n_per_class=3, min_prob=0.8)` loops `find_objects_of_class` over `ASTRO_CLASSES`
+→ `{class: [oid,...]}` of objects ALeRCE confidently types. **User chose auto-fetch — no hardcoded
+oids.** Honesty caveat (in the docstring): both the "label" (class we asked for) and the "prediction"
+(our `classify_astrophysical`) come from ALeRCE, so this validates our decision-rule PLUMBING, not
+independent CNN accuracy.
+
+### `stamp_testing/` — three test scripts (project-root `sys.path` bootstrap; run from anywhere)
+- **`test_stamp_alerce_examples.py`** (Task A1 go/no-go) — runs the full pipeline on the auto-fetched
+  gold set, prints `oid | expected | verdict | P | ✓/✗`. **Result: 7/8 agree** across all 4 classes;
+  the one ✗ was a VS at P=0.341 correctly held back as `"uncertain"` (threshold working, not a bug).
+  Confirms the read path is live.
+- **`test_stamp_our_detections.py`** — loads the Stage-3 catalog, restricts to the **3 braai-passed**
+  stamps (`src_p1_003`, `src_p1_024`, `src_m1_009`), calls `classify_detection` on each row's ra/dec.
+  **Result: 2/3 matched an ALeRCE object** — `src_p1_024` → AGN (P=0.549, committed), `src_m1_009` →
+  AGN (P=0.474, `uncertain`), `src_p1_003` → NO-MATCH. Prints an honest banner: NO-MATCH is valid
+  (ALeRCE only catalogs the live alert stream; our archival-field detections may have no counterpart —
+  parallel to SkyBoT's 0 known objects) and does NOT mean bogus (braai already confirmed real).
+- **`test_stamp_evaluation.py`** (Task A4) — builds aligned `y_true`/`y_pred` over the gold set (the
+  `if probs is None: continue` guard keeps the two lists aligned), prints `classification_report`
+  (per-class precision/recall — NOT raw accuracy) + `confusion_matrix`, saves a heatmap to
+  `ztfdata/stamp_confusion_matrix.png`. **Result (5/class, 20 total): accuracy 0.90**; asteroid perfect
+  1.00/1.00, the only 2 errors both among the "point-on-a-galaxy" classes (1 AGN→SN, 1 VS→AGN) — a real
+  astrophysical ambiguity. Scope banner: metrics are on ALeRCE examples (our 2 matches are too few), and
+  validate the plumbing, not the CNN.
+
+**Status: WORKING — verified end-to-end.** Path B classifies braai-passed detections by reading ALeRCE's
+stamp classifier; all three test scripts pass on live ALeRCE data.
+
+**Path A follow-up (the eventual target for our OWN ZTF pulls, NOT built):** Path B can only type
+detections ALeRCE already catalogs → mostly NO-MATCH on our own/random fields. To type our own
+detections regardless, run the **pretrained** model locally (no training, same as Path B). Two bounded
+prerequisites: (1) clear the TF1.14 wall (`tf.compat.v1` / SavedModel / manual graph rebuild; the
+`fetch_cube`/`assemble_metadata_vector` scaffold is its input contract); (2) **complete the metadata
+vector in Stage 3** — catalog already has `ra`/`dec`/`isdiffpos`(=`sign`), `fid` is one FITS-header
+value; MISSING: `magpsf`/`magap`(+`sigmapsf`) via `MAGZP` flux→mag calibration, and `distnr` via a
+reference-catalog cross-match Stage 3 never did. Path B does NOT use this metadata (coords only), so it's
+deferred until Path A.
+
+**Untracked (like braai):** `stamp_testing/`, `ztf_classification/stamp_classifier.py`,
+`ztf_classification/stamp_labels.py` are new and not yet gitignored/committed — same decision as the
+braai code.
+
+---
+
 ## What's Not Built Yet
 - YOLO inference script using `yolo11n.pt` (weights are present, no script yet)
 - **Cross-class score normalization** — the multi-class decision layer now exists
@@ -943,14 +1132,14 @@ sample `.avro` for format validation, not a nightly download.
   above. Output: a 71-source `.ecsv` catalog + 71 `(3,63,63)` triplets, format-validated vs ZTF.
 
 ### Stage-3 / next-stage follow-ups (Stage 3 itself is COMPLETE)
-- **Stage 4 — classification (real/bogus + type)** is the NEXT stage, INPUT READY. Load
-  `ztfdata/catalog/ztf_20180322273264_..._stage3_catalog.ecsv` (candidate rows) + the matching
-  `ztfdata/cutouts/*.npy` triplets. First build the **real/bogus gate** (the `rb` column ZTF's
-  alert has and ours doesn't), then sort survivors into the four classes (asteroid / meteor /
-  satellite / transient). Central problem: extreme class imbalance + reliable labels (human
-  scanning of the triplets, known-object cross-match, synthetic "fakes"). Elongation (already in
-  the catalog) is the main streak-vs-point separator. `photutils`/`torch`/`ultralytics` installed;
-  the triplets are already the CNN's `(3,63,63)` input tensor.
+- **DONE — Stage 4 real/bogus gate (braai)** is BUILT and verified — see the full Stage-4 section
+  above. `ztf_classification/braai_realbogus.py` scores the Stage-3 `(3,63,63)` triplets with the
+  pretrained braai CNN; all 4 `braai_testing/` scripts pass. Still TODO for a real evaluation: a
+  **larger hand-vetted gold set** (current one is 6 stamps) and then the **object-type
+  classification** (asteroid / meteor / satellite / transient) on the survivors — extreme class
+  imbalance + labels (human scanning, known-object cross-match, synthetic fakes) is the central
+  problem; elongation (already in the catalog) is the main streak-vs-point separator. A separate
+  **SkyBoT asteroid cross-match track** is in progress in `notebook/stage4_classification.ipynb`.
 - **True same-patch ZTF cross-match (deferred from Rung 6)** — validate our detections numerically
   against ZTF's own diff-detection catalog for field 468 (did ZTF flag the same sources, same
   positions?). Requires the alert-stream / DR13 database path (heavy), not the cheap single-exposure
@@ -979,3 +1168,8 @@ sample `.avro` for format validation, not a nightly download.
   should print the project's `ztfdata/` path.
 - The first ZTF `download_data` call prompts for the IRSA login once, then caches it
   encrypted under `~/.ztfquery`. `ztfdata/` and `.env` are gitignored; `.env.example` is committed.
+- **braai (Stage 4):** the test scripts self-resolve the project root, so run them from anywhere:
+  `python braai_testing/test_braai_evaluation.py` (offline; also `_realbogus`/`_threshold`).
+  `test_braai_sanity.py` needs network (ALeRCE). Expect verbose TF/CUDA startup logs on stderr —
+  the actual results print after. The braai gate is IMPORTED as `from ztf_classification.braai_realbogus
+  import load_braai, make_triplet, braai_score` (project root on `sys.path`).

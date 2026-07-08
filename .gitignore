@@ -45,3 +45,5 @@ output_images/
 
 # ZTF downloaded data (large FITS files)
 ztfdata/
+# Vendored dmitryduev/braai clone (has own .git; ~9MB model weights) — code committed under ztf_classification/
+braai/
