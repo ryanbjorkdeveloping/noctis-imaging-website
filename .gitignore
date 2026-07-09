@@ -47,3 +47,6 @@ output_images/
 ztfdata/
 # Vendored dmitryduev/braai clone (has own .git; ~9MB model weights) — code committed under ztf_classification/
 braai/
+
+# Vendored ALeRCE 2021 stamp classifier (code + ~7MB TF1 checkpoint) — Path A local inference
+stamp_classifier_model/

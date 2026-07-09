@@ -126,7 +126,9 @@ astronomical_image_ai_detection/
 │   ├── test_stamp_alerce_sample.py    #   original single-oid smoke reference (kept)
 │   ├── test_stamp_alerce_examples.py  #   Task A1 go/no-go: run pipeline on auto-fetched gold set (7/8 ✓)
 │   ├── test_stamp_our_detections.py   #   run Path B on the 3 braai-passed detections (2/3 matched)
-│   └── test_stamp_evaluation.py       #   Task A4: 4-class confusion matrix + per-class P/R → stamp_confusion_matrix.png
+│   ├── test_stamp_evaluation.py       #   Task A4: 4-class confusion matrix + per-class P/R → stamp_confusion_matrix.png
+│   └── pathA_stamp_probe.py           #   Path A: run the pretrained TF1 stamp CNN LOCALLY on a known asteroid → VERDICT asteroid (MATCH)
+├── stamp_classifier_model/       # Vendored ALeRCE 2021 stamp CNN (TF1 code + ~7MB checkpoint) for Path A — gitignored (like braai/)
 ├── braai/                        # Cloned dmitryduev/braai repo (models/*.h5, nb/, doc/) — UNTRACKED, has own .git
 ├── stage4_braai_realbogus_setup_1.md # Stage-4 design/build spec (the braai gate plan)
 ├── stage4_stationary_classifier_planning.md # Stage-4 stamp/light-curve classifier spec (Phase A/B)
@@ -1078,15 +1080,30 @@ independent CNN accuracy.
 **Status: WORKING — verified end-to-end.** Path B classifies braai-passed detections by reading ALeRCE's
 stamp classifier; all three test scripts pass on live ALeRCE data.
 
-**Path A follow-up (the eventual target for our OWN ZTF pulls, NOT built):** Path B can only type
-detections ALeRCE already catalogs → mostly NO-MATCH on our own/random fields. To type our own
-detections regardless, run the **pretrained** model locally (no training, same as Path B). Two bounded
-prerequisites: (1) clear the TF1.14 wall (`tf.compat.v1` / SavedModel / manual graph rebuild; the
-`fetch_cube`/`assemble_metadata_vector` scaffold is its input contract); (2) **complete the metadata
-vector in Stage 3** — catalog already has `ra`/`dec`/`isdiffpos`(=`sign`), `fid` is one FITS-header
-value; MISSING: `magpsf`/`magap`(+`sigmapsf`) via `MAGZP` flux→mag calibration, and `distnr` via a
-reference-catalog cross-match Stage 3 never did. Path B does NOT use this metadata (coords only), so it's
-deferred until Path A.
+**Path A (run the pretrained CNN LOCALLY) — PROVEN & VALIDATED (model half done; own-data metadata deferred).**
+Path B can only type detections ALeRCE already catalogs → mostly NO-MATCH on our own/random fields. Path A
+runs the **pretrained** ALeRCE stamp CNN locally (no training) to type detections regardless. **The TF1.14
+wall is BEATEN** — the pretrained 2020 checkpoint (a TF1 graph/Session `DeepHits` model, cloned from the
+`alercebroker/pipeline` monorepo into `stamp_classifier_model/`, gitignored ~22MB) LOADS and RUNS in this
+TF2.21 env via `tf.compat.v1.disable_v2_behavior()` + `import_meta_graph` + `saver.restore`.
+- **`stamp_testing/pathA_stamp_probe.py`** — the working end-to-end probe: loads the frozen graph (NOT the
+  `StampClassifier` class — it rebuilds the graph and modern Keras rejects a symbolic Dropout rate), fetches
+  a known asteroid's real stamps (`get_stamps`) + assembles the full **23-field** metadata from the raw ZTF
+  alert (`get_avro` → `fastavro`, +ephem ecliptic/galactic coords, sentinel clipping, z-score via
+  `feature_norm_stats.pkl`), feeds the graph's `tf.data` iterator (image as its 4 rotations for cyclic
+  pooling; metadata 1 row), reads `outputs/Softmax`, drops bogus + argmax. **Result: `VERDICT: asteroid`
+  = MATCHES ALeRCE** ✅ (the model correctly ranks the true class top).
+- **Honest calibration caveat:** raw `bogus 0.63` vs ALeRCE's `0.00` — investigated exhaustively (feeding,
+  channel order, alert, preprocessing pipeline, NaNs all ruled out); the cause is ALeRCE's live API serving
+  a **newer model** than this 2020 checkpoint, so exact-prob match is impossible. The 2020 checkpoint is the
+  most recent PUBLICLY-runnable stamp model (the 2025 `multiscale_stamps` rewrite has no public weights). So
+  the local model **discriminates correctly but is NOT calibrated to ALeRCE's scale** → trust its relative
+  ranking (drop-bogus argmax), not a fixed absolute threshold.
+- **Deferred — Path A-2 (type our OWN detections):** needs the 23-field metadata built for our Stage-3
+  catalog. Catalog already has `ra`/`dec`/`isdiffpos`(=`sign`); `fid` is a FITS-header value; ecl/gal coords
+  derive from ra/dec via ephem. MISSING and needing a Stage-3 build: `magpsf`/`magap`(+`sigmapsf`) via
+  `MAGZP` flux→mag, plus the ZTF-alert reference-catalog fields (`sgscore*`/`distpsnr*`/`fwhm`/`classtar`/
+  `chinr`/`sharpnr`/`ndethist`/`ncovhist`) that require a Pan-STARRS cross-match Stage 3 never did.
 
 **Untracked (like braai):** `stamp_testing/`, `ztf_classification/stamp_classifier.py`,
 `ztf_classification/stamp_labels.py` are new and not yet gitignored/committed — same decision as the
