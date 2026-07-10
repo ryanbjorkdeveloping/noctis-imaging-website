@@ -116,7 +116,8 @@ astronomical_image_ai_detection/
 │   ├── braai_realbogus.py        #   load_braai (manual VGG6 + h5py weights) / make_triplet / braai_score
 │   ├── inspect_real_cutouts.py   #   plot sci/ref/diff panels for a few Stage-3 stamps (eyeball labeling)
 │   ├── stamp_classifier.py       #   Stage-4 stamp classifier lib (Path B): classify_detection / apply_threshold + reused fns
-│   └── stamp_labels.py           #   auto-fetch gold set: fetch_examples(client) → {class: [oid,...]} from ALeRCE
+│   ├── stamp_labels.py           #   auto-fetch gold set: fetch_examples(client) → {class: [oid,...]} from ALeRCE
+│   └── pathA_metadata.py         #   Path A-2: build the 23-field CNN metadata for OUR OWN detections (tiers 1–3b: ephem coords, MAGZP photometry, psfcat cross-match, PS1 sgscore) + normalize
 ├── braai_testing/                # Stage-4 braai test scripts (run from anywhere; resolve project root)
 │   ├── test_braai_sanity.py      #   Step 2: braai vs ZTF rb on native ALeRCE stamps (network)
 │   ├── test_braai_realbogus.py   #   Step 1/5: score all 71 Stage-3 cutouts, print P(real)/verdict
@@ -127,7 +128,8 @@ astronomical_image_ai_detection/
 │   ├── test_stamp_alerce_examples.py  #   Task A1 go/no-go: run pipeline on auto-fetched gold set (7/8 ✓)
 │   ├── test_stamp_our_detections.py   #   run Path B on the 3 braai-passed detections (2/3 matched)
 │   ├── test_stamp_evaluation.py       #   Task A4: 4-class confusion matrix + per-class P/R → stamp_confusion_matrix.png
-│   └── pathA_stamp_probe.py           #   Path A: run the pretrained TF1 stamp CNN LOCALLY on a known asteroid → VERDICT asteroid (MATCH)
+│   ├── pathA_stamp_probe.py           #   Path A: run the pretrained TF1 stamp CNN LOCALLY on a known asteroid → VERDICT asteroid (MATCH)
+│   └── pathA_our_detections.py        #   Path A-2: run the local CNN on OUR 3 braai-passed detections (our stamps + our pathA_metadata) → type verdicts
 ├── stamp_classifier_model/       # Vendored ALeRCE 2021 stamp CNN (TF1 code + ~7MB checkpoint) for Path A — gitignored (like braai/)
 ├── braai/                        # Cloned dmitryduev/braai repo (models/*.h5, nb/, doc/) — UNTRACKED, has own .git
 ├── stage4_braai_realbogus_setup_1.md # Stage-4 design/build spec (the braai gate plan)
@@ -1099,15 +1101,115 @@ TF2.21 env via `tf.compat.v1.disable_v2_behavior()` + `import_meta_graph` + `sav
   most recent PUBLICLY-runnable stamp model (the 2025 `multiscale_stamps` rewrite has no public weights). So
   the local model **discriminates correctly but is NOT calibrated to ALeRCE's scale** → trust its relative
   ranking (drop-bogus argmax), not a fixed absolute threshold.
-- **Deferred — Path A-2 (type our OWN detections):** needs the 23-field metadata built for our Stage-3
-  catalog. Catalog already has `ra`/`dec`/`isdiffpos`(=`sign`); `fid` is a FITS-header value; ecl/gal coords
-  derive from ra/dec via ephem. MISSING and needing a Stage-3 build: `magpsf`/`magap`(+`sigmapsf`) via
-  `MAGZP` flux→mag, plus the ZTF-alert reference-catalog fields (`sgscore*`/`distpsnr*`/`fwhm`/`classtar`/
-  `chinr`/`sharpnr`/`ndethist`/`ncovhist`) that require a Pan-STARRS cross-match Stage 3 never did.
+**Path A-2 (type our OWN detections) — DONE, verified end-to-end.** The local CNN now types our own
+braai-passed Stage-3 detections — no ALeRCE lookup, no ZTF alert, no training. Two new files:
+- **`ztf_classification/pathA_metadata.py`** — builds the **23-field** CNN metadata for a detection that
+  has NO ZTF alert (so every field is computed locally), in tiers: **Tier 1** ephem ecliptic/galactic coords
+  + `isdiffpos` from `sign`; **Tier 2** `magpsf = MAGZP − 2.5·log10(segment_flux)` + `sigmapsf = 1.08/snr`
+  (MAGZP/SEEING/MAGLIM read from the sci FITS header); **Tier 3a** cross-match to ZTF's own
+  `psfcat.fits` → `distpsnr1/2/3` (arcsec to the 3 nearest catalog stars) + `chinr`/`sharpnr` (the nearest
+  star's shape params); **Tier 3b** `sgscore1/2/3` ≈ Pan-STARRS `iMeanPSFMag − iMeanKronMag` via the
+  **direct MAST API** (`catalogs.mast.stsci.edu/.../panstarrs/dr2/mean.csv`, parsed by column NAME with
+  `csv.DictReader` — the `columns` param is NOT honored, and `−999` = "no measurement" → neutral `0.5`),
+  `classtar` ≈ that star-score, and small single-epoch history constants (`ndethist=ncovhist=1`,
+  `non_detections=0`). `build_metadata(...)` merges all tiers → dict; `normalize_metadata(meta, norm_path)`
+  orders into `FEATURES`, clips per the model's `CLIP` dict (tames −999 sentinels), z-scores via
+  `feature_norm_stats.pkl` → `(1,23)` float32. Reuses the exact clip+normalize recipe from
+  `pathA_stamp_probe.py`.
+- **`stamp_testing/pathA_our_detections.py`** — the payoff: for each of the 3 braai survivors
+  (`src_p1_003`/`src_p1_024`/`src_m1_009`), loads OUR Stage-3 `(3,63,63)` `.npy` (→ `center_crop`
+  63→21 → channel-last → per-image min-max normalize) as the IMAGE, `build_metadata`/`normalize_metadata`
+  as the METADATA, feeds the SAME frozen graph (image = 4 rotations, metadata = 1 row), drops bogus + argmax.
+  **Result:** src_p1_003→**VS** (P=0.41, weak — its PS1 Kron mag is −999 so sgscore is the neutral 0.5),
+  src_p1_024→**asteroid** (0.47, near-tie with VS 0.29 = genuinely uncertain), src_m1_009 (the NEGATIVE
+  detection)→**asteroid** (0.91, the only decisive one; bogus ~0.02). **Reading:** the pipeline works and
+  discriminates, but per the calibration caveat the two ~0.4 verdicts would fail a 0.5 threshold →
+  "uncertain"; only src_m1_009 clears. Noisy/uncertain output is EXPECTED given the uncalibrated 2020 model
+  + proxy metadata — not a bug. Physical prior (all 3 sit <1″ from a catalogued point source → variable
+  stars) matched only src_p1_003.
 
 **Untracked (like braai):** `stamp_testing/`, `ztf_classification/stamp_classifier.py`,
-`ztf_classification/stamp_labels.py` are new and not yet gitignored/committed — same decision as the
-braai code.
+`ztf_classification/stamp_labels.py`, `ztf_classification/pathA_metadata.py` are new and not yet
+gitignored/committed — same decision as the braai code.
+
+---
+
+## Stage 4 (Evaluation) — Cross-Matched Labeled Set + Model Grading (WORKING — the answer key)
+
+**What this is:** the missing **answer key**. Until now braai (real/bogus) and the stamp classifier
+(type) produced verdicts with **no ground truth** to check them against. This builds one by
+cross-matching every Stage-3 detection's RA/Dec against three authoritative catalogs, then **grades**
+the models against the merged labels. This was the identified single highest-leverage move — it
+unblocks trustworthy evaluation of BOTH models. **Key property: labeling ≠ classification** — these
+catalogs are the *truth we grade against*, they do not feed braai/ALeRCE.
+
+### `ztf_classification/crossmatch_labels.py` — the core module (import-safe; only defines)
+Four functions, each a "rung"; all take `det_coords`/`client`/`epoch` IN (dependency injection),
+5″ match tolerance (`MATCH_TOL_ARCSEC`):
+- **Rung A `label_asteroids_skybot`** — SkyBoT (IMCCE) cone search at the exposure epoch → known
+  **asteroids** (movers). Hardened from `stage4_classification.ipynb` (empty cone `RuntimeError` →
+  clean `{}`). **Result on our field: 0 asteroids** (expected — random equatorial patch).
+- **Rung B `label_stationary_simbad`** — per-detection SIMBAD cone search → **stationary type**. Maps
+  SIMBAD `otype` (`QSO`→AGN, `V*`→VS, `SN*`→SN, `*`→star, `G`→other) via `SIMBAD_OTYPE_MAP`/
+  `_simbad_class`. **Our field is inside the COSMOS survey footprint** → deep coverage.
+- **Rung C `label_ztf_alerce`** — the **gold standard**: reuses `stamp_classifier.py`'s
+  `resolve_oid_for_coords` + `fetch_stamp_probabilities` + `classify_astrophysical` to pull ZTF's own
+  **`rb`** (`query_detections(...).rb.max()` → grades **braai**) AND ALeRCE's **type** (→ grades the
+  stamp CNN). NO-MATCH is normal (ALeRCE only catalogs alerted objects).
+- **Rung D `build_labeled_set(cat, field_center, epoch, client)`** — runs all three, merges into one
+  row-per-detection Table with priority **SkyBoT asteroid > ZTF/ALeRCE type > SIMBAD type >
+  "unmatched"**; adds columns `label`, `label_source`, `ztf_rb`, `ztf_oid`. `ztf_rb` carried on every
+  ALeRCE-matched row regardless of which source won the type label.
+
+### `stamp_testing/build_labeled_set.py` — driver (network, run once)
+Runs Rung D over all 71 detections, saves the answer key to
+`ztfdata/labels/ztf_20180322273264_labeled_set.ecsv`. ~1–3 min (≈140 live SIMBAD+ALeRCE calls);
+the whole point of saving is to **pay the network cost once, score offline forever**. **Result: 71
+detections labeled — 55 VS, 8 AGN, 2 other(galaxy), 6 unmatched; 63 carry a ZTF `rb`.**
+
+### `stamp_testing/score_braai_vs_labels.py` — grade braai (real/bogus), offline
+`y_true=1` for the 63 ZTF-`rb` detections (ZTF alerted → real); runs braai on each Stage-3 triplet;
+`y_pred = P(real)≥0.5`. **RESULT: braai recall = 0.032 (caught 2 of 63); median P(real) = 0.000.**
+**The headline finding:** braai is NOT admitting bogus-as-real — it does the **opposite**, calling
+**61 of 63 ZTF-real sources bogus**. This is **domain shift** (braai trained on ZTF's diffs; ours are
+single-frame-template + correlated-noise diffs from Stage 2), now *measured*, not assumed. For an
+asteroid/transient hunt this is the dangerous direction (a missed real mover is lost forever). Fix
+path: (a) deeper reference template so our diffs look ZTF-like, or (b) **fine-tune braai on our own
+diffs** — the labeled set IS the training data for (b).
+
+**Scope (honest, load-bearing):** the `rb`/type labels are ZTF's **2023** alerts matched to our
+**2018** positions (valid for PERSISTENT sources — VS/AGN — and for type; NOT ZTF's rb for our exact
+exposure); and NO-MATCH ≠ confirmed-bogus, so this grades false-NEGATIVES (missed reals), not
+false-positives. A strong directional first evaluation, not a certified metric — but a 61/63 miss is
+too large for any caveat to erase.
+
+### `stamp_testing/score_stamp_vs_labels.py` — grade the local stamp CNN (type), offline
+Runs the local TF1 stamp CNN (image = our Stage-3 `.npy`; metadata = `pathA_metadata`, live PS1
+cross-match per detection) over the 63 astro-labeled detections; drop-bogus argmax → predicted type;
+three comparisons: **PART 1** vs ALeRCE's merged type label, **PART 2** vs SIMBAD-sourced merged
+labels, **PART 3** vs SIMBAD queried DIRECTLY per detection (the intended independent check — added
+because the Rung-D merge lets ALeRCE outrank SIMBAD, so PART 2 is empty). **RESULTS:**
+- **PART 1 (vs ALeRCE): accuracy 0.175.** Confusion collapses almost everything to VS/asteroid — 44
+  of 55 true-VS called "asteroid", all 8 AGN mis-typed. **Worse than a trivial "always VS" baseline
+  (55/63 = 0.87).** But ALeRCE is the SAME model lineage as our 2020 checkpoint, so this is a
+  **DRIFT** metric (how far the old checkpoint drifted from ALeRCE's current model), NOT independent
+  accuracy.
+- **PART 3 (vs SIMBAD, independent): NOT GRADABLE — SIMBAD typed 0 of 63 as an astro class.** SIMBAD
+  returns `star`/`G`(galaxy) for these COSMOS sources; neither is in the CNN's 4 classes {AGN, SN, VS,
+  asteroid}, so ground-truth and model vocabulary don't overlap. **Key insight: our field is the WRONG
+  field to evaluate a *transient*-TYPE classifier** — it's a stationary star/galaxy field. Grading
+  type accuracy needs transient-rich data (or ALeRCE's own alert objects, i.e. the Path-B track).
+
+**Stage-4 evaluation verdict (both models measured, both unreliable on THIS data, for understood
+reasons):** braai recall 0.032 (misses reals → domain shift); stamp CNN 0.175-vs-ALeRCE drift +
+un-gradable independently (wrong field for type). The fix is NOT more test scripts — it's better
+inputs: deeper reference template / fine-tune braai on our diffs (real/bogus), and a transient-rich
+field or ALeRCE alert objects (type).
+
+**Status: WORKING — end-to-end.** All four rungs + all three scripts run; the answer key is saved;
+both braai and the stamp CNN have real grades for the first time. **Untracked** (like all the Stage-4
+code) — `crossmatch_labels.py`, `build_labeled_set.py`, `score_braai_vs_labels.py`,
+`score_stamp_vs_labels.py`.
 
 ---
 
