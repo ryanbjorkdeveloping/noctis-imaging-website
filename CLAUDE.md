@@ -110,6 +110,7 @@ astronomical_image_ai_detection/
 │   ├── stage1_alignment.ipynb    # Stage 1: reproject epochs onto a common grid + verify + save FITS
 │   ├── stage2_subtraction.ipynb  # Stage 2: naive → ois → ZOGY difference imaging (the 4 rungs)
 │   ├── stage2_validation.ipynb   # Stage 2: download ZTF's official diff + validate our result
+│   ├── stage2b_deep_template.ipynb # Stage 2b: median-stack aligned epochs → deep reference template + own diff
 │   ├── stage3_measurmenting.ipynb # Stage 3: detect + measure sources → catalog + triplets (Rungs 0–6)
 │   └── stage4_classification.ipynb # Stage 4 SkyBoT track (asteroid cross-match) — separate from braai
 ├── ztf_classification/           # Stage-4 core code (braai gate + stamp classifier)
@@ -1217,13 +1218,21 @@ because the Rung-D merge lets ALeRCE outrank SIMBAD, so PART 2 is empty). **RESU
   field to evaluate a *transient*-TYPE classifier** — it's a stationary star/galaxy field. Grading
   type accuracy needs transient-rich data (or ALeRCE's own alert objects, i.e. the Path-B track).
 
-**Stage-4 evaluation verdict (UPDATED after the cutout-bug diagnosis):** braai is **validated**
-(recall 0.68 on native ZTF stamps) — its low score on OUR cutouts was a stamp-making bug (ref==diff +
-diff dipole), NOT the model. The braai fix is a **Stage-2/3 diff-cutout cleanup** (kill the dipole:
-deeper template + sub-pixel registration), after which braai works on our own detections. The stamp
-CNN (type) remains 0.175-vs-ALeRCE drift + un-gradable independently (wrong field for type) — AND it
-ate the same broken cutouts, so re-evaluate it after the diff cleanup too. The fix is NOT more test
-scripts — it's better inputs.
+**Stage-4 evaluation verdict (FINAL, after the full 4-layer cutout investigation):** braai is
+**validated** (recall 0.68 on native ZTF stamps). We chased its ~0 recall on OUR cutouts through four
+real layers: (1) the ref==diff bug (fixed), (2) a dipole in ZTF's official diff (fixed by building our
+own diff vs a deep median template — `notebook/stage2b_deep_template.ipynb`, noise 85→56, dipole
+min −247→+54), (3) a photometric pedestal from naive subtraction (halved by `ois` Alard-Lupton
+matching), and (4) **the wall: SELF-SUBTRACTION** — our deep template is 4 same-season (April 2018)
+epochs that CONTAIN the variable sources, so subtracting cancels the source itself (verified: at the
+correct centroid the source is −247 in ZTF's diff but ~0 in ours; post-normalization our stamp center
+≈ edge = blank sky). This is NOT a code bug — it's a **data limitation**: a 5-epoch, ~1-month-baseline
+dataset can't build a proper variable-source reference (ZTF uses a deep multi-YEAR co-add). **Two
+paths forward:** (a) accept the **native-stamp path** (`get_stamps`) for braai validation + type work
+on ZTF-known objects (proven); our own-detection pipeline is reference-limited (documented). (b) build
+a **deep multi-year reference** (download many more epochs across years, co-add) — a real next project,
+not a quick fix. The stamp CNN (type) is still 0.175-vs-ALeRCE drift + un-gradable independently (wrong
+field), and shares the same reference limitation.
 
 **Status: WORKING — end-to-end.** All four rungs + all three scripts run; the answer key is saved;
 both braai and the stamp CNN have real grades for the first time. **Untracked** (like all the Stage-4
