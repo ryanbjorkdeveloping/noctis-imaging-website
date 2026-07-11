@@ -1167,21 +1167,38 @@ Runs Rung D over all 71 detections, saves the answer key to
 the whole point of saving is to **pay the network cost once, score offline forever**. **Result: 71
 detections labeled — 55 VS, 8 AGN, 2 other(galaxy), 6 unmatched; 63 carry a ZTF `rb`.**
 
-### `stamp_testing/score_braai_vs_labels.py` — grade braai (real/bogus), offline
+### `stamp_testing/score_braai_vs_labels.py` — grade braai (real/bogus) on OUR cutouts, offline
 `y_true=1` for the 63 ZTF-`rb` detections (ZTF alerted → real); runs braai on each Stage-3 triplet;
-`y_pred = P(real)≥0.5`. **RESULT: braai recall = 0.032 (caught 2 of 63); median P(real) = 0.000.**
-**The headline finding:** braai is NOT admitting bogus-as-real — it does the **opposite**, calling
-**61 of 63 ZTF-real sources bogus**. This is **domain shift** (braai trained on ZTF's diffs; ours are
-single-frame-template + correlated-noise diffs from Stage 2), now *measured*, not assumed. For an
-asteroid/transient hunt this is the dangerous direction (a missed real mover is lost forever). Fix
-path: (a) deeper reference template so our diffs look ZTF-like, or (b) **fine-tune braai on our own
-diffs** — the labeled set IS the training data for (b).
+`y_pred = P(real)≥0.5`. **RESULT on our cutouts: recall 0.048 (3/63), median P(real) 0.000** — but
+this is NOT a braai failure (see the resolution below).
+
+### The "braai misses everything" mystery — DIAGNOSED and RESOLVED (two cutout bugs, not domain shift)
+The initial 0.032 recall looked like **domain shift** (braai trained on ZTF's diffs, ours differ).
+**That theory was WRONG.** Scoring braai on ZTF's OWN native stamps for the same objects
+(`get_stamps(oid)`) proved braai works — so the bug was in OUR stamp-making. Two bugs found:
+1. **Ref-channel duplication (Stage-3 Cell 26).** `make_triplet` cut the `ref` channel from
+   `diff_img` instead of `ref_img` → **`ref==diff` in all 71 cutouts** (braai saw `(sci,diff,diff)`).
+   Fixed (one word: `Cutout2D(ref_img,...)`), all 71 cutouts regenerated. Necessary but NOT
+   sufficient (recall 0.032→0.048).
+2. **Registration dipole.** Our diff cutout shows a black/white **dipole** where ZTF's native diff
+   shows a clean point source; braai correctly rejects dipoles as bogus. This is the dominant
+   remaining cause — a Stage-2/3 sub-pixel registration / PSF-match residual.
+
+### `stamp_testing/score_braai_native.py` — validate braai on ZTF's NATIVE stamps
+For each ZTF-matched detection, fetches ZTF's own `(sci,ref,diff)` via `get_stamps` and scores braai
+on THAT (the input braai was built for). **RESULT: recall 0.683 (43/63), median P(real) 0.775, max
+1.000** — a **14× jump** over our cutouts (0.048), same braai/objects, only the stamp source changed.
+**Conclusion: braai is VALIDATED and trustworthy.** The remaining work is entirely on OUR diff-cutout
+pipeline (kill the dipole: deeper reference template + better sub-pixel registration).
+**Two-track caveat:** native stamps exist only for ZTF-ALERTED objects (via `oid`) — good for
+VALIDATING braai, useless for our OWN novel detections. To run braai on our own discoveries we MUST
+clean up our own cutouts.
 
 **Scope (honest, load-bearing):** the `rb`/type labels are ZTF's **2023** alerts matched to our
 **2018** positions (valid for PERSISTENT sources — VS/AGN — and for type; NOT ZTF's rb for our exact
-exposure); and NO-MATCH ≠ confirmed-bogus, so this grades false-NEGATIVES (missed reals), not
-false-positives. A strong directional first evaluation, not a certified metric — but a 61/63 miss is
-too large for any caveat to erase.
+exposure); some "reals" (e.g. src_p1_001/008 scored ~0.15–0.29 even on native) may be genuinely
+faint/absent in 2018, so a few native "misses" are correct braai calls on weak labels. 0.68 recall is
+HEALTHY, not a failure.
 
 ### `stamp_testing/score_stamp_vs_labels.py` — grade the local stamp CNN (type), offline
 Runs the local TF1 stamp CNN (image = our Stage-3 `.npy`; metadata = `pathA_metadata`, live PS1
@@ -1200,11 +1217,13 @@ because the Rung-D merge lets ALeRCE outrank SIMBAD, so PART 2 is empty). **RESU
   field to evaluate a *transient*-TYPE classifier** — it's a stationary star/galaxy field. Grading
   type accuracy needs transient-rich data (or ALeRCE's own alert objects, i.e. the Path-B track).
 
-**Stage-4 evaluation verdict (both models measured, both unreliable on THIS data, for understood
-reasons):** braai recall 0.032 (misses reals → domain shift); stamp CNN 0.175-vs-ALeRCE drift +
-un-gradable independently (wrong field for type). The fix is NOT more test scripts — it's better
-inputs: deeper reference template / fine-tune braai on our diffs (real/bogus), and a transient-rich
-field or ALeRCE alert objects (type).
+**Stage-4 evaluation verdict (UPDATED after the cutout-bug diagnosis):** braai is **validated**
+(recall 0.68 on native ZTF stamps) — its low score on OUR cutouts was a stamp-making bug (ref==diff +
+diff dipole), NOT the model. The braai fix is a **Stage-2/3 diff-cutout cleanup** (kill the dipole:
+deeper template + sub-pixel registration), after which braai works on our own detections. The stamp
+CNN (type) remains 0.175-vs-ALeRCE drift + un-gradable independently (wrong field for type) — AND it
+ate the same broken cutouts, so re-evaluate it after the diff cleanup too. The fix is NOT more test
+scripts — it's better inputs.
 
 **Status: WORKING — end-to-end.** All four rungs + all three scripts run; the answer key is saved;
 both braai and the stamp CNN have real grades for the first time. **Untracked** (like all the Stage-4
