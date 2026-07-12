@@ -1286,16 +1286,21 @@ objects.csv}` (29 objects, 6 classes, ~8700 detections).
 `HierarchicalRandomForest()` (NO args) `.download_model()` `.load_model()` `.predict()` → graded vs
 known `true_class` at top-level + fine-class.
 
-**RESULT: top-level 0.66, fine-class 0.38 — but this is NOT a fair test of the model.** By class:
-**E (eclipsing) 5/5 PERFECT, RRL 3/5 strong** (periodic block works); LPV/QSO/AGN/SNIa weak. **The
-E-class 5/5 PROVES the pipeline + classifier are mechanically correct** (unambiguous behavior → right
-answer). The low overall grade is because our **answer key is low-confidence** — only 5 of 29 objects
-reach even 0.5 ALeRCE probability (per-class means 0.24–0.50). We grade the model against labels the
-model itself is unsure about. Root cause (SAME as braai + stamp CNN): objects reachable via
-`query_detections` are seen through ZTF's sparse **alert stream**, not the full forced-photometry
-light curves ALeRCE classifies on → sparse curves → uncertain types. **Verdict: the tool WORKS and is
-validated correct; rigorous accuracy on our accessible data is limited by data richness** — the
-recurring Stage-4 lesson. **Untracked**, isolated in `.venv_lc/` (both gitignored).
+**RESULT: top-level 0.66, fine-class 0.38.** By class: **E (eclipsing) 5/5, RRL 3/5** (periodic block
+works); LPV/QSO/AGN/SNIa weak. **Two SEPARATE claims, kept honest:**
+- **Pipeline mechanically correct → VERIFIED (not just asserted).** Running the library's OWN 100-object
+  sample through our script reproduces their reference result (same class spread, same confidence
+  profile). Our 29 objects also ran end-to-end, coherent per class. This half is proven against the
+  library's reference.
+- **Model accuracy/confidence → only MODERATE, and NOT just "our data".** Decisive check: the model is
+  uncertain even on its OWN shipped sample (per-object top-probability **median 0.49, only 48/100 reach
+  0.5**). So the low grade is PARTLY our sparse alert-stream labels (only 5/29 of our objects reach 0.5
+  ALeRCE prob) AND PARTLY the model being inherently modest. An earlier version of this note pinned the
+  low grade entirely on data richness — that was an OVERCLAIM; the model itself is only moderately
+  confident. Root data caveat still holds (query_detections serves the sparse alert stream, not the
+  full forced-photometry light curves ALeRCE classifies on), but it is not the whole story.
+- **Verdict:** the pipeline WORKS (verified); the model is a moderate performer (verified). **Untracked**,
+  isolated in `.venv_lc/` (both gitignored).
 
 **Expected harmless warnings:** "period is not available" (non-periodic objects), "SVD did not
 converge"/`OptimizeWarning` (SN fit on non-SN), sklearn "unpickle from 0.24.1 on 1.2.2" on model load.
