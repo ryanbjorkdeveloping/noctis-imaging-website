@@ -50,7 +50,7 @@ PSFCAT = os.path.join(
     "ztf_20180322273264_000468_zr_c03_o_q2_psfcat.fits"
 )
 
-CUTOUTS = os.path.join(PROJECT_ROOT, "ztfdata", "cutouts")
+CUTOUTS = os.path.join(PROJECT_ROOT, "ztfdata", "ztf_own_pipeline_data_testing_small_scale", "cutouts")
 
 CKPT = os.path.join(
     PROJECT_ROOT,

@@ -50,3 +50,7 @@ braai/
 
 # Vendored ALeRCE 2021 stamp classifier (code + ~7MB TF1 checkpoint) — Path A local inference
 stamp_classifier_model/
+.venv_lc/
+
+# Vendored ALeRCE light-curve classifier clone (like braai/)
+lc_classifier/

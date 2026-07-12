@@ -24,7 +24,7 @@ from ztf_classification.braai_realbogus import load_braai, make_triplet, braai_s
 
 LABELS = os.path.join(PROJECT_ROOT, "ztfdata", "labels",
                       "ztf_20180322273264_labeled_set.ecsv")
-CUTOUTS = os.path.join(PROJECT_ROOT, "ztfdata", "cutouts")
+CUTOUTS = os.path.join(PROJECT_ROOT, "ztfdata", "ztf_own_pipeline_data_testing_small_scale", "cutouts")
 BRAAI_MODELS = os.path.join(PROJECT_ROOT, "braai", "models")
 THRESH = 0.5
 

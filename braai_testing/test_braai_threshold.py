@@ -17,7 +17,7 @@ from ztf_classification.braai_realbogus import load_braai, make_triplet, braai_s
 MODELS_DIR   = os.path.join(PROJECT_ROOT, "braai", "models")
 model = load_braai(MODELS_DIR)
 
-CATALOG_PATH = os.path.join(PROJECT_ROOT, "ztfdata", "catalog",
+CATALOG_PATH = os.path.join(PROJECT_ROOT, "ztfdata", "ztf_own_pipeline_data_testing_small_scale", "catalog",
                             "ztf_20180322273264_000468_zr_c03_o_q2_stage3_catalog.ecsv")
 catalog = Table.read(CATALOG_PATH)
 print(f"Catalog: {len(catalog)} sources")

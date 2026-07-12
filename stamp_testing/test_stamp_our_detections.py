@@ -9,7 +9,7 @@ from alerce.core import Alerce
 from ztf_classification.stamp_classifier import classify_detection, apply_threshold
 
 #getting our catalog path from stage 3
-CATALOG_PATH = os.path.join(PROJECT_ROOT, "ztfdata", "catalog",
+CATALOG_PATH = os.path.join(PROJECT_ROOT, "ztfdata", "ztf_own_pipeline_data_testing_small_scale", "catalog",
                             "ztf_20180322273264_000468_zr_c03_o_q2_stage3_catalog.ecsv")
 catalog = Table.read(CATALOG_PATH)
 

@@ -18,7 +18,7 @@ print("Model loaded successfully\n")
 # ── 2. Load Stage 3 catalog ───────────────────────────────────────────────────
 # The catalog's stamp_path values are relative to the notebook/ dir,
 # so we resolve them from the project root instead.
-CATALOG_PATH = os.path.join(PROJECT_ROOT, "ztfdata", "catalog",
+CATALOG_PATH = os.path.join(PROJECT_ROOT, "ztfdata", "ztf_own_pipeline_data_testing_small_scale", "catalog",
                             "ztf_20180322273264_000468_zr_c03_o_q2_stage3_catalog.ecsv")
 
 catalog = Table.read(CATALOG_PATH)
@@ -28,12 +28,12 @@ print(f"Loaded catalog: {len(catalog)} sources\n")
 # Channel order confirmed from Stage 3 notebook: np.stack([s, r, d], axis=0)
 # So npy[0]=science, npy[1]=reference/template, npy[2]=difference  ✅
 
+CUTOUTS_DIR = os.path.join(PROJECT_ROOT, "ztfdata",
+                           "ztf_own_pipeline_data_testing_small_scale", "cutouts")
 for row in catalog:
-    # stamp_path is relative to notebook/ — resolve from project root
-    raw_path = row["stamp_path"]                        # e.g. "../ztfdata/cutouts/src_p1_001.npy"
-    stamp_path = os.path.normpath(
-        os.path.join(PROJECT_ROOT, "notebook", raw_path)
-    )
+    # resolve by basename against the (moved) cutouts dir — robust to the folder move
+    stamp_path = os.path.join(CUTOUTS_DIR,
+                              os.path.basename(str(row["stamp_path"])))
     label = row["label"]
 
     try:

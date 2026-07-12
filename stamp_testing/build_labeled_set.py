@@ -24,7 +24,7 @@ from alerce.core import Alerce
 
 from ztf_classification.crossmatch_labels import build_labeled_set
 
-CAT = os.path.join(PROJECT_ROOT, "ztfdata", "catalog",
+CAT = os.path.join(PROJECT_ROOT, "ztfdata", "ztf_own_pipeline_data_testing_small_scale", "catalog",
                    "ztf_20180322273264_000468_zr_c03_o_q2_stage3_catalog.ecsv")
 OUT_DIR = os.path.join(PROJECT_ROOT, "ztfdata", "labels")
 OUT = os.path.join(OUT_DIR, "ztf_20180322273264_labeled_set.ecsv")

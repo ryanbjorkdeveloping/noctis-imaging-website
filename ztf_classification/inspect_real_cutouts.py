@@ -7,7 +7,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
-CUTOUTS_DIR = PROJECT_ROOT / "ztfdata" / "cutouts"
+CUTOUTS_DIR = PROJECT_ROOT / "ztfdata" / "ztf_own_pipeline_data_testing_small_scale" / "cutouts"
 OUT_PATH = PROJECT_ROOT / "ztfdata" / "inspect_real_cutouts.png"
 
 # Defining sources to inspect.

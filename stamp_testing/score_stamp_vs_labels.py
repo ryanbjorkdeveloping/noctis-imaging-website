@@ -36,7 +36,7 @@ SCI = os.path.join(PROJECT_ROOT, "ztfdata", "sci", "2018", "0322", "273264",
                    "ztf_20180322273264_000468_zr_c03_o_q2_sciimg.fits")
 PSFCAT = os.path.join(PROJECT_ROOT, "ztfdata", "sci", "2018", "0322", "273264",
                       "ztf_20180322273264_000468_zr_c03_o_q2_psfcat.fits")
-CUTOUTS = os.path.join(PROJECT_ROOT, "ztfdata", "cutouts")
+CUTOUTS = os.path.join(PROJECT_ROOT, "ztfdata", "ztf_own_pipeline_data_testing_small_scale", "cutouts")
 CKPT = os.path.join(
     PROJECT_ROOT, "stamp_classifier_model", "results", "staging_model",
     "DeepHits_EntropyRegBeta0.5000_batch64_lr0.00100_droprate0.5000_inputsize21_filtersize5_0_20200708-160759",

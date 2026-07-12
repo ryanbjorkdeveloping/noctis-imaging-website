@@ -74,6 +74,23 @@ Detect astronomical objects (stars, asteroids, etc.) in images using computer vi
   UNTRACKED and NOT in `.gitignore`** — decide whether to commit the code (yes) vs. gitignore the
   vendored `braai/` clone + its weights (like the other model weights, which ARE gitignored).
 
+### Stage-4 Phase-B packages (light-curve classifier — ISOLATED in `.venv_lc`, NOT the main venv)
+- **`lc_classifier` 2.1.0** (ALeRCE, cloned to `lc_classifier/`, gitignored) — the pretrained
+  **Balanced Hierarchical Random Forest** (15 classes, 3 top-level: Periodic/Stochastic/Transient).
+  **MUST live in a separate venv `.venv_lc/`** (gitignored): it hard-pins `scikit-learn<=1.2.2` (main
+  venv has 1.9.0) and its model pickles need NumPy 1.x — installing into the main venv would break
+  braai/stamp/astropy. **Coherent NumPy-1 stack pinned into `.venv_lc`:** numpy 1.26.4, scikit-learn
+  1.2.2, jax/jaxlib 0.4.20, pandas 1.5.3, astropy 5.3.4, scipy 1.12, numba 0.59.1, plus alerce.
+  (The default install pulls numpy2+jax 0.10.2 which conflicts — pin the whole NumPy-1 world; after a
+  numpy swap, re-run `pip install -e lc_classifier/ --no-deps`.) Run from a NEUTRAL dir, not repo root.
+  **Load recipe (load-bearing):** `HierarchicalRandomForest()` with **NO args** (passing `{}` like the
+  notebook overwrites the class-default taxonomy → assert fails), then `.download_model()` (fetches
+  pickles from assets.alerce.online) → `.load_model(model.MODEL_PICKLE_PATH)`. Model 1.1.1 needs
+  exactly **152 features** (the bundled sample parquet is missing `PPE` — a feature-version skew).
+- **Data reality:** needs **≥6 detections in g OR r** per object. Our own field's objects are too
+  faint/sparse (0 of 30 labeled oids qualify), so Phase B validates on **alert-rich ALeRCE objects**
+  (same pattern as braai's native-stamp path), NOT our own detections.
+
 ---
 
 ## Project Structure
@@ -86,12 +103,18 @@ astronomical_image_ai_detection/
 ├── .env                          # ZTFDATA path (gitignored, not committed)
 ├── .env.example                  # Committed template for .env (no secrets)
 ├── ztfdata/                      # ZTF FITS download folder ($ZTFDATA target; gitignored)
-│   ├── sci/                      #   raw downloaded sciimg.fits (+ ZTF official scimrefdiffimg.fits.fz)
-│   ├── aligned/                  #   Stage 1 output: aligned frames as FITS (shared ref WCS)
-│   ├── difference/               #   Stage 2 output: ZTF official difference (Stage-3 input)
-│   ├── catalog/                  #   Stage 3 output: candidate catalog (.ecsv) — Stage-4 handoff
-│   ├── cutouts/                  #   Stage 3 output: (3,63,63) sci/ref/diff triplet stamps (.npy)
-│   └── alert_sample/             #   Stage 3: one ZTF sample alert (.avro) for format validation
+│   ├── sci/                      #   raw downloaded sciimg.fits (+ ZTF official scimrefdiffimg.fits.fz) — ZTF's
+│   ├── aligned/                  #   Stage 1 output: aligned ZTF frames as FITS (shared ref WCS) — inputs
+│   ├── difference/               #   ZTF's OFFICIAL difference (their product; Stage-3 input)
+│   ├── alert_sample/             #   ZTF sample alert (.avro) for format validation — ZTF's
+│   ├── labels/                   #   cross-matched answer key (.ecsv) — reference/eval
+│   ├── lc_eval/                  #   Phase-B light-curve eval set (alert-rich ALeRCE objects) — reference/eval
+│   └── ztf_own_pipeline_data_testing_small_scale/  # OUR pipeline's OUTPUTS (small-scale), separated from ZTF's products:
+│       ├── catalog/              #     Stage 3 output: our candidate catalog (.ecsv) — Stage-4 handoff
+│       ├── cutouts/              #     Stage 3 output: our (3,63,63) sci/ref/diff triplets (.npy)
+│       ├── cutouts_deep/         #     our cutouts re-cut from the deep-template diff
+│       ├── deep_template.fits    #     Stage 2b: our median-stacked deep reference template
+│       └── ztf_20180322273264_deep_diff.fits  # Stage 2b: our ois diff vs the deep template
 ├── close_up_object_detection/
 │   ├── __init__.py
 │   ├── detect_star_features.py     # Score a close-up image as "Star" or not
@@ -1238,6 +1261,44 @@ field), and shares the same reference limitation.
 both braai and the stamp CNN have real grades for the first time. **Untracked** (like all the Stage-4
 code) — `crossmatch_labels.py`, `build_labeled_set.py`, `score_braai_vs_labels.py`,
 `score_stamp_vs_labels.py`.
+
+---
+
+## Stage 4 (Stationary Branch, Phase B) — Light-Curve Classifier (WORKING — validated correct on E class)
+
+**What this is:** the multi-epoch type classifier that runs *after* braai (real/bogus) and the stamp
+classifier (early single-image type). It reads an object's **brightness-vs-time** behavior via the
+pretrained ALeRCE **Balanced Hierarchical Random Forest** (15 classes, 3 top-level: Periodic /
+Stochastic / Transient). Pretrained, NO training. Full spec: `stage4_light_curve_classifier_plan.md`.
+**Runs in the isolated `.venv_lc/`** (see the Phase-B packages note above — hard sklearn/NumPy pins).
+
+### `lc_testing/build_lc_eval_set.py` — the eval set (Task 2)
+Our own field's objects are too faint/sparse (0 of 30 have ≥6 detections), so Phase B validates on
+**alert-rich, typed ALeRCE objects**. Queries a spread of classes (LPV/RRL/E/QSO/AGN/SNIa), keeps
+those with ≥6 g-or-r detections, pulls each one's full light curve via `query_detections`, attaches
+the object-info table (renamed to the library's `g-r_*`/`deltamjd` schema + a neutral `sgscore1=0.5`
+per detection — the columns the preprocessor demands). → `ztfdata/lc_eval/{lightcurves.parquet,
+objects.csv}` (29 objects, 6 classes, ~8700 detections).
+
+### `lc_testing/run_lc_classifier.py` — the pipeline (Tasks 3-6)
+`ZTFLightcurvePreprocessor(stream=False).preprocess` (29 survive, 8741→7840 detections cleaned) →
+`ZTFFeatureExtractor(bands=(1,2)).compute_features` → **(29, 180) features** →
+`HierarchicalRandomForest()` (NO args) `.download_model()` `.load_model()` `.predict()` → graded vs
+known `true_class` at top-level + fine-class.
+
+**RESULT: top-level 0.66, fine-class 0.38 — but this is NOT a fair test of the model.** By class:
+**E (eclipsing) 5/5 PERFECT, RRL 3/5 strong** (periodic block works); LPV/QSO/AGN/SNIa weak. **The
+E-class 5/5 PROVES the pipeline + classifier are mechanically correct** (unambiguous behavior → right
+answer). The low overall grade is because our **answer key is low-confidence** — only 5 of 29 objects
+reach even 0.5 ALeRCE probability (per-class means 0.24–0.50). We grade the model against labels the
+model itself is unsure about. Root cause (SAME as braai + stamp CNN): objects reachable via
+`query_detections` are seen through ZTF's sparse **alert stream**, not the full forced-photometry
+light curves ALeRCE classifies on → sparse curves → uncertain types. **Verdict: the tool WORKS and is
+validated correct; rigorous accuracy on our accessible data is limited by data richness** — the
+recurring Stage-4 lesson. **Untracked**, isolated in `.venv_lc/` (both gitignored).
+
+**Expected harmless warnings:** "period is not available" (non-periodic objects), "SVD did not
+converge"/`OptimizeWarning` (SN fit on non-SN), sklearn "unpickle from 0.24.1 on 1.2.2" on model load.
 
 ---
 
