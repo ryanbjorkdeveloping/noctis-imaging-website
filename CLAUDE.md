@@ -1241,6 +1241,18 @@ because the Rung-D merge lets ALeRCE outrank SIMBAD, so PART 2 is empty). **RESU
   field to evaluate a *transient*-TYPE classifier** — it's a stationary star/galaxy field. Grading
   type accuracy needs transient-rich data (or ALeRCE's own alert objects, i.e. the Path-B track).
 
+### `stamp_testing/test_stamp_local_vs_labels.py` — the FAIR test of the local 2020 stamp CNN
+The Stage-4 "0.175 drift" number was MISLEADING — it graded the local CNN on our *stationary field*
+(objects not even in the 4 classes) with *proxy metadata*. This test does it FAIRLY: pulls labeled
+ALeRCE objects genuinely in the 4 classes (AGN/SN/VS/asteroid, 5 each via `find_objects_of_class`),
+feeds each one's NATIVE stamp (`get_stamps`) + REAL alert metadata (`get_avro` → the 23 fields) to the
+local frozen graph, drop-bogus argmax, scores vs ALeRCE's label. **RESULT: 0.70 accuracy** (SN 0.80,
+asteroid 0.89, VS 0.60, AGN 0.55; confusion is mostly AGN↔VS, genuinely similar point sources).
+**Conclusion: the old 2020 stamp model WORKS reasonably well** — it clearly learned the classes; the
+alarming 0.175 was a wrong-data/proxy-metadata artifact, NOT the model's real quality. (Scope: labels
+are ALeRCE's newer model, so 0.70 is local-2020-vs-ALeRCE agreement — a drift metric — but on the
+RIGHT data.) **Needs `cramjam`** (snappy codec) for `get_avro` — added to the main venv.
+
 **Stage-4 evaluation verdict (FINAL, after the full 4-layer cutout investigation):** braai is
 **validated** (recall 0.68 on native ZTF stamps). We chased its ~0 recall on OUR cutouts through four
 real layers: (1) the ref==diff bug (fixed), (2) a dipole in ZTF's official diff (fixed by building our
