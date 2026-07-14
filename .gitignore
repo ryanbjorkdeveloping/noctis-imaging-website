@@ -54,3 +54,7 @@ stamp_classifier_model/
 
 # Vendored ALeRCE light-curve classifier clone (like braai/)
 lc_classifier/
+
+# Vendored dmitryduev/DeepStreaks clone (~280MB pretrained streak models) + its isolated venv
+DeepStreaks/
+.venv_streaks/

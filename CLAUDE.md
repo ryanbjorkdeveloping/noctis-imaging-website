@@ -134,14 +134,19 @@ astronomical_image_ai_detection/
 │   ├── stage2_subtraction.ipynb  # Stage 2: naive → ois → ZOGY difference imaging (the 4 rungs)
 │   ├── stage2_validation.ipynb   # Stage 2: download ZTF's official diff + validate our result
 │   ├── stage2b_deep_template.ipynb # Stage 2b: median-stack aligned epochs → deep reference template + own diff
+│   ├── stage2c_deep_reference_multiyear.ipynb # Stage 2c: 40-epoch MULTI-YEAR (2020-24) deep ref → deep-ref channel swap (braai 0.048→0.143)
 │   ├── stage3_measurmenting.ipynb # Stage 3: detect + measure sources → catalog + triplets (Rungs 0–6)
 │   └── stage4_classification.ipynb # Stage 4 SkyBoT track (asteroid cross-match) — separate from braai
-├── ztf_classification/           # Stage-4 core code (braai gate + stamp classifier)
+├── ztf_classification/           # Stage-4 core code (braai gate + stamp classifier + full pipeline)
+│   ├── __init__.py               #   makes ztf_classification an importable package (empty)
 │   ├── braai_realbogus.py        #   load_braai (manual VGG6 + h5py weights) / make_triplet / braai_score
 │   ├── inspect_real_cutouts.py   #   plot sci/ref/diff panels for a few Stage-3 stamps (eyeball labeling)
 │   ├── stamp_classifier.py       #   Stage-4 stamp classifier lib (Path B): classify_detection / apply_threshold + reused fns
 │   ├── stamp_labels.py           #   auto-fetch gold set: fetch_examples(client) → {class: [oid,...]} from ALeRCE
-│   └── pathA_metadata.py         #   Path A-2: build the 23-field CNN metadata for OUR OWN detections (tiers 1–3b: ephem coords, MAGZP photometry, psfcat cross-match, PS1 sgscore) + normalize
+│   ├── pathA_metadata.py         #   Path A-2: build the 23-field CNN metadata for OUR OWN detections (tiers 1–3b: ephem coords, MAGZP photometry, psfcat cross-match, PS1 sgscore) + normalize
+│   ├── crossmatch_labels.py      #   answer-key builder: build_labeled_set (SkyBoT + SIMBAD + ZTF/ALeRCE rb/type)
+│   ├── deepstreaks.py            #   motion/streak branch: load_deepstreaks / score_families / cascade_decision
+│   └── pipeline.py               #   FULL PIPELINE orchestrator: braai gate (run_braai_gate + run_braai_gate_native = ZTF native-stamp route, dipole-free) → Path A/B type → streak subprocess → merge_verdict → verdicts.ecsv
 ├── braai_testing/                # Stage-4 braai test scripts (run from anywhere; resolve project root)
 │   ├── test_braai_sanity.py      #   Step 2: braai vs ZTF rb on native ALeRCE stamps (network)
 │   ├── test_braai_realbogus.py   #   Step 1/5: score all 71 Stage-3 cutouts, print P(real)/verdict
@@ -888,6 +893,128 @@ recompute EVERY filter var from the template's source table (a stale `bright_ok`
 
 ---
 
+## Stage 2c — Deep Multi-Year Reference (WORKING — braai recall on OUR cutouts 0.048 → 0.143)
+
+**What this is:** the follow-up that finally gives our OWN detections a professional-grade reference. The
+Stage-4 pipeline was PROVEN professional on native ZTF stamps (braai 0.957) but scored ~0.05 on our own
+field's cutouts — the documented reference-depth limit (a shallow 4-frame, ~1-month 2018 template
+self-subtracts variable sources). Stage 2c builds a deep MULTI-YEAR reference for the SAME field
+(468/c03/q2) so braai can see our own sources. **NO training** — a *test* on our own data with a proper
+reference. Notebook: `notebook/stage2c_deep_reference_multiyear.ipynb` (tutored Rungs 0–7).
+
+### `notebook/stage2c_deep_reference_multiyear.ipynb` — the deep-reference build (Rungs 0–7)
+Almost all reuse (query from `ztf_image_grabbing`, align from `stage1_alignment`, stack from `stage2b`);
+only the epoch-selection query and stack size are new.
+- **Rung 1 — Multi-year query.** Same `load_metadata(radec=[150,2], size=0.01, ...)` but the grid is
+  **pinned in the SQL** (`"fid=2 AND field=468 AND ccdid=3 AND qid=2"`) instead of discovered by
+  `grid_counts.index[0]`. **Result: 866 clean epochs spanning 2018→2026** — the multi-year data was always
+  there; the old 1-month window came ONLY from `sequence.head(5)`, not the query. Per-year counts printed
+  via `Time(obsjd, format="jd").to_value("decimalyear")`.
+- **Rung 2 — Epoch selection (the load-bearing new logic).** Science epoch = our existing
+  `ztf_20180322273264` (2018-03-22, we have its Stage-3 catalog + answer key). Reference = the **40
+  SHARPEST clean epochs from 2020–2024** (`pool.sort_values("seeing").head(40)`), **excluding all of 2018**
+  (self-subtraction guard, stricter than ±60 days). Guard asserted: `gap.min() > 60` → closest ref epoch
+  was 653 days from science ✓. Seeing range 1.29–1.65 arcsec.
+- **Rung 3 — Download.** `download_data("sciimg.fits", indexes=...)` for the 40, by mapping `ref_set`
+  obsjds back to metatable indexes. ~1.6 GB into `ztfdata/sci/YYYY/...`.
+- **Rung 4 — Align (LOAD-BEARING file-selection gotcha).** Build the file list from
+  **`ref_set["filefracday"]`** (the table column that EQUALS the filename stamp `ztf_<filefracday>_...`),
+  NOT a blind glob and NOT `obsjd % 1` arithmetic (ZTF's fracday is from a different day boundary → a 0.5s
+  arithmetic attempt matched 0 files). Filter out any `2018` stamp so the science frame can't leak into its
+  own template. Then `reproject_interp` all 40 onto the sharpest frame's WCS → `ztfdata/aligned_deepref/`.
+- **Rung 5 — Stack.** `np.nanmedian(stack, axis=0)` over 40 frames → `deep_template_multiyear.fits`.
+  **Noise gotcha:** a raw-patch std is a BAD probe (it measured a star at 142.95). The honest probe is
+  `sigma_clipped_stats` → deep template noise floor **3.36 vs old 4-frame 4.56** (~1.36× quieter; not √10
+  because median-of-4 was already sky-limited). A photometric-scale offset (sky median 343 vs 286) is
+  expected and harmless — ois rescales during matching.
+- **Rung 6 — ois diff.** `ois.optimal_system(image=science, refimage=deep_template, kernelshape=(11,11),
+  method="Bramich")[0]`. Residual noise 6.93 (ZTF official ≈ 10.9). Sources survive at their centroids
+  (3.5–6.6σ) — LOOKED like a win.
+
+### THE v1 FAILURE + v2 FIX (load-bearing lesson — a homemade diff underperformed ZTF's)
+Re-cutting `(3,63,63)` triplets from our Rung-6 ois diff and re-scoring braai gave **recall 0.000 (all 63
+= exactly 0.0000)** — a systematic input bug, not a braai verdict. Diagnosis (do NOT skip the isolation
+steps next time): (1) first cut used **old-grid centroids on the new deep-template grid** → source
+off-center + blank sci/ref (fixed by reprojecting onto the official-diff grid); (2) still 0.000 →
+**channel-swap isolation** (swap our new sci/ref/diff one at a time into a known-good old stamp) pinned it
+to the **DIFF channel ALONE** (`NEW-diff only → 0.0000`, NEW-sci/NEW-ref → 0.9689). (3) Pixel inspection:
+our ois diff center is **incoherent high-frequency noise** (neighbors swinging ±100–200, ~4× the old
+amplitude), not a smooth PSF — braai correctly rejects it. **ROOT CAUSE: double-reprojection
+(deep-template-grid → official-diff-grid) + median-stack resampling + ois correlated & amplified the pixel
+noise.** The OLD cutouts used ZTF's OFFICIAL diff (professionally denoised) and scored up to 0.9689 — our
+homemade diff was a REGRESSION. **Rung 6b's "sources survive at 3.5–6.6σ" was amplitude-only; PSF SHAPE
+didn't survive — do not trust a σ-survival check alone for braai.**
+
+**v2 fix (the correct use of the 40-frame dataset):** swap in the deep template ONLY as the **`ref`
+channel**, keep ZTF's official diff as the **`diff`** channel (and old sci). This is exactly where a deep
+reference helps braai — the channel-swap already proved `NEW-ref only → 0.99`. Reproject the deep template
+onto the official-diff grid ONCE (`reproject_interp` → central-1000, 0 NaN), cut the ref channel at each
+catalog centroid, keep `old[0]` (sci) + `old[2]` (official diff) → `cutouts_deepref_v2/`.
+**RESULT: braai recall 0.048 → 0.143 (3 → 9 reals recovered), max P(real) 0.991, median 0.043.** A real
+**3× gain** from the deep reference, with full-confidence detections braai couldn't make before.
+
+So 0.143 sits between the old 0.048 and the native-stamp 0.683 ceiling: the deep reference helped
+(non-circular, real). **Lesson: making your own professional-grade DIFF is harder than using ZTF's
+(homemade injected noise); the winning move is a deep own REFERENCE + ZTF's own DIFF.** Output:
+`ztfdata/aligned_deepref/deep_template_multiyear.fits` + `ztfdata/.../cutouts_deepref_v2/`.
+
+### The 2020 "busier-year" pivot — recall is DIPOLE-limited, NOT epoch/label-limited (the real ceiling)
+Hypothesized the 0.143 ceiling was a LABEL ceiling (2018 too sparse — only 19 objects first-alerting in 2018
+vs 173 in 2020) and that a busier science epoch would raise recall. **Rebuilt the WHOLE pipeline on a 2020
+science epoch** (`20200518187454`, 2020-05-18, seeing 1.38): a fresh 2021–2024 deep reference (excluding
+2020, guard 241 days, noise floor 2.99), ZTF's official 2020 diff (`scimrefdiffimg`), a fresh Stage-3 run
+(**114 detections** vs 2018's 71), and a fresh ALeRCE answer key (**82 reals** vs 63). **RESULT: braai recall
+0.110 — NOT higher than 0.143.** The busier-year bet FAILED.
+**Why (two wrong hypotheses, then the real diagnosis — do not repeat the guessing):** (1) "busier YEAR ≠
+busier NIGHT" — the 173 objects are spread across all of 2020; our science frame is ONE night, so most
+ALeRCE-matched positions are quiescent that night (same as 2018). (2) Then a stat looked backwards (braai
+REJECTED the brighter sources: failed-group median flux 2030 vs passed 345) — but inspection showed the
+bright rejects are **saturated stars** (sci center 53026 > ZTF's ~50000 sat) that ZTF ALSO calls bogus
+(rb 0.187) → braai is RIGHT there. (3) **The decisive test** (`get_stamps` for the same rb≥0.5 objects):
+**braai on OUR 2020 stamps = 2/15 recall / median 0.051 vs braai on ZTF's NATIVE stamps for the SAME objects
+= 11/15 / median 0.797.** Same braai, same objects — **our cutouts score 0.05, native score 0.80.** Visual
+confirmation: our diff shows a **concentric-ring DIPOLE on every source** (bright stars don't cancel to
+sub-pixel precision), where ZTF's native diff shows a clean point source.
+**CONCLUSION (triply-confirmed now): the own-cutout ceiling (~0.11–0.14) is the REGISTRATION DIPOLE, not the
+epoch and not labels** (see `[[braai-cutout-investigation]]`). It survives the deep reference, ZTF's official
+diff, correct centering, AND a busier epoch. Beating it needs **sub-pixel registration + PSF-matching**
+(rebuilding ZTF's difference-imaging pipeline) — a major project, NOT an epoch/reference tweak. **What IS
+proven: braai works (0.73–0.96 native, confirmed 3×), the deep reference genuinely helps (0.048→0.143), and
+for OUR OWN novel detections the native-stamp path is unavailable — so our own-detection recall is
+registration-limited and documented.** 2020 outputs: `ztf_20200518187454_stage3_catalog.ecsv`,
+`cutouts_2020/`, `ztf_20200518187454_labeled_set.ecsv`, `deep_template_2020ref.fits`.
+
+### THE RESOLUTION — route our own detections through ZTF's NATIVE stamps (0.109 → 0.781)
+"How do we get ZTF's difference-imaging pipeline?" → **we already have its OUTPUT** (the official diff we
+download + the native `(sci,ref,diff)` triplets via `client.get_stamps(oid)`); their actual ZOGY pipeline is
+proprietary/server-side and NOT runnable. The dipole was never in ZTF's diff — it's in how WE build the
+sci/ref channels around it. **Fix: for any detection that matches an ALeRCE object, pull ZTF's OWN native
+triplet and score braai on THAT instead of our homemade cutout.** Rung G over the 64 rb≥0.5 reals of the 2020
+set: **OUR cutouts 7/64 = 0.109 → NATIVE stamps 50/64 = 0.781 (7× jump, on OUR OWN detections).** 0.781 even
+exceeds the earlier 0.683 native quote (busier/better-detected set). **This is the definitive resolution:
+braai + the data were never the problem — it was our stamp CONSTRUCTION; ZTF's native stamps sidestep the
+dipole entirely.** `resolve_oid_for_coords` → `get_stamps` → `make_triplet` → `braai_score`. **The ONE honest
+limit:** native stamps exist only for ALeRCE-alerted objects — great for VALIDATING braai on our own matched
+detections (0.781), unavailable for a genuinely NOVEL discovery ZTF never catalogued (there we're back to the
+dipole-limited own-cutout ~0.11 until real sub-pixel registration is built). **Untracked** like the rest of
+the ZTF track.
+
+### THE FULL PIPELINE RUN on real 2020 data (native route) — the milestone
+Wired the native route into the orchestrator: **`pipeline.py::run_braai_gate_native(catalog, cutouts_dir,
+model, client)`** — same result-dict shape as `run_braai_gate` (so every downstream rung is unchanged) but
+scores braai on ZTF's native `get_stamps` triplet when the detection resolves to an ALeRCE oid, else falls
+back to the homemade cutout; adds audit fields `braai_stamp_source` ("native"/"cutout") + `braai_oid`. Ran the
+FULL Stage-4 pipeline (Rung H in `stage2c_deep_reference_multiyear.ipynb`) on all **114 real 2020 detections**:
+braai gate → **69/114 pass** (82 native / 32 cutout stamp source; **60 of 69 passers used native = professional
+quality**) → ALeRCE point-source type on passers → `build_verdict_table`. **Path A local CNN deliberately
+OMITTED** (the one-way TF1-mode switch would kill braai's eager mode — native ALeRCE types cover the passers
+anyway). **RESULT (`stage4_pipeline_verdicts_2020_native.ecsv`, 114 rows): 36 VS, 12 AGN, 21 uncertain, 45
+bogus** — astrophysically coherent for a stationary equatorial field (dominated by variable stars + AGN;
+artifacts/saturated stars correctly bogus). **This is the pipeline running end-to-end on real ZTF data at
+professional quality — the milestone.** **Untracked** like the rest of the ZTF track.
+
+---
+
 ## Stage 3 — Source Detection & Measurement (COMPLETE — catalog + triplets built, format-validated vs ZTF)
 
 **Stage 3 = source detection & measurement**: convert the difference *image* (pixels) into a
@@ -1316,6 +1443,171 @@ works); LPV/QSO/AGN/SNIa weak. **Two SEPARATE claims, kept honest:**
 
 **Expected harmless warnings:** "period is not available" (non-periodic objects), "SVD did not
 converge"/`OptimizeWarning` (SN fit on non-SN), sklearn "unpickle from 0.24.1 on 1.2.2" on model load.
+
+---
+
+## Stage 4 (Motion/Streak Branch) — DeepStreaks NEA/fast-asteroid classifier (Phase 1 WORKING — cascade validated on synthetics)
+
+**What this is:** the MOVING-object branch, fully independent of braai/stamp/light-curve (those are
+point-source / stationary). Uses the pretrained **DeepStreaks** CNNs (dmitryduev/DeepStreaks) to gate
+**streak** cutouts (fast asteroids smear into lines during an exposure). Pretrained ONLY — no training.
+Spec: `stage4_motion_classification_planning.md`. **NEVER chain braai → DeepStreaks** (different detector,
+different input shape: 144×144×1 grayscale streak, not a (sci,ref,diff) 63×63 triplet).
+
+**The 3-gate cascade** (each family = an ensemble of 3 archs VGG6/ResNet50/DenseNet121; a family PASSES
+iff ≥1 member >0.5): **rb** (real streak vs bogus — permissive, cosmic rays pass by design) → **kd**
+(keep vs ditch = the cosmic-ray filter) → **sl** (short vs long). A streak must pass rb AND kd, then
+sl routes it: **SHORT = fast asteroid (NEA candidate, the target); LONG = satellite (filtered out).**
+
+### Isolated venv `.venv_streaks/` (gitignored, like `.venv_lc`)
+**TF 2.15.1 / Keras 2.15.0 / NumPy 1.26.4** on arm64+py3.11. Why 2.15: last Keras-2 TF line that installs
+on Apple-Silicon py3.11 (TF≤2.13 has no arm64/py3.11 wheels; TF≥2.16 bundles Keras 3 = the braai wall).
+Also installed `tf-keras 2.15` (unused in the end), pillow, astropy, scikit-image, matplotlib. Do NOT use
+the main `.venv`. Run: `.venv_streaks/bin/python streak_testing/<script>.py`.
+
+### `DeepStreaks/` — vendored clone (~280 MB, gitignored, has own .git)
+9 pretrained models = 3 families × 3 archs in `DeepStreaks/service/models/` as `<id>_<arch>_<date>`
+`.architecture.json` + `.weights.h5`. Family→id map is in `DeepStreaks/service/code/config.json`
+(`"models"` block): rb=`5b96af9c…`, kd=`5be0ae79…`, sl=`5b99b2c6…`. **The only real streak stamps shipped
+are in `DeepStreaks/doc/reals_zoo.png`** (a 1111×411 ~8×3 montage of real DARK-on-gray streaks) — the
+answer key that cracked the polarity bug (below). ZTF's actual streak stamps were on internal
+password-protected servers (`yupana.caltech.edu`) — NOT public; no public labeled streak dataset exists.
+
+### `ztf_classification/deepstreaks.py` — the core inference library
+`load_deepstreaks()` → nested `{family: {arch: model}}` (all 9); `score_families(models, batch)` →
+`{family: {arch: (N,) scores}}`; `cascade_decision(scores, i)` → per-family pass + a `route`
+(BOGUS / COSMIC_RAY / SHORT_NEA_CANDIDATE / LONG_SATELLITE).
+- **LOAD RECIPE (load-bearing, cost hours):** models serialized with **Keras 2.2.4**;
+  `model_from_json` reads the architecture fine, but **native `load_weights` FAILS** (`KeyError: 'vars'`
+  — h5py-3 vs old-Keras; can't downgrade h5py<3, won't build on arm64/py3.11). So `_load_one` loads
+  weights MANUALLY via h5py, taking the ORDER from each layer group's **`weight_names` attribute** (NOT
+  `sorted()`, which swaps BatchNorm `beta`/`gamma` and corrupts every BN layer in ResNet/DenseNet), and
+  resolving datasets by walking the group recursively (DenseNet nests deeper). Verified against
+  `reals_zoo.png`: real streaks score **rb = 1.000**.
+
+### `streak_testing/` — Phase-1 scripts (project-root sys.path bootstrap; run from anywhere)
+- **`test_load_models.py`** (Task 1.1) — loads all 9, prints 3 members/family + input_shape (144,144,1). ✅
+- **`synthetic_streaks.py`** (Task 1.2) — generator: `make_dataset(n_per_class)` → `(N,144,144,1)` float32
+  + labels (short/long/point/noise). **POLARITY (load-bearing):** real `_scimref` stamps are **DARK
+  streaks on a LIGHT-GRAY (~0.82) sky** with full [0,1] range — NOT bright-on-black. `_blank(level=0.82)`,
+  `_draw_streak`/`_point_source` paint DARK (`min`/subtract, `brightness=1.0` → streak core hits true
+  black). The FIRST synthetic version (bright-on-black) scored 0 on everything — the exact "garbage
+  scores" preprocessing trap the spec warned about; fixed by matching real-stamp statistics.
+- **`render_synthetic.py`** — plots one of each category → `ztfdata/synthetic_streaks_preview.png` (eyeball).
+- **`test_cascade_synthetic.py`** (Tasks 1.3/1.4) — scores the synthetic set through all 9, resolves the
+  **sl polarity empirically** (known-SHORT sl≈1.0, known-LONG sl≈0.55 → **`sl>0.5` = SHORT**; the earlier
+  `cascade_decision` placeholder had it BACKWARDS, now fixed), prints mean rb/kd/sl per category.
+- **`test_cascade_real_stamps.py`** (Phase-2 real-data check) — slices the ~24 GENUINE ZTF streak stamps
+  from `DeepStreaks/doc/reals_zoo.png` (8×3 grid, 4px margin to dodge grid lines) and runs the full
+  cascade. **RESULT: rb recall = 24/24 = 1.00** (every real streak accepted by the real/bogus gate);
+  routing = 21 SHORT_NEA_CANDIDATE + 3 COSMIC_RAY (kd correctly ditched 3 messy/edge-clipped cells,
+  kd≈0.00–0.02 — the filter working, not a failure). **This is DeepStreaks' real-data validation**, the
+  motion-branch equivalent of validating braai on native ZTF stamps. Honest scope: the montage has NO
+  bogus examples, so this proves the cascade correctly ACCEPTS reals (recall), not bogus rejection.
+
+**Status: Phase 1 + real-data check WORKING — DeepStreaks VALIDATED.** Synthetics: short → rb/kd/sl 1.0
+= SHORT NEA candidate ✅. Real stamps: **rb recall 24/24 = 1.00**, 21/24 routed SHORT correctly. Motion
+now stands with the other 3 models (all validated on real data: braai 0.68, stamp 0.70, light-curve
+pipeline, DeepStreaks 1.00 rb recall).
+
+### Phase-2 fast-mover recovery tooling (BUILT; own-frame recovery deferred)
+`streak_testing/find_streaking_asteroid.py` / `get_ephemeris.py` / `find_ztf_exposure.py` — a working
+pipeline to recover a known fast NEA from ZTF: SkyBoT/JPL-Horizons ephemeris → ztfquery metadata match →
+download → WCS pixel-check. **Lesson learned:** field 468 has NO streak-capable movers (fastest = 2 px;
+main-belt asteroids stay point-like — only fast NEAs during close approach streak). Tried target
+**2019 BE5** (a DeepStreaks-discovered NEA, V=15.1, 50 deg/day) but its exact position fell OFF the chip
+(x=−469) on the frames our archival cone-search surfaces — fast movers only graze ZTF's fixed tiling, and
+the discovery frame isn't cleanly in the standard `sciimg` products we query. Backup targets: 2018 VJ10,
+2019 BZ (see [[deepstreaks-phase2-targets]]). This tooling is ready to reuse when we do own-frame streak
+detection as part of connecting the full pipeline.
+
+**Known gaps / next:** (1) **Own-data streak detection** — detect elongated sources (high Stage-3
+`elongation`/`ellipticity`) in our own diff images + cut dark-on-gray 144×144 stamps, then cascade. The
+recovery tooling above is the front-end; needs a field/epoch containing an actual streak. (2) No bogus
+in the real-stamp check (recall only, not rejection). (3) `DeepStreaks/` + `.venv_streaks/` gitignored;
+`deepstreaks.py` + `streak_testing/` untracked (commit the code like the other Stage-4 branches).
+
+---
+
+## Stage 4 (Full Pipeline) — the four classifiers connected end-to-end (WORKING — verified on our 71 detections)
+
+**What this is:** the ORCHESTRATOR that connects the four already-built, individually-validated
+classifiers (braai real/bogus, stamp-type Path A+B, DeepStreaks motion) into ONE run over our Stage-3
+detections, emitting a single verdict per detection. Orchestration ONLY — no new models, no training,
+no Stage-1–3 re-run. Built as a tutored rung-by-rung notebook backed by a thin library. Requires an
+empty **`ztf_classification/__init__.py`** (added) so the package imports cleanly.
+
+### `ztf_classification/pipeline.py` — the orchestration library (import-safe; only defines)
+Twelve functions; each rung of the notebook imports one. Load-bearing design points:
+- **`run_braai_gate(catalog, cutouts_dir, model)`** → a list of per-detection **result dicts** (the
+  growing record — every later rung ADDS `pathB_*`/`pathA_*`/`streak_route` fields to the same dict,
+  joined by `row_id` = the cutout basename, e.g. `src_p1_003`). Reuses `braai_realbogus` +
+  `test_braai_realbogus.py`'s cutout-by-basename loop. On OUR cutouts braai passes **3 of 71**.
+- **`run_pathB_type(results, client, ...)`** → point-source TYPE via ALeRCE (`classify_detection`);
+  most novel detections NO-MATCH; `apply_threshold` yields a type or `"uncertain"`.
+- **Path A (`build_image` / `predict_type` / `run_pathA_type`)** — the **local frozen TF1 stamp CNN**,
+  lifted from `score_stamp_vs_labels.py`, as the fallback for passers Path B did NOT confidently type
+  (NO-MATCH **or** `"uncertain"`). **LOAD-BEARING TF-MODE GOTCHA:** braai (Keras 3) needs TF2 **eager**
+  mode; Path A needs `tf.compat.v1.disable_v2_behavior()` (TF1 graph mode). The switch is **process-
+  global and one-way**, so it is deferred INSIDE `run_pathA_type` (NOT at import) — braai (Rungs 1–2)
+  runs eager first, then Path A flips to TF1. **Once Path A runs, braai won't work again in that kernel
+  → always run rungs top-to-bottom; restart the kernel to re-run braai.**
+- **Streak branch (`diff_gray_scale` / `cut_streak_stamp` / `build_streak_batch`)** — the PARALLEL
+  motion branch (NOT chained after braai — different detector, 144×144×1 streak vs 63×63×3 triplet).
+  Selects `elongation > 1.5` AND not `on_edge` (45 of 71), cuts a **144×144 DARK-on-light-gray** stamp
+  from the FULL diff FITS at each `x/y_centroid`. **POLARITY IS LOAD-BEARING** (the recurring garbage-
+  scores trap): sources are scaled by ONE shared `(median, MAD·1.4826 sigma)` for the whole diff
+  (`diff_gray_scale`), NOT per-window min-max (the first attempt — it manufactured a fake per-stamp
+  dynamic range → flat slabs). `span=3.5` sigma → full swing to black; edge windows gray-padded.
+- **`run_streak_subprocess(streak_batch, streak_ids, scratch_dir)`** — the ONE cross-venv boundary.
+  DeepStreaks is Keras 2.15; this venv is Keras 3 (can't coexist). File-based handoff: writes
+  `elongated_stamps.npy` + `elongated_index.json` to `ztfdata/scratch/`, launches
+  **`streak_testing/streak_score_batch.py` with the `.venv_streaks` interpreter** as a `subprocess`,
+  reads `streak_results.json` back, joins on `row_id`.
+- **`merge_verdict(r)` / `build_verdict_table(results, out_path)`** — collapse each detection's branch
+  outputs to ONE `final_verdict` by priority: **braai bogus > streak (for elongated reals) > point-
+  source type**, where Path B wins ONLY when confident else falls through to Path A (the earlier bug:
+  `pathB_type or pathA_type` short-circuited on the truthy string `"uncertain"` and discarded Path A —
+  fixed to an explicit fall-through). braai-bogus does NOT veto a streak call (DeepStreaks has its own
+  rb gate). Writes the audit `.ecsv` (11 cols incl. `type_path` alerce/localCNN + `type_calibrated`).
+
+### `streak_testing/streak_score_batch.py` — the `.venv_streaks` subprocess CLI (~30 lines)
+Reads `--stamps`/`--index`, runs `load_deepstreaks`/`score_families`/`cascade_decision`, writes `--out`
+JSON. Structurally identical to `test_cascade_real_stamps.py` minus the montage slicing. **Gotcha:**
+`cascade_decision` returns `np.bool_`, which `json.dump` can't serialize → cast to plain `bool`.
+
+### `notebook/stage4_pipeline.ipynb` — the tutored Rung 0–6 build (the teaching surface)
+Rung 0 load handoff → 1 braai gate → 2 Path B → 3 Path A fallback → 4 streak stamp cutting (visual
+polarity checkpoint) → 5 streak subprocess → 6 merge + write `.ecsv`. Uses `%autoreload 2` so
+`pipeline.py` edits are picked up without a restart (except the one-way TF1 switch — restart to re-run
+braai). Rung 7 (grade vs the answer key) deliberately SKIPPED: it only reproduces the known
+scorer numbers (braai ~0.05 on our cutouts, type-drift vs ALeRCE) — see the standalone `score_*` scripts.
+
+**Output:** `ztfdata/ztf_own_pipeline_data_testing_small_scale/stage4_pipeline_verdicts.ecsv` — 71 rows,
+one verdict each: **68 bogus, 1 AGN (src_p1_024, Path B), 1 VS (src_m1_020, Path B), 1 asteroid
+(src_m1_009, Path A fallback)**; all 45 streak stamps routed BOGUS (correct — field 468 has no streaks;
+the cascade rejecting noise is it working, same lesson as the standalone DeepStreaks run).
+
+**Status: WORKING — end-to-end verified.** All 6 rungs run; the four models are connected across the
+venv boundary; the pipeline faithfully surfaces what's in the data (mostly bogus on our shallow-reference
+cutouts — the documented reference-depth limitation, NOT a pipeline bug). **Untracked** (like all Stage-4
+code): `pipeline.py`, `streak_score_batch.py`, `stage4_pipeline.ipynb`, `ztf_classification/__init__.py`.
+
+### `stamp_testing/validate_pipeline_native.py` — PROVES the pipeline is professional on clean data
+The pipeline scored mostly-bogus on OUR field, raising "is it accurate/professional or is our data bad?"
+This isolates the answer: run the CONNECTED pipeline's braai + type branches on ZTF's OWN **native**
+(deep-reference, clean) stamps for ~24 labeled ALeRCE objects (`find_objects_of_class` → `get_stamps` →
+`make_triplet`/`braai_score` → `fetch_stamp_probabilities`/`classify_astrophysical`/`apply_threshold`),
+grade vs ALeRCE's rb+type. Braai-only (no Path A) → no TF-mode conflict, runs clean in the main venv.
+**RESULT (2026-07-13): braai recall 0.957 (22/23), type accuracy 1.000 (20, perfect 4×4).** The decisive
+contrast: **braai 0.957 on native stamps vs 0.048 on our own cutouts — SAME braai, SAME pipeline code,
+20× difference is ENTIRELY input data quality.** Proves the pipeline is well-formed + accurate; our own
+field's low score is the reference-depth data limit, not a pipeline defect. **Caveat:** the type 1.00 is
+partly circular (type read from ALeRCE, labels from ALeRCE → validates plumbing, not independent model
+accuracy; the independent local-CNN grade is 0.70, `test_stamp_local_vs_labels.py`). braai's 0.957 is
+NON-circular (braai is ours, run on ZTF's stamps). **Verdict: pipeline PROVEN professional on good data →
+next step is gathering professional data (deep multi-year reference / better-matched field) for OUR OWN
+detections, now justified because the machine is validated.** Untracked.
 
 ---
 
