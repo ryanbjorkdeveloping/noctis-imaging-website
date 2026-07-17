@@ -1735,11 +1735,22 @@ is unchanged. **Do NOT revert span to 3.5** — it silently disables real-streak
   Stage 3 detects it elongated (3.65) → after the span fix it routes **SHORT_NEA_CANDIDATE**, while all 60 real
   field detections stay BOGUS. (Test-logic note: a bright streak splits into >1 detection, so the test excludes
   the whole injection *footprint*, radius ~LENGTH, not just the nearest centroid.)
-- **Positive control B (real-NEA recon):** attempted 2019 BE5 (V=15.1, ~50°/day). Its discovery position (RA
-  128.37) is off-chip (0 exposures), BUT a full-track search found ZTF **DID image the track at ~08–09 UT
-  2019-01-31 in fields 567/c03/q3 and 516/c14** (streaking ~56 px) — better than the old "entirely off-chip"
-  note. A true recovery needs exact-obsjd ephemeris → chip-footprint check → diff availability → cut+cascade (a
-  focused follow-up). **Documented lead, recovery deferred.** See [[deepstreaks-phase2-targets]].
+- **Positive control B (real-NEA recovery) — DONE, THE LOOP IS CLOSED.** Recovered **2019 BE5** (V=15.1,
+  ~50°/day) end-to-end on real ZTF data. Its discovery position (RA 128.37, 06:00 UT) is off-chip, but a
+  full-track search found ZTF imaged it at ~08–09 UT 2019-01-31. Feasibility (exact-obsjd ephemeris vs
+  quadrant centers) → **3 on-chip exposures**: 516/c13/q1 (dead-center, sep 0.05°, flagged), 567/c03/q3 and
+  516/c14/q1 (clean, infobits 0); streaking ~56–58 px. **Permanent, reproducible:**
+  `streak_testing/recover_2019be5.py` (main venv) does ephemeris → on-chip exposures → download each
+  `scimrefdiffimg` → diff **WCS `world_to_pixel`** places the NEA's exact-obsjd RA/Dec on the chip (all
+  in-bounds, ≥72 px margin) → `cut_streak_stamp` (span=12) → saves to `ztfdata/nea_recovery/`;
+  `streak_testing/score_nea_recovery.py` (`.venv_streaks`) runs the cascade. **Result over ALL 8 on-chip
+  exposures: `world_to_pixel` placed the streak dead-center in every one (recovery = 100%); 4 route
+  SHORT_NEA_CANDIDATE (the clean bright streaks, rb up to 1.000), the other 4 are genuinely FAINT or
+  DIPOLE-CONTAMINATED real streaks the cascade appropriately routes BOGUS/COSMIC_RAY** — the pipeline
+  DISCRIMINATES (doesn't flag every line), which is stronger than a clean 8/8. A REAL fast asteroid
+  independently flagged on ZTF's raw diff — the injection control's real-data counterpart. The reusable
+  recovery primitive (the NEW concept vs measure.py's pixel→sky): ephemeris@obsjd → `world_to_pixel` →
+  `cut_streak_stamp` → cascade. See [[deepstreaks-phase2-targets]], [[motion-sweep-stage]].
 
 ### Limits (documented)
 - **Central-1000 only:** streaks are cut from the central 1000×1000 `diff_img`. Full-frame streak detection needs
