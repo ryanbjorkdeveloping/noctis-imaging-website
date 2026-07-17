@@ -9,13 +9,21 @@ make re-runs cheap; a per-target failure is logged, not fatal.
 import os
 import traceback
 
+from astropy.io import fits
 from astropy.table import Table, vstack
 
 from ztf_data.run_field import run_field
 from ztf_data.streaks import streaks_from_run
+from ztf_data.novelty import annotate_novelty
 from ztf_data.paths import OWN_ROOT
 
 STREAK_ROUTES = ("SHORT_NEA_CANDIDATE", "LONG_SATELLITE")
+
+
+def _obsjd(diff_path):
+    """The science exposure's OBSJD, from the diff header (HDU 1 for .fz)."""
+    hdu = 1 if str(diff_path).endswith(".fz") else 0
+    return float(fits.getheader(str(diff_path), hdu)["OBSJD"])
 
 
 def sweep_targets(targets, out_path=None, scratch_dir=None, **run_kwargs):
@@ -36,6 +44,9 @@ def sweep_targets(targets, out_path=None, scratch_dir=None, **run_kwargs):
             fr = run_field(**tgt, **run_kwargs)
             cands = streaks_from_run(fr, scratch_dir=scratch_dir)
             streaks = cands[[r in STREAK_ROUTES for r in cands["route"]]] if len(cands) else cands
+            if len(streaks):
+                # cross-match ONLY the real streak candidates against known fast movers
+                annotate_novelty(streaks, _obsjd(fr.diff_path))   # -> is_novel column
             streaks["field"] = tgt.get("field")
             streaks["science_filefracday"] = fr.science_filefracday
             per_field.append(streaks)

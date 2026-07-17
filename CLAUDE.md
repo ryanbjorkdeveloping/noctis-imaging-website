@@ -149,7 +149,8 @@ astronomical_image_ai_detection/
 │   ├── run_field.py              #   run_field() orchestrator → FieldResult (catalog + cutouts + diff + manifest)
 │   ├── streaks.py                #   MOTION STAGE: reconstruct_diff_img / find_streak_candidates / streaks_from_run (bridge run_field → DeepStreaks)
 │   ├── inject.py                 #   paint_streak: bright synthetic streak into a diff copy (the positive-control source injection)
-│   ├── sweep.py                  #   sweep_targets(): map run_field + streak scoring over many (field,epoch) → sweep_candidates.ecsv
+│   ├── sweep.py                  #   sweep_targets(): map run_field + streak scoring over many (field,epoch) → sweep_candidates.ecsv (+ novelty)
+│   ├── novelty.py                #   NOVELTY FILTER: nearest_known_object / annotate_novelty — SkyBoT fast-mover cross-match (known vs NEW)
 │   ├── tests/test_regression_2020.py  #  locks the 114-detection 2020 fixture (hard-assert core, report network)
 │   └── tests/test_streak_injection.py # positive control: injected streak → SHORT, field stays BOGUS
 ├── ztf_classification/           # Stage-4 core code (braai gate + stamp classifier + full pipeline)
@@ -1752,9 +1753,32 @@ is unchanged. **Do NOT revert span to 3.5** — it silently disables real-streak
   recovery primitive (the NEW concept vs measure.py's pixel→sky): ephemeris@obsjd → `world_to_pixel` →
   `cut_streak_stamp` → cascade. See [[deepstreaks-phase2-targets]], [[motion-sweep-stage]].
 
+### THE NOVELTY FILTER — `ztf_data/novelty.py` (known vs NEW; the discovery-maker)
+The streak stage finds fast asteroids but can't say if they're KNOWN or NEW — and "new" (not in any catalog) IS
+the definition of a discovery. `novelty.py` cross-matches a candidate's `(ra, dec)` at the exposure epoch against
+**SkyBoT** (IMCCE, `astroquery.imcce.Skybot.cone_search`). `nearest_known_object` → `(name, sep_arcsec, motion)`
+of the nearest known **fast mover**, or `None`; `annotate_novelty` adds `nearest_known`/`nearest_sep_arcsec`/
+`nearest_motion`/`is_novel` columns. Wired into `sweep.py` (annotates ONLY the streak-routed candidates, obsjd
+read from the diff header) so `sweep_candidates.ecsv` carries `is_novel` — **`is_novel=True` rows are discovery
+candidates.**
+- **THE LOAD-BEARING INSIGHT — match FAST movers only (`MIN_STREAK_MOTION_ARCSEC_HR=1000`).** A naive "nearest
+  catalogued object" fails: near the ecliptic a 10′ cone always contains slow main-belt asteroids (~35″/hr), so
+  nothing reads novel and matches are meaningless. Our streak is a FAST mover (~6700″/hr). Filtering SkyBoT to
+  fast movers first is decisive: in the 2019 BE5 field, **only 1 of 108 known objects is fast (BE5 itself)**, so
+  even its 6′ short-arc position error is unambiguous. Validated: BE5 position → `('2019 BE5', 360″, 6766″/hr)`
+  `is_novel=False`; empty-of-fast-movers spot → `None` `is_novel=True`.
+- **Short-arc caveat (why fast-only works):** a freshly-discovered NEO at its own discovery has a bad SkyBoT
+  ephemeris — 2019 BE5 is 6′ AND 6 mag off (V=21.3 vs Horizons 15.1). SkyBoT gets its POSITION and BRIGHTNESS
+  wrong but its MOTION roughly right (fast); since fastness is RARE, a loose fast-mover match still nails it.
+- **Gotchas:** SkyBoT returns an EMPTY TABLE (not always a `RuntimeError`) on an empty cone — guard both;
+  `RA_rate`/`DEC_rate` are `Quantity` with units (arcsec/h) → `.value` before `float()`.
+
 ### Limits (documented)
 - **Central-1000 only:** streaks are cut from the central 1000×1000 `diff_img`. Full-frame streak detection needs
   edge-NaN masking of the reproject borders (not done) — a fast mover outside the central crop is missed.
+- **Novelty for fast NEOs is SkyBoT-limited:** a proper cross-match of a streak would match position AND
+  motion-vector with orbit-uncertainty; the current filter uses nearest-fast-mover-in-cone (works because fast
+  movers are rare) + reports separation for human review of borderline cases.
 - **Native-stamp path unavailable for streaks:** unlike braai, there's no `get_stamps` shortcut for a novel
   streak — this stage IS the discovery path, so it must cut its own stamps (and the span fix is what makes that work).
 
