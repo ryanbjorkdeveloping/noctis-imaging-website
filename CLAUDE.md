@@ -137,6 +137,21 @@ astronomical_image_ai_detection/
 │   ├── stage2c_deep_reference_multiyear.ipynb # Stage 2c: 40-epoch MULTI-YEAR (2020-24) deep ref → deep-ref channel swap (braai 0.048→0.143)
 │   ├── stage3_measurmenting.ipynb # Stage 3: detect + measure sources → catalog + triplets (Rungs 0–6)
 │   └── stage4_classification.ipynb # Stage 4 SkyBoT track (asteroid cross-match) — separate from braai
+├── ztf_data/                     # Stages 1–3 as a CALLABLE LIBRARY (query→align→template→diff→detect→measure→cut)
+│   ├── __init__.py               #   enforces `import config` before ztfquery (the load-order rule)
+│   ├── paths.py                  #   the ONE place that knows the ztfdata/ run-dir layout (run_dir / run_paths)
+│   ├── epochs.py                 #   query_grid + select_epochs (deterministic sharpest-40 ref; self-sub guards)
+│   ├── fetch.py                  #   download_epochs + resolve_local (asserts EXACTLY 1 glob hit; never [0])
+│   ├── align.py                  #   load_frames / pick_grid (sharpest) / reproject_to (WCS-based)
+│   ├── template.py               #   stack_median (nanmedian) / template_noise / save_template
+│   ├── detect.py                 #   load_diff / central_cutout / background_rms / detect_both_signs
+│   ├── measure.py                #   measure_catalog / cut_triplets / write_catalog (stamp basename = row_id join key)
+│   ├── run_field.py              #   run_field() orchestrator → FieldResult (catalog + cutouts + diff + manifest)
+│   ├── streaks.py                #   MOTION STAGE: reconstruct_diff_img / find_streak_candidates / streaks_from_run (bridge run_field → DeepStreaks)
+│   ├── inject.py                 #   paint_streak: bright synthetic streak into a diff copy (the positive-control source injection)
+│   ├── sweep.py                  #   sweep_targets(): map run_field + streak scoring over many (field,epoch) → sweep_candidates.ecsv
+│   ├── tests/test_regression_2020.py  #  locks the 114-detection 2020 fixture (hard-assert core, report network)
+│   └── tests/test_streak_injection.py # positive control: injected streak → SHORT, field stays BOGUS
 ├── ztf_classification/           # Stage-4 core code (braai gate + stamp classifier + full pipeline)
 │   ├── __init__.py               #   makes ztf_classification an importable package (empty)
 │   ├── braai_realbogus.py        #   load_braai (manual VGG6 + h5py weights) / make_triplet / braai_score
@@ -1608,6 +1623,132 @@ accuracy; the independent local-CNN grade is 0.70, `test_stamp_local_vs_labels.p
 NON-circular (braai is ours, run on ZTF's stamps). **Verdict: pipeline PROVEN professional on good data →
 next step is gathering professional data (deep multi-year reference / better-matched field) for OUR OWN
 detections, now justified because the machine is validated.** Untracked.
+
+---
+
+## Stages 1–3 (Library) — `ztf_data/` (WORKING — generalized out of the notebooks, regression-locked)
+
+**What this is:** Stages 1–3 (query → download → align → deep template → diff → detect → measure → cut)
+extracted from the `stage2c` / `stage3` **notebook cells** into a callable package, so the pipeline can be
+**swept over many fields/epochs with no cell editing**. Before this, `reproject_interp` / `detect_sources` /
+`SourceCatalog` / `np.nanmedian` had ZERO hits in any `.py` — Stage 4 was already a library
+(`ztf_classification/pipeline.py`), Stages 1–3 were not. **The goal it serves:** the streak-sweep front end
+(fast-asteroid hunting across fields), the one discovery path NOT blocked by the registration dipole (the
+streak branch feeds DeepStreaks a single diff channel, never the dipole-bearing sci/ref). Built tutored,
+one module per step, each checkpointed against artifacts already on disk. **Untracked**, like the rest of the
+ZTF track.
+
+**Entry point:** `from ztf_data.run_field import run_field` →
+`run_field(field=468, ccdid=3, qid=2, fid=2, science_year=2020, ref_years=(2021,2024), n_ref=40)` (or pin
+`science_filefracday=`) → a `FieldResult` dataclass of **paths, not arrays** (a sweep can't hold 3080² frames
+in memory). Writes `catalog.ecsv` + `cutouts/` + `deep_template.fits` + `manifest.json` into a per-run dir
+`ztfdata/.../runs/f<field>_c<ccd>_q<qid>_f<fid>/<science_filefracday>/`.
+
+**Package boundary (why NOT in `ztf_classification/`):** that package is inference-over-detections (import-safe,
+no network). `ztf_data` owns the **network, the GB of FITS, IRSA auth, and the `config`-before-`ztfquery`
+import rule** — enforced at the top of `ztf_data/__init__.py` so importing any submodule directly can't skip it.
+
+**Load-bearing invariants (module constants with a comment naming WHY — deliberately NOT knobs):**
+| Invariant | Why it isn't a knob |
+|---|---|
+| `SEARCH_GAP_DAYS=120` (filter) + `MIN_GAP_DAYS=60` (guard), both in `epochs.py` | Self-subtraction guards. Keep BOTH — the guard must stay independent of the filter or it validates nothing. Loosening either silently reintroduces self-subtraction, which is **invisible in the output**. |
+| `N_SIGMA=3.0`, `NPIXELS=5`, `Background2D((64,64),(3,3))`, deblend `n_levels=32`/`contrast=0.001` (`detect.py`/`measure.py`) | Regression-locked — these produce the 114 (64+42=106 raw → 114 post-deblend). 3σ over-detects on correlated diff noise ON PURPOSE (Stage 4 filters). |
+| `STAMP=63` | braai's input contract (`keras.Input(shape=(63,63,3))`). |
+| `CUTOUT_SIZE=1000`, central | NaN-free-ish region; full-frame needs edge-NaN masking. |
+| filefracday join (never `obsjd%1`) | JD rolls at noon, MJD at midnight; ZTF's fracday follows MJD → `obsjd%1 != stamp`. The `filefracday` column IS the filename stamp and the primary key threaded end to end. |
+
+**Determinism fix (load-bearing):** `epochs.py::_by_sharpness` uses `sort_values(["seeing","filefracday"],
+kind="mergesort")` — pandas' default quicksort is UNSTABLE, so a seeing tie at the n_ref boundary flips the
+40th reference frame → a different template → a different catalog, with no bug to point at.
+
+**Naming decision (do NOT reinvent):** stamp basename = `src_{p|m}1_{row_index:03d}.npy` where `row_index` is
+the **global** 0-based index over the vstacked (pos+neg) catalog. photutils' `label` restarts at 1 per sign,
+so it is NOT a global key — it is kept as a provenance column, **never as identity**. The basename IS `row_id`,
+the join key `ztf_classification/pipeline.py` uses. (`%03d` matches the `cutouts_2020` fixture; `cut_triplets`
+raises if a field ever exceeds 999 detections so the format can't silently collide.)
+
+**Why the catalog is reproducible (the key architectural fact):** detection + measurement read **only the
+official diff** (`diff_img`) — the science frame and deep template fill the sci/ref channels of the saved
+triplets but **cannot move a detection**. So `nanmedian`/`reproject` float jitter in the 40-frame template
+leaves the 114 count, the catalog values, and the stamp names bit-stable. That is what makes the regression
+trustworthy.
+
+**Regression contract (`ztf_data/tests/test_regression_2020.py`):** HARD-ASSERT the deterministic core — 114
+detections, catalog values vs the `ztf_20200518187454` fixture on shared columns (**`snr` at `rtol=1e-2`**
+because `Background2D` interpolation jitters it ~0.4% worst-case but zero rows cross a 5σ cut differently;
+everything else exact), stamp basenames identical. **REPORT, never assert**, the network-dependent numbers
+(braai 69/114, verdicts `{45 bogus, 36 VS, 21 uncertain, 12 AGN}`) — they hit live ALeRCE and can shift with
+no bug on our side. **Run it as a module from the project root** (`python -m ztf_data.tests.test_regression_2020`
+or `pytest ztf_data/tests/`), NOT by file path — a path invocation puts `ztf_data/tests/` on `sys.path` and
+`import ztf_data` fails.
+
+**Status: WORKING — all 9 build steps green.** `run_field(science_filefracday=20200518187454)` reproduces the
+114-detection 2020 fixture end-to-end into a fresh run dir (basenames match exactly); the regression test
+passes offline. See [[ztfdata-folder-split]], [[stage2c-deep-reference]].
+
+---
+
+## Stage 4 (Motion Sweep) — streak-detection stage on `run_field` (WORKING — both-ways validated)
+
+**What this is:** the fast-asteroid (streak) discovery stage built ON TOP of the `ztf_data/` library. It taps a
+`run_field` output (catalog + diff), scores the elongated detections through the pretrained **DeepStreaks**
+cascade, and (via `sweep.py`) maps that across many fields into one candidates table. **This is the ONE
+discovery path not blocked by the registration dipole** — streak stamps are cut from the DIFF ONLY
+(144×144×1), never the sci/ref channels where the dipole lives. NO training (DeepStreaks used as-is). New
+modules `ztf_data/{streaks,inject,sweep}.py` + `tests/test_streak_injection.py`; the scorer itself is REUSED
+from `ztf_classification/pipeline.py` (`build_streak_batch` / `run_streak_subprocess` / `cut_streak_stamp` /
+`diff_gray_scale`). **Untracked**, like the rest of the ZTF track.
+
+### The modules
+- **`streaks.py`** — the bridge. `reconstruct_diff_img(diff_path)` re-derives the central-1000 `diff_img`
+  `run_field` detected on (same `load_diff`+`central_cutout`+`nan_to_num` → byte-identical, asserted vs a saved
+  stamp's diff channel). `find_streak_candidates(catalog, diff_img, scratch_dir, elong_thresh=1.5)` builds
+  minimal result dicts from the catalog, calls the reused `build_streak_batch`+`run_streak_subprocess`, joins
+  routes → a candidates Table (`row_id, ra, dec, elongation, route, rb_pass, kd_pass, sl_short`). **Empty-guard:
+  0 elongated → empty Table** (`build_streak_batch`'s `np.stack` crashes on an empty list). `streaks_from_run`
+  wraps it: load catalog + reconstruct diff → write `streak_candidates.ecsv` into the run dir.
+- **`sweep.py`** — `sweep_targets(targets, ...)`: `targets` = list of `{field,ccdid,qid,fid,
+  science_year|science_filefracday}`. Maps `run_field`+`streaks_from_run` over each, **per-target try/except**
+  (one bad field can't kill the sweep), aggregates SHORT/LONG rows + `field`/`science_filefracday` provenance →
+  `sweep_candidates.ecsv`. `force=False` + the per-run template cache make re-runs cheap. `__main__` CLI takes a
+  targets JSON or defaults to the cached 2020 field.
+- **`inject.py`** — `paint_streak(diff, x, y, length, angle_deg, flux, width)`: a BRIGHT elongated Gaussian ridge
+  into a COPY of a diff (diff sources are positive; `cut_streak_stamp` inverts to dark-on-gray afterward). The
+  source-injection primitive for the positive control.
+
+### THE LOAD-BEARING FIX — `cut_streak_stamp` span 3.5 → 12 (injection-calibrated, in `pipeline.py`)
+The injection positive control caught a **real latent bug**: the streak branch's stamp scaling `span=3.5` mapped
+±2σ diff NOISE to near-black, producing salt-and-pepper stamps the DeepStreaks `rb` gate calls bogus — so a REAL
+injected streak scored **rb=0.000 → BOGUS**. The branch could REJECT noise but never ACCEPT a streak; it had only
+ever been "validated" in the negative direction on a streak-free field (all-BOGUS is the only outcome that was
+ever checked). **Fix: `span=12`** (default changed in `pipeline.py::cut_streak_stamp`) keeps the noise sky gray so
+only the bright streak goes dark. Raw-score sweep confirmed the flip (`rb 0.000→1.000` the instant span≥6), and
+the negative control re-ran clean: **all 60 real non-streak elongated detections still route BOGUS at span=12 (0
+false positives)**. This fix helps BOTH the old Stage-4 pipeline and the new stage; the old all-BOGUS field result
+is unchanged. **Do NOT revert span to 3.5** — it silently disables real-streak detection. See
+`ztf_data/tests/test_streak_injection.py`.
+
+### Validation (both directions — the point of a positive control)
+- **Negative control (`streaks_from_run` on 2020):** 60 elongated detections, **all route BOGUS** (reproduces the
+  validated cell-42 result — the stage doesn't cry wolf on noise).
+- **Positive control A (injection, `test_streak_injection.py`):** paint a bright streak into the real 2020 diff →
+  Stage 3 detects it elongated (3.65) → after the span fix it routes **SHORT_NEA_CANDIDATE**, while all 60 real
+  field detections stay BOGUS. (Test-logic note: a bright streak splits into >1 detection, so the test excludes
+  the whole injection *footprint*, radius ~LENGTH, not just the nearest centroid.)
+- **Positive control B (real-NEA recon):** attempted 2019 BE5 (V=15.1, ~50°/day). Its discovery position (RA
+  128.37) is off-chip (0 exposures), BUT a full-track search found ZTF **DID image the track at ~08–09 UT
+  2019-01-31 in fields 567/c03/q3 and 516/c14** (streaking ~56 px) — better than the old "entirely off-chip"
+  note. A true recovery needs exact-obsjd ephemeris → chip-footprint check → diff availability → cut+cascade (a
+  focused follow-up). **Documented lead, recovery deferred.** See [[deepstreaks-phase2-targets]].
+
+### Limits (documented)
+- **Central-1000 only:** streaks are cut from the central 1000×1000 `diff_img`. Full-frame streak detection needs
+  edge-NaN masking of the reproject borders (not done) — a fast mover outside the central crop is missed.
+- **Native-stamp path unavailable for streaks:** unlike braai, there's no `get_stamps` shortcut for a novel
+  streak — this stage IS the discovery path, so it must cut its own stamps (and the span fix is what makes that work).
+
+**Status: WORKING — both-ways validated + swept.** Negative control (60→BOGUS), positive control A (injection→SHORT),
+sweep mechanics (`python -m ztf_data.sweep` → 0 candidates on field 468, correct). **Untracked.**
 
 ---
 

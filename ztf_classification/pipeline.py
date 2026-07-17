@@ -225,7 +225,7 @@ def diff_gray_scale(diff_data):
     return med, sigma
 
 
-def cut_streak_stamp(diff_data, x, y, med, sigma, size=144, gray=0.82, span=3.5):
+def cut_streak_stamp(diff_data, x, y, med, sigma, size=144, gray=0.82, span=12.0):
     """Cut a `size`×`size` window from the full diff at (x,y) and return it as a
     DARK-on-light-gray float32 stamp in [0,1] — matching DeepStreaks' training
     distribution (real ZTF _scimref streaks are dark-on-gray, NOT bright-on-black).
@@ -233,7 +233,15 @@ def cut_streak_stamp(diff_data, x, y, med, sigma, size=144, gray=0.82, span=3.5)
     Scaling uses the SHARED (med, sigma) from diff_gray_scale, so the noise sky
     always lands at `gray` and only real (bright) sources go dark. `span` sets how
     many sigma map to the full swing to black. Edge windows are gray-padded so
-    every stamp is uniformly size×size."""
+    every stamp is uniformly size×size.
+
+    `span=12` (was 3.5): injection-calibrated. 3.5 mapped ±2σ diff NOISE to near-black,
+    producing salt-and-pepper stamps the DeepStreaks `rb` gate calls bogus — so a REAL
+    injected streak scored rb=0.000 (the branch could reject noise but never ACCEPT a
+    streak; it was only ever validated in the negative direction on a streak-free field).
+    span=12 keeps the noise sky gray so only the bright streak goes dark: an injected
+    streak flips to rb=1.000/SHORT while the 60 real non-streak elongated detections on
+    field 468 still all route BOGUS (0 false positives). See ztf_data/tests/test_streak_injection.py."""
     half = size // 2
     xi, yi = int(round(x)), int(round(y))
     H, W = diff_data.shape
