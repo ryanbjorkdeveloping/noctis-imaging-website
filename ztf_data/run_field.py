@@ -1,0 +1,126 @@
+"""Stage 1-3 orchestrator: one grid cell + science epoch -> catalog + cutouts + diff.
+
+The official diff defines the working grid; the science frame and the deep template
+are reprojected ONTO it so a centroid found in the diff is valid in every channel.
+The catalog is a pure function of the official diff (detection reads only diff_img),
+which is what makes the regression stable across template float jitter.
+"""
+
+import datetime
+import json
+import subprocess
+from dataclasses import dataclass
+
+import numpy as np
+from astropy.io import fits
+from astropy.wcs import WCS
+
+from ztf_data.paths import run_dir, run_paths
+from ztf_data.epochs import query_grid, select_epochs
+from ztf_data.fetch import download_epochs, resolve_local, resolve_local_many
+from ztf_data.align import load_frames, pick_grid, reproject_to, reproject_one
+from ztf_data.template import stack_median, save_template
+from ztf_data.detect import (
+    load_diff, central_cutout, background_rms, detect_both_signs, CUTOUT_SIZE,
+)
+from ztf_data.measure import measure_catalog, cut_triplets, write_catalog
+
+SCI_PRODUCT = "sciimg.fits"
+DIFF_PRODUCT = "scimrefdiffimg.fits.fz"
+
+
+@dataclass
+class FieldResult:
+    run_dir: str
+    catalog_path: str
+    cutouts_dir: str
+    diff_path: str
+    template_path: str
+    science_filefracday: int
+    n_detections: int
+
+
+def _build_template(ref_paths, out_path, force):
+    """Deep median template on the sharpest ref frame's grid. Cached unless force."""
+    if out_path.exists() and not force:
+        return fits.getdata(str(out_path)).astype(float), WCS(fits.getheader(str(out_path)))
+    frames = load_frames([str(p) for p in ref_paths])
+    grid = pick_grid(frames)
+    template = stack_median(reproject_to(frames, grid.wcs, grid.data.shape))
+    save_template(template, grid.wcs, str(out_path))
+    return template, grid.wcs
+
+
+def _prep_channel(data, wcs, grid_wcs, grid_shape, size):
+    """Reproject onto the diff grid, central cutout, NaN->0. Returns the array."""
+    off = reproject_one(data, wcs, grid_wcs, grid_shape)
+    return np.nan_to_num(central_cutout(off, size=size).data)
+
+
+def _write_manifest(path, field, ccdid, qid, fid, plan, n_det):
+    """Params + the exact epoch set -> a run you can attribute and reproduce."""
+    try:
+        sha = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
+    except Exception:
+        sha = None
+    manifest = {
+        "field": field, "ccdid": ccdid, "qid": qid, "fid": fid,
+        "science_filefracday": int(plan.science["filefracday"]),
+        "reference_filefracdays": [int(x) for x in plan.refs["filefracday"]],
+        "gap_days": round(plan.gap_days, 2),
+        "n_reference": len(plan.refs), "n_detections": n_det,
+        "git_sha": sha,
+        "created": datetime.datetime.now().isoformat(timespec="seconds"),
+    }
+    with open(path, "w") as f:
+        json.dump(manifest, f, indent=2)
+
+
+def run_field(field=468, ccdid=3, qid=2, fid=2,
+              science_filefracday=None, science_year=None,
+              ref_years=(2021, 2024), n_ref=40,
+              radec=(150.0, 2.0), box=0.01, force=False):
+    """Query -> select -> download -> template -> diff -> detect -> measure -> cut."""
+    zq, clean = query_grid(field, ccdid, qid, fid, radec=radec, box=box)
+    plan = select_epochs(clean, science_year=science_year,
+                         science_filefracday=science_filefracday,
+                         ref_years=ref_years, n_ref=n_ref)
+    sci_ffd = int(plan.science["filefracday"])
+
+    rdir = run_dir(field, ccdid, qid, fid, sci_ffd)
+    paths = run_paths(rdir, create=True)
+
+    download_epochs(zq, plan, field, force=force)
+    sci_path = resolve_local(sci_ffd, SCI_PRODUCT, field=field)
+    diff_path = resolve_local(sci_ffd, DIFF_PRODUCT, field=field)
+    ref_paths = resolve_local_many([int(x) for x in plan.refs["filefracday"]],
+                                   SCI_PRODUCT, field=field)
+
+    template, tmpl_wcs = _build_template(ref_paths, paths["template"], force)
+
+    # official diff defines the grid; put sci + template onto it
+    diff_full, diff_wcs = load_diff(diff_path)
+    diff_c = central_cutout(diff_full, wcs=diff_wcs, size=CUTOUT_SIZE)
+    cut_wcs = diff_c.wcs
+    diff_img = np.nan_to_num(diff_c.data)
+
+    with fits.open(sci_path) as h:
+        sci_raw, sci_wcs = h[0].data.astype(float), WCS(h[0].header)
+    sci_img = _prep_channel(sci_raw, sci_wcs, diff_wcs, diff_full.shape, CUTOUT_SIZE)
+    ref_img = _prep_channel(template, tmpl_wcs, diff_wcs, diff_full.shape, CUTOUT_SIZE)
+
+    # detect + measure on the official diff (the only source of the catalog)
+    rms = background_rms(diff_img)
+    segm_pos, segm_neg = detect_both_signs(diff_img, rms)
+    catalog = measure_catalog(diff_img, segm_pos, segm_neg, rms, cut_wcs)
+
+    cut_triplets(catalog, sci_img, ref_img, diff_img, str(paths["cutouts"]))
+    write_catalog(catalog, str(paths["catalog"]))
+    _write_manifest(paths["manifest"], field, ccdid, qid, fid, plan, len(catalog))
+
+    return FieldResult(
+        run_dir=str(rdir), catalog_path=str(paths["catalog"]),
+        cutouts_dir=str(paths["cutouts"]), diff_path=str(diff_path),
+        template_path=str(paths["template"]), science_filefracday=sci_ffd,
+        n_detections=len(catalog),
+    )

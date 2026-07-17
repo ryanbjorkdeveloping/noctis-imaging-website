@@ -1,0 +1,109 @@
+"""
+Stage 3b: segmentation maps -> a catalog + (3,63,63) cutout triplets.
+
+The catalog is the Stage-4 handoff. Its stamp basenames ARE the join key
+(`row_id` in ztf_classification/pipeline.py), so naming is a contract, not style.
+"""
+
+import os
+
+import numpy as np
+from astropy.nddata import Cutout2D
+from astropy.table import Table, vstack
+from photutils.segmentation import SourceCatalog, deblend_sources
+
+# REGRESSION-LOCKED: deblend splits merged clumps. On the 2020 fixture this
+# turns 106 raw detections into 114 (+3 pos, +5 neg) - real pairs separated,
+# no over-splitting. Needs scikit-image (lazy watershed backend).
+N_PIXELS = 5
+N_LEVELS = 32
+CONTRAST = 0.001
+
+# braai's input contract - keras.Input(shape=(63,63,3)). Not a knob.
+STAMP = 63
+
+# photutils 3.0 names. The old ones (npixels/xcentroid) warn and die in 4.0.
+COLUMNS = [
+    "label",
+    "x_centroid",
+    "y_centroid",
+    "sky_centroid",
+    "segment_flux",
+    "segment_flux_err",
+    "max_value",
+    "elongation",
+    "ellipticity",
+    "orientation",
+    "area",
+]
+
+
+def _measure_one_sign(img, segm, rms, cut_wcs, sign):
+    """Deblend + measure ONE sign. Negatives are measured on -img so their
+    flux comes out positive; `sign` preserves the truth."""
+    segm_db = deblend_sources(
+        img, segm, n_pixels=N_PIXELS, n_levels=N_LEVELS, contrast=CONTRAST
+    )
+    cat = SourceCatalog(img, segm_db, wcs=cut_wcs, error=rms)
+    tbl = cat.to_table(columns=COLUMNS)
+    tbl["ra"] = tbl["sky_centroid"].ra.deg
+    tbl["dec"] = tbl["sky_centroid"].dec.deg
+    tbl.remove_column("sky_centroid")  # does not round-trip to .ecsv
+    tbl["snr"] = tbl["segment_flux"] / tbl["segment_flux_err"]
+    tbl["sign"] = sign
+    return tbl
+
+
+def measure_catalog(img, segm_pos, segm_neg, rms, cut_wcs):
+    """Both signs -> ONE sign-tagged table with a GLOBAL row_index.
+
+    row_index is assigned AFTER the stack, so it is continuous across the sign
+    flip. photutils' `label` restarts at 1 for the negatives - it is kept for
+    provenance but is NOT unique and must never be used as identity.
+    """
+    pos = _measure_one_sign(img, segm_pos, rms, cut_wcs, sign=1)
+    neg = _measure_one_sign(-img, segm_neg, rms, cut_wcs, sign=-1)
+    catalog = vstack([pos, neg])
+    catalog["row_index"] = np.arange(len(catalog))
+    return catalog
+
+
+def stamp_name(sign, row_index):
+    """The Stage-4 join key. `%03d` matches the existing cutouts_2020 fixture."""
+    tag = "p" if sign > 0 else "m"
+    return f"src_{tag}1_{row_index:03d}.npy"
+
+
+def cut_triplets(catalog, sci_img, ref_img, diff_img, cutouts_dir):
+    """Cut (3,63,63) sci/ref/diff at each centroid. Adds stamp_path + on_edge.
+
+    Valid ONLY because all three share one aligned pixel grid. mode="partial"
+    zero-pads edge sources so every stamp is uniformly 63x63.
+    """
+    if len(catalog) > 999:
+        raise ValueError(
+            f"{len(catalog)} detections: %03d stamp names would collide. "
+            "Widen stamp_name's format AND regenerate any fixture."
+        )
+    os.makedirs(cutouts_dir, exist_ok=True)
+    half = STAMP / 2
+    H, W = diff_img.shape
+    paths, edges = [], []
+    for row in catalog:
+        x, y = float(row["x_centroid"]), float(row["y_centroid"])
+        kw = dict(size=STAMP, mode="partial", fill_value=0.0)
+        sci = Cutout2D(sci_img, (x, y), **kw).data
+        ref = Cutout2D(ref_img, (x, y), **kw).data
+        dif = Cutout2D(diff_img, (x, y), **kw).data
+        path = os.path.join(cutouts_dir, stamp_name(row["sign"], row["row_index"]))
+        np.save(path, np.stack([sci, ref, dif], axis=0))
+        paths.append(path)
+        edges.append(x < half or y < half or x > W - half or y > H - half)
+    catalog["stamp_path"] = paths
+    catalog["on_edge"] = edges
+    return catalog
+
+
+def write_catalog(catalog, out_path):
+    catalog.write(out_path, format="ascii.ecsv", overwrite=True)
+    return out_path
