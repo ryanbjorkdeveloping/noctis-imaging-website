@@ -8,18 +8,26 @@ ztf_classification/pipeline.py and is reused as-is; this module is the bridge.
 
 import numpy as np
 
-from ztf_data.detect import load_diff, central_cutout, CUTOUT_SIZE
+from ztf_data.detect import load_diff, central_cutout, full_frame_cutout, CUTOUT_SIZE
 
 
-def reconstruct_diff_img(diff_path):
-    """Re-derive the central-CUTOUT_SIZE diff array run_field detected on.
+def reconstruct_diff_img(diff_path, full_frame=False):
+    """Re-derive the exact diff array run_field detected on.
 
     run_field returns only diff_path, but streak stamps must be cut from the SAME
-    1000x1000 frame the catalog centroids live in. Same load_diff (.fz->HDU1) +
-    central_cutout + nan_to_num => byte-identical to run_field's internal diff_img.
+    frame the catalog centroids live in. Same load_diff (.fz->HDU1) + the matching
+    cutout + nan_to_num => byte-identical to run_field's internal diff_img.
+
+    full_frame MUST match the run that produced the catalog. It is not cosmetic:
+    rebuilding the central-1000 for a full-frame catalog puts 89% of the centroids
+    OUT OF BOUNDS, cut_streak_stamp gray-pads those windows, and DeepStreaks routed
+    546 flat slabs SHORT_NEA_CANDIDATE - a wall of false discoveries with no error
+    raised anywhere. See the assert in find_streak_candidates.
     """
     diff_full, diff_wcs = load_diff(diff_path)
-    return np.nan_to_num(central_cutout(diff_full, size=CUTOUT_SIZE).data)
+    cut = (full_frame_cutout(diff_full) if full_frame
+           else central_cutout(diff_full, size=CUTOUT_SIZE))
+    return np.nan_to_num(cut.data)
 
 import os
 
@@ -43,6 +51,18 @@ def find_streak_candidates(catalog, diff_img, scratch_dir, elong_thresh=1.5):
     (.venv_streaks cascade). One row per elongated, non-edge detection, with its route.
     0 elongated -> empty table (build_streak_batch's np.stack crashes on an empty list).
     """
+    # The catalog's centroids and diff_img MUST come from the same detection region.
+    # A mismatch does not raise anywhere downstream: cut_streak_stamp simply gray-pads
+    # every out-of-bounds window and DeepStreaks happily routes the resulting slabs
+    # SHORT_NEA_CANDIDATE. Cheap assert, caught a 546-false-positive run.
+    H, W = diff_img.shape
+    if len(catalog) and (catalog["x_centroid"].max() >= W or catalog["y_centroid"].max() >= H):
+        raise ValueError(
+            f"catalog centroids exceed diff_img {diff_img.shape}: "
+            f"x<={catalog['x_centroid'].max():.0f} y<={catalog['y_centroid'].max():.0f}. "
+            "reconstruct_diff_img(full_frame=) does not match the run that made this catalog."
+        )
+
     results = [
         {"row_id": _row_id(r["stamp_path"]),
          "elongation": float(r["elongation"]),
@@ -70,7 +90,8 @@ def find_streak_candidates(catalog, diff_img, scratch_dir, elong_thresh=1.5):
 def streaks_from_run(field_result, scratch_dir=None):
     """Full per-run pass: load catalog + re-derive diff, score, write streak_candidates.ecsv."""
     cat = Table.read(field_result.catalog_path)
-    diff_img = reconstruct_diff_img(field_result.diff_path)
+    diff_img = reconstruct_diff_img(field_result.diff_path,
+                                    full_frame=field_result.full_frame)
     if scratch_dir is None:
         scratch_dir = os.path.join(field_result.run_dir, "streak_scratch")
     table = find_streak_candidates(cat, diff_img, scratch_dir)

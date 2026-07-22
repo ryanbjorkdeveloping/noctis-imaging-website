@@ -23,16 +23,32 @@ KNOWN_TOL_ARCSEC = 30.0         # a tight, confident match to a well-catalogued 
 MIN_STREAK_MOTION_ARCSEC_HR = 1000.0   # streak-capable; slower = point-source main-belt, not our streak
 
 
+class SkybotUnavailable(RuntimeError):
+    """SkyBoT could not be QUERIED (HTTP 500, timeout, DNS...).
+
+    Distinct from an empty cone on purpose. "I asked and nothing is there" means
+    NOVEL; "I could not ask" means UNKNOWN. Collapsing them would let an IMCCE
+    outage manufacture a field full of fake NEO discoveries - the single worst
+    direction for this filter to fail in.
+    """
+
+
 def nearest_known_object(ra, dec, obsjd, search_arcmin=SEARCH_RADIUS_ARCMIN,
                          min_motion=MIN_STREAK_MOTION_ARCSEC_HR):
     """Nearest known FAST mover (motion > min_motion) to (ra, dec) at obsjd:
     (name, sep_arcsec, motion_arcsec_per_hr) or None. A streak matches a fast mover,
-    NOT a slow main-belt asteroid that merely happens to fall in the wide cone."""
+    NOT a slow main-belt asteroid that merely happens to fall in the wide cone.
+
+    None = cone searched, no known fast mover (-> novel). Raises SkybotUnavailable
+    if the service could not be reached at all (-> unknown, NOT novel).
+    """
     pos = SkyCoord(ra * u.deg, dec * u.deg)
     try:
         tbl = Skybot.cone_search(pos, search_arcmin * u.arcmin, Time(obsjd, format="jd"))
     except RuntimeError:
-        return None
+        return None                       # astroquery's empty-cone signal
+    except Exception as exc:              # HTTPError, ConnectionError, timeout...
+        raise SkybotUnavailable(f"SkyBoT query failed at ({ra:.5f}, {dec:.5f})") from exc
     if len(tbl) == 0:
         return None
     motions = ((tbl["RA_rate"] ** 2 + tbl["DEC_rate"] ** 2) ** 0.5).value  # arcsec/hr
@@ -45,18 +61,36 @@ def nearest_known_object(ra, dec, obsjd, search_arcmin=SEARCH_RADIUS_ARCMIN,
     return str(tblf["Name"][i]), float(seps[i].arcsec), float(motf[i])
 
 def annotate_novelty(candidates, obsjd):
-    """Add `nearest_known` (name or ""), `nearest_sep_arcsec`, `nearest_motion`, and
-    `is_novel` columns. is_novel = nothing catalogued within SEARCH_RADIUS_ARCMIN."""
-    names, seps, motions, novel = [], [], [], []
+    """Add `nearest_known` (name or ""), `nearest_sep_arcsec`, `nearest_motion`,
+    `novelty_status` and `is_novel` columns.
+
+    novelty_status is the honest three-state answer, and is what you should read:
+      "known"     - a catalogued fast mover is nearby
+      "novel"     - SkyBoT answered and there is no known fast mover -> discovery candidate
+      "unchecked" - SkyBoT could not be reached; novelty is UNKNOWN
+    is_novel is the convenience bool (status == "novel") and is False when unchecked,
+    so a service outage can never promote a candidate to a discovery. A per-row failure
+    is contained: the surviving rows keep their real answers instead of the whole
+    exposure's candidates being thrown away.
+    """
+    names, seps, motions, status = [], [], [], []
     for row in candidates:
-        hit = nearest_known_object(float(row["ra"]), float(row["dec"]), obsjd)
+        try:
+            hit = nearest_known_object(float(row["ra"]), float(row["dec"]), obsjd)
+        except SkybotUnavailable:
+            names.append(""); seps.append(-1.0); motions.append(-1.0)
+            status.append("unchecked")
+            continue
         if hit is None:
-            names.append(""); seps.append(-1.0); motions.append(-1.0); novel.append(True)
+            names.append(""); seps.append(-1.0); motions.append(-1.0)
+            status.append("novel")
         else:
             n, s, mo = hit
-            names.append(n); seps.append(s); motions.append(mo); novel.append(False)
+            names.append(n); seps.append(s); motions.append(mo)
+            status.append("known")
     candidates["nearest_known"] = names
     candidates["nearest_sep_arcsec"] = seps
     candidates["nearest_motion"] = motions
-    candidates["is_novel"] = novel
+    candidates["novelty_status"] = status
+    candidates["is_novel"] = [s == "novel" for s in status]
     return candidates

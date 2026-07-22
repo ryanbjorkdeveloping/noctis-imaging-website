@@ -1717,9 +1717,54 @@ path entirely and runs the ordinary `sweep_targets(..., streaks_only=True)` on t
   together **find a real NEA on raw ZTF data with no prior knowledge of where it is**. `is_novel=False` here is
   the *correct* answer (BE5 is catalogued) and confirms the discovery filter would flag an uncatalogued mover.
 
-**Known limit surfaced by the pre-flight:** the central-1000 crop loses **7 of 9** on-chip BE5 exposures. Full-frame
-detection (edge-NaN masking of the reproject borders) would raise usable exposures ~4.5× — now the single
-highest-value item for the motion branch, with a concrete number attached.
+### FULL-FRAME DETECTION (2026-07-22) — `run_field(full_frame=True)`, 8.7× the sky per exposure
+The central-1000 crop was losing **7 of 9** on-chip BE5 exposures. `full_frame=True` detects on the whole chip
+minus a **64 px border** (`detect.py::FULL_FRAME_BORDER` + `full_frame_cutout`, a RECTANGULAR `Cutout2D` so the
+3080×3072 chip isn't squared off). **Opt-in and keyed into the run dir** (`<ffd>_full`), so the regression-locked
+central-1000 catalog is untouched.
+- **The comment justifying the crop was wrong.** It blamed "reproject edges", but the official diff is **never
+  reprojected** (only sci/template are, onto its grid). Measured: **83.5% of a diff's NaNs (220k of 264k) sit in
+  the outer ~50 px** — ZTF's own chip-edge mask. 64 px is the knee: NaN 2.79% → 0.555%, while 96 px gains nothing
+  (0.564%) for less area.
+- **Speed was never the reason either:** full-frame Stage 3 is **1.4 s** (0.5 background + 0.2 detect + 0.7
+  deblend/measure) on 8.7 Mpx.
+- **NaN masking** now flows to `Background2D`/`detect_sources` (`mask=` on `background_rms`/`detect_both_signs`).
+  Honest size of the effect: **3 of 891 detections**, rms floor 6.67 → 7.07, and a **no-op on the 2020 fixture** —
+  free and correct, but not the load-bearing fix it was predicted to be.
+- **`stamp_name` width is now per-run** (`max(3, digits)`): full-frame yields ~950–1800 detections, so the old
+  fixed `%03d` would have collided. ≤1000 detections still produce the fixture's exact 3-digit basenames. This
+  was NOT speculative — exposure `20190131369225` produced **1737** detections and used 4-digit names.
+
+**THE BUG THIS INTRODUCED (and the guard that now prevents it) — 546 false discoveries.** `full_frame` was added
+to `run_field` without teaching `streaks.py::reconstruct_diff_img`, which hardcoded `central_cutout`. A full-frame
+catalog's centroids (up to 2942) were then used to cut stamps from a 1000×1000 array: **89% out of bounds**,
+silently gray-padded by `cut_streak_stamp`, and DeepStreaks routed **546 flat slabs `SHORT_NEA_CANDIDATE`** with
+no error raised anywhere. The tell was a *radial* SHORT rate — 100% at the chip centre falling to 78% at the edge
+— which is pure geometry (centre centroids are furthest out of bounds), not astrophysics. Two plausible theories
+were **measured and killed** first: gray-scale calibration (central σ 7.506 vs full-frame 7.489 — identical) and
+a spatial noise gradient (flat 7.46–7.51 across the chip). **Fixes:** `reconstruct_diff_img(diff_path,
+full_frame=)`, `full_frame` carried on `FieldResult`, and a hard **bounds assert in `find_streak_candidates`** —
+centroids exceeding `diff_img.shape` now raise instead of quietly producing discoveries.
+- **RESULT after the fix, same exposure:** 954 detections → 636 elongated stamps → **630 BOGUS, 4 COSMIC_RAY,
+  2 SHORT_NEA** — and both are BE5 (14.9″, 4.7″). **0 false positives in 636 stamps.** Specificity holds at 8.7×
+  the area; the same two physical sources the central-1000 run found.
+- **ALL-9 SWEEP:** **8 of 9 exposures** yield BE5, **16 candidates, ALL BE5, 0 false positives** (separations
+  4.7″–57.2″, tiling the ~56″ trail). The 9th (`20190131372639`) genuinely finds nothing — only 89 detections.
+
+### NOVELTY SAFETY (2026-07-22) — an outage must never manufacture a discovery
+The all-9 sweep hit a transient **SkyBoT HTTP 500**; `nearest_known_object` caught only `RuntimeError` (the
+empty-cone signal), so the `HTTPError` propagated and `sweep_targets`' per-target `except` **discarded 2
+exposures' already-computed candidates**. The naive fix is far worse than the crash: returning `None` on error
+took the `novel.append(True)` branch, so **an IMCCE outage would have marked every candidate a NOVEL discovery**.
+"I asked and nothing is there" and "I could not ask" must never collapse. **Fix:** `SkybotUnavailable` raised on
+non-`RuntimeError` failures, and `annotate_novelty` now emits a three-state **`novelty_status`** —
+`known` / `novel` / `unchecked` — with `is_novel = (status == "novel")`, False when unchecked. Per-row containment
+means one bad lookup no longer throws away an exposure. Verified: both lost exposures re-ran clean, yielding 5
+more BE5 candidates, all `status=known`.
+
+**Remaining limits:** (1) `sweep.py` runs targets serially at ~45 s each, dominated by the DeepStreaks subprocess
+(~640 stamps/exposure vs 58 before) — parallelism is the next scaling lever. (2) The elongation>1.5 pre-filter now
+admits ~11× more stamps per exposure; the cascade absorbed it here (0 FP) but that is one field, one night.
 
 **Determinism fix (load-bearing):** `epochs.py::_by_sharpness` uses `sort_values(["seeing","filefracday"],
 kind="mergesort")` — pandas' default quicksort is UNSTABLE, so a seeing tie at the n_ref boundary flips the

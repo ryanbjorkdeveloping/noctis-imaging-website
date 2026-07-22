@@ -68,10 +68,15 @@ def measure_catalog(img, segm_pos, segm_neg, rms, cut_wcs):
     return catalog
 
 
-def stamp_name(sign, row_index):
-    """The Stage-4 join key. `%03d` matches the existing cutouts_2020 fixture."""
+def stamp_name(sign, row_index, width=3):
+    """The Stage-4 join key. width=3 matches the existing cutouts_2020 fixture.
+
+    Width is per-run and set by assign_stamp_ids from the detection count: a
+    central-1000 run (114) keeps the fixture's 3 digits exactly, while a full-frame
+    run (~950, and more on a crowded field) widens instead of colliding.
+    """
     tag = "p" if sign > 0 else "m"
-    return f"src_{tag}1_{row_index:03d}.npy"
+    return f"src_{tag}1_{row_index:0{width}d}.npy"
 
 
 def assign_stamp_ids(catalog, frame_shape, cutouts_dir=""):
@@ -83,15 +88,15 @@ def assign_stamp_ids(catalog, frame_shape, cutouts_dir=""):
     which reads only the diff, can skip building a 40-frame deep template.
     """
 
-    if len(catalog) > 999:
-        raise ValueError(
-            f"{len(catalog)} detections: %03d stamp names would collide. "
-            "Widen stamp_name's format AND regenerate any fixture."
-        )
+    # Zero-padding width from THIS run's detection count. Full-frame yields ~950+
+    # (957 on the BE5 frame), so a fixed %03d would collide on a crowded field;
+    # <=1000 detections still produce the fixture's exact 3-digit basenames.
+    width = max(3, len(str(max(len(catalog) - 1, 0))))
     half = STAMP / 2
     H, W = frame_shape
     catalog["stamp_path"] = [
-        os.path.join(cutouts_dir, stamp_name(r["sign"], r["row_index"])) for r in catalog
+        os.path.join(cutouts_dir, stamp_name(r["sign"], r["row_index"], width))
+        for r in catalog
     ]
     catalog["on_edge"] = [
         float(r["x_centroid"]) < half or float(r["y_centroid"]) < half
