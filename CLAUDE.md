@@ -1657,6 +1657,69 @@ import rule** — enforced at the top of `ztf_data/__init__.py` so importing any
 | `STAMP=63` | braai's input contract (`keras.Input(shape=(63,63,3))`). |
 | `CUTOUT_SIZE=1000`, central | NaN-free-ish region; full-frame needs edge-NaN masking. |
 | filefracday join (never `obsjd%1`) | JD rolls at noon, MJD at midnight; ZTF's fracday follows MJD → `obsjd%1 != stamp`. The `filefracday` column IS the filename stamp and the primary key threaded end to end. |
+| **NO radec/size cone in `query_grid`** (2026-07-22) | `(field, ccdid, qid)` IS the grid-cell address; a cone adds no information and can only contradict it. See the multi-field fix below — do not re-add one. |
+
+**THE MULTI-FIELD FIX (2026-07-22) — `sweep.py` could only ever sweep field 468.** `query_grid` defaulted to
+`radec=(150.0, 2.0)` (field 468's sky position) and `run_field` passed it through, but IRSA treats `radec/size`
+as **POS = "returned images must CONTAIN this point."** So any other field ANDed to the **empty set**
+(`field=516 AND POS(150,2)` → 0 rows; field 516 actually sits at RA 124.6/Dec 15.0). Worse, the empty table
+didn't fail where it broke — it surfaced 3 frames later as an astropy **`jd format`** error naming neither the
+field nor the cone, which `sweep_targets`' per-target `except Exception` then swallowed as a printed traceback.
+A systematic bug wearing the costume of flaky data. **Fix:** cone deleted (SQL-only query), plus an
+`EpochSelectionError` empty-guard in `query_grid` that names the grid cell and reports the row count *before*
+the `infobits==0` cut (distinguishing "cell returned nothing" from "everything was flagged"). Verified: 468
+unchanged at **866 clean** (identical filefracday set — the cone was never doing work), 516/c13/q1 → **863**,
+567/c03/q3 → **926**.
+
+**`streaks_only=True` (2026-07-22) — the sweep is now affordable.** The motion path reads the **diff alone**
+(`streaks.py` re-cuts its 144×144 stamps from `diff_img`; it never opens the `(3,63,63)` `.npy`s), so the 40
+reference frames (~1.6 GB/field) + median stack + reprojects bought it nothing. `cut_triplets` was doing two
+unrelated jobs in one loop — **writing pixels** (needs sci/ref) and **assigning identity** (`stamp_path`,
+`on_edge` — pure naming + centroid-vs-bounds arithmetic, no pixels). Split the second out as
+`measure.py::assign_stamp_ids`; `cut_triplets` now delegates to it and only writes pixels. `run_field` gained
+`streaks_only=` (threaded into `fetch.download_epochs`, which then fetches ONLY the official diff), and
+**detection moved above the template branch** so it is structurally impossible for a template to move a
+detection. **Verified: streaks-only on the 2020 fixture → 114 detections, all 17 shared catalog columns
+bit-identical at `atol=0,rtol=0`, in 14.7 s** — the "catalog is a pure function of the diff" claim is now
+executable, not just asserted. Full-path regression still passes. **Trap closed:** a streaks-only catalog keeps
+`stamp_path` (it IS the `row_id` contract) pointing at `.npy`s that were never written, so the manifest records
+`streaks_only` + `stamps_written: false` — handing such a run to braai would otherwise `FileNotFoundError`.
+
+**FLAG, DON'T FILTER (2026-07-22) — `infobits==0` was hiding every fast-mover frame.** `query_grid` used to
+*filter* to `infobits==0` and hand `select_epochs` only clean rows. But `infobits==0` is a **reference-quality**
+bar wrongly applied to the **science** frame: you don't choose when a NEA is over your chip. On the 2019 BE5
+night EVERY in-crop exposure carries `infobits=2**26` — the sky brightens through the night (maglim 20.6 → 18.8
+at flat ~2.2" seeing, i.e. moon, not optics) — while a V=15 streak stays trivially visible. Symptom was
+`EpochSelectionError: science filefracday 20190131328056 not in grid` for a file sitting on disk. **Fix:**
+`query_grid` now returns EVERY epoch with an **`is_clean`** column (flagged, not filtered); `select_epochs`
+takes `epochs`, derives `clean = epochs[epochs["is_clean"]]`, draws **references from clean only**, and honours
+a **PINNED** `science_filefracday` whatever its infobits (an explicit pin is the caller's decision) while an
+**AUTO**-picked `science_year` stays conservative. `run_field` records `science_infobits` in the manifest so a
+flagged science frame is discoverable. 2020 regression unchanged (114).
+
+### CONTROL C — BLIND discovery of 2019 BE5 (2026-07-22): the loop is closed *without* the ephemeris
+Controls A (injection) and B (`recover_2019be5.py`) both placed the streak using a KNOWN position —
+`world_to_pixel` from JPL Horizons. That is **recovery, not discovery**: it proves the cascade can score a
+streak it is handed, never that the pipeline can FIND one. Control C removes the ephemeris from the detection
+path entirely and runs the ordinary `sweep_targets(..., streaks_only=True)` on two BE5 exposures.
+- **Pre-flight first (`streak_testing/preflight_be5_crop.py`, costs nothing — the 9 diffs were already on
+  disk):** "on-chip" ≠ "in the crop". `run_field` detects on `central_cutout(size=1000)` ≈ **10% of the 3080×3072
+  frame** (x∈[1040,2040), y∈[1036,2036)). Result: **2 of 9** BE5 exposures land inside. The three 516/c13/q1
+  frames show the NEA crossing the chip — (500,1926) → (1076,1802) → (1652,1678), ~576 px of x-motion per
+  exposure. `328056` is dead interior (388 px margin); `324514` sits only 36 px inside the left edge.
+- **RESULT (blind):** `328056` → 106 detections → **2 SHORT_NEA_CANDIDATE**; `324514` → 122 detections →
+  **1 SHORT_NEA_CANDIDATE**. All 3 pass rb+kd+sl, elongation 3.80–5.18, novelty → `2019 BE5`, `is_novel=False`.
+- **Verified against Horizons (not SkyBoT):** the 3 detections sit **4.7″, 14.9″, 38.6″** from truth. BE5 moves
+  6766″/hr = 1.88″/s, so a 30 s exposure draws a **~56″ trail** from the OBSJD position — the detections are
+  **tiling the streak**, not merely near it. (SkyBoT's own 367″ match is the documented 6′ short-arc error;
+  Horizons is the accurate check. A bright streak also fragments into >1 detection — same as control A.)
+- **What this proves:** Stage 3 detection + the elongation gate + the DeepStreaks cascade + the novelty filter
+  together **find a real NEA on raw ZTF data with no prior knowledge of where it is**. `is_novel=False` here is
+  the *correct* answer (BE5 is catalogued) and confirms the discovery filter would flag an uncatalogued mover.
+
+**Known limit surfaced by the pre-flight:** the central-1000 crop loses **7 of 9** on-chip BE5 exposures. Full-frame
+detection (edge-NaN masking of the reproject borders) would raise usable exposures ~4.5× — now the single
+highest-value item for the motion branch, with a concrete number attached.
 
 **Determinism fix (load-bearing):** `epochs.py::_by_sharpness` uses `sort_values(["seeing","filefracday"],
 kind="mergesort")` — pandas' default quicksort is UNSTABLE, so a seeing tie at the n_ref boundary flips the

@@ -34,11 +34,15 @@ def resolve_local_many(filefracdays, product, field=None):
 
 
 def download_epochs(zq, plan, field, science_product="sciimg.fits",
-                    diff_product="scimrefdiffimg.fits.fz", force=False):
+                    diff_product="scimrefdiffimg.fits.fz", force=False,
+                    streaks_only=False):
     """Download the science frame (+ its official diff) and all reference sciimg.
 
     force=False and everything already on disk -> genuine no-op (the sweep relies on
     this to not re-download shared frames). force=True re-downloads.
+
+    streaks_only -> fetch ONLY the official diff. The motion path reads the diff and
+    nothing else, so the 40 reference frames (~1.6 GB/field) are pure waste there.
     """
     meta = zq.metatable
     sci_ffd = int(plan.science["filefracday"])
@@ -46,14 +50,16 @@ def download_epochs(zq, plan, field, science_product="sciimg.fits",
 
     if not force:
         try:
-            resolve_local(sci_ffd, science_product, field=field)
             resolve_local(sci_ffd, diff_product, field=field)
-            resolve_local_many(ref_ffds, science_product, field=field)
+            if not streaks_only:
+                resolve_local(sci_ffd, science_product, field=field)
+                resolve_local_many(ref_ffds, science_product, field=field)
             return  # all present -> skip
         except FileNotFoundError:
             pass   # something missing -> fall through and download
 
-    sci_idx = _indexes_for(meta, [sci_ffd] + ref_ffds)
-    zq.download_data(science_product, indexes=sci_idx, show_progress=True, nprocess=1)
+    if not streaks_only:
+        sci_idx = _indexes_for(meta, [sci_ffd] + ref_ffds)
+        zq.download_data(science_product, indexes=sci_idx, show_progress=True, nprocess=1)
     diff_idx = _indexes_for(meta, [sci_ffd])
     zq.download_data(diff_product, indexes=diff_idx, show_progress=True, nprocess=1)

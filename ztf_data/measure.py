@@ -74,33 +74,50 @@ def stamp_name(sign, row_index):
     return f"src_{tag}1_{row_index:03d}.npy"
 
 
-def cut_triplets(catalog, sci_img, ref_img, diff_img, cutouts_dir):
-    """Cut (3,63,63) sci/ref/diff at each centroid. Adds stamp_path + on_edge.
-
-    Valid ONLY because all three share one aligned pixel grid. mode="partial"
-    zero-pads edge sources so every stamp is uniformly 63x63.
+def assign_stamp_ids(catalog, frame_shape, cutouts_dir=""):
     """
+    Assign stamp_path + on_edge WITHOUT reading pixels.
+
+    on_edge is pure geometry (centroid vs frame bounds) and stamp_path is pure
+    naming - neither needs sci/ref. Split out of cut_triplets so the motion path,
+    which reads only the diff, can skip building a 40-frame deep template.
+    """
+
     if len(catalog) > 999:
         raise ValueError(
             f"{len(catalog)} detections: %03d stamp names would collide. "
             "Widen stamp_name's format AND regenerate any fixture."
         )
-    os.makedirs(cutouts_dir, exist_ok=True)
     half = STAMP / 2
-    H, W = diff_img.shape
-    paths, edges = [], []
+    H, W = frame_shape
+    catalog["stamp_path"] = [
+        os.path.join(cutouts_dir, stamp_name(r["sign"], r["row_index"])) for r in catalog
+    ]
+    catalog["on_edge"] = [
+        float(r["x_centroid"]) < half or float(r["y_centroid"]) < half
+        or float(r["x_centroid"]) > W - half or float(r["y_centroid"]) > H - half
+        for r in catalog
+    ]
+    return catalog
+
+
+def cut_triplets(catalog, sci_img, ref_img, diff_img, cutouts_dir):
+    """Cut (3,63,63) sci/ref/diff at each centroid. Adds stamp_path + on_edge.
+
+    Valid ONLY because all three share one aligned pixel grid. mode="partial"
+    zero-pads edge sources so every stamp is uniformly 63x63. Naming + on_edge
+    come from assign_stamp_ids - this function only writes pixels.
+    """
+    os.makedirs(cutouts_dir, exist_ok=True)
+    assign_stamp_ids(catalog, diff_img.shape, cutouts_dir)
+    kw = dict(size=STAMP, mode="partial", fill_value=0.0)
     for row in catalog:
         x, y = float(row["x_centroid"]), float(row["y_centroid"])
-        kw = dict(size=STAMP, mode="partial", fill_value=0.0)
-        sci = Cutout2D(sci_img, (x, y), **kw).data
-        ref = Cutout2D(ref_img, (x, y), **kw).data
-        dif = Cutout2D(diff_img, (x, y), **kw).data
-        path = os.path.join(cutouts_dir, stamp_name(row["sign"], row["row_index"]))
-        np.save(path, np.stack([sci, ref, dif], axis=0))
-        paths.append(path)
-        edges.append(x < half or y < half or x > W - half or y > H - half)
-    catalog["stamp_path"] = paths
-    catalog["on_edge"] = edges
+        np.save(row["stamp_path"], np.stack([
+            Cutout2D(sci_img, (x, y), **kw).data,
+            Cutout2D(ref_img, (x, y), **kw).data,
+            Cutout2D(diff_img, (x, y), **kw).data,
+        ], axis=0))
     return catalog
 
 
