@@ -10,6 +10,7 @@ import numpy as np
 
 from ztf_data.detect import load_diff, central_cutout, full_frame_cutout, CUTOUT_SIZE
 
+from astropy.io import fits
 
 def reconstruct_diff_img(diff_path, full_frame=False):
     """Re-derive the exact diff array run_field detected on.
@@ -31,17 +32,41 @@ def reconstruct_diff_img(diff_path, full_frame=False):
 
 import os
 
+from astropy.coordinates import SkyCoord
 from astropy.table import Table
+import astropy.units as u
 
 from ztf_classification.pipeline import build_streak_batch, run_streak_subprocess
 
-CANDIDATE_COLUMNS = ["row_id", "ra", "dec", "elongation", "route",
+CANDIDATE_COLUMNS = ["row_id", "ra", "dec", "elongation", "orientation", "route",
                      "rb_pass", "kd_pass", "sl_short"]
 
 
 def _row_id(stamp_path):
     """Stamp basename without extension = the join key (matches pipeline.py)."""
     return os.path.splitext(os.path.basename(str(stamp_path)))[0]
+
+
+def sky_position_angle(wcs, ra, dec, orientation_deg, step_px=5.0):
+    """Sky position angle (deg E of N, folded to [0,180)) of a streak whose pixel
+    major axis is `orientation_deg` (photutils' angle CCW from +x) at (ra, dec).
+
+    A streak already encodes its direction of motion in ONE exposure - measured on
+    the BE5 control, this recovers the true track PA to ~1-3 deg for well-resolved
+    fragments (elong>3), ~13 deg for marginal ones. So it is a PAIR-GATE, not the
+    final direction (that comes from the track fit). Folded to [0,180) because a
+    streak axis is undirected (head/tail ambiguous in a single frame).
+
+    Done through the WCS (not from CD-matrix rotation) so it is correct wherever the
+    source sits: step step_px along the pixel major axis, read the sky PA of that step.
+    """
+    p0 = SkyCoord(ra * u.deg, dec * u.deg)
+    px, py = wcs.world_to_pixel(p0)
+    import numpy as np
+    th = np.radians(orientation_deg)
+    p1 = SkyCoord(*wcs.pixel_to_world_values(px + step_px * np.cos(th),
+                                             py + step_px * np.sin(th)), unit="deg")
+    return float(p0.position_angle(p1).deg % 180.0)
 
 
 def find_streak_candidates(catalog, diff_img, scratch_dir, elong_thresh=1.5):
@@ -72,7 +97,7 @@ def find_streak_candidates(catalog, diff_img, scratch_dir, elong_thresh=1.5):
     qualifying = [r for r in results if r["elongation"] > elong_thresh and not r["on_edge"]]
     if not qualifying:
         return Table(names=CANDIDATE_COLUMNS,
-                     dtype=[str, float, float, float, str, bool, bool, bool])
+                     dtype=[str, float, float, float, float, str, bool, bool, bool])
 
     batch, ids = build_streak_batch(results, catalog, diff_img, elong_thresh=elong_thresh)
     routes = run_streak_subprocess(batch, ids, scratch_dir)
@@ -82,19 +107,39 @@ def find_streak_candidates(catalog, diff_img, scratch_dir, elong_thresh=1.5):
     for rid in ids:
         crow, d = by_id[rid], routes[rid]
         rows.append((rid, float(crow["ra"]), float(crow["dec"]),
-                     float(crow["elongation"]), d["route"],
+                     float(crow["elongation"]), float(crow["orientation"]), d["route"],
                      bool(d["rb_pass"]), bool(d["kd_pass"]), bool(d["sl_short"])))
     return Table(rows=rows, names=CANDIDATE_COLUMNS)
 
 
 def streaks_from_run(field_result, scratch_dir=None):
-    """Full per-run pass: load catalog + re-derive diff, score, write streak_candidates.ecsv."""
+    """Full per-run pass: load catalog + re-derive diff, score, write streak_candidates.ecsv.
+
+    Attaches the two columns the LINKER needs and the sweep used to drop: `obsjd`
+    (exposure time, from the diff header) and `streak_pa` (each streak's sky position
+    angle, the single-exposure motion-direction gate). ra/dec/obsjd/streak_pa is the
+    minimal observation a track is built from.
+    """
     cat = Table.read(field_result.catalog_path)
+    diff_full, diff_wcs = load_diff(field_result.diff_path)
     diff_img = reconstruct_diff_img(field_result.diff_path,
                                     full_frame=field_result.full_frame)
     if scratch_dir is None:
         scratch_dir = os.path.join(field_result.run_dir, "streak_scratch")
     table = find_streak_candidates(cat, diff_img, scratch_dir)
+
+    # time: the science exposure's OBSJD (HDU 1 for .fz-compressed diffs)
+    hdu = 1 if str(field_result.diff_path).endswith(".fz") else 0
+    obsjd = float(fits.getheader(str(field_result.diff_path), hdu) ["OBSJD"])
+    table["obsjd"] = obsjd
+
+    # direction: convert each streak's pixel orientation to a sky position angle
+    table["streak_pa"] = [
+        sky_position_angle(diff_wcs, float(r["ra"]), float(r["dec"]), float(r["orientation"]))
+        for r in table
+    ]
+
     table.write(os.path.join(field_result.run_dir, "streak_candidates.ecsv"),
                 format="ascii.ecsv", overwrite=True)
+    
     return table

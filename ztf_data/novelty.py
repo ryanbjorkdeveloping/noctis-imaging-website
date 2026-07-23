@@ -94,3 +94,38 @@ def annotate_novelty(candidates, obsjd):
     candidates["novelty_status"] = status
     candidates["is_novel"] = [s == "novel" for s in status]
     return candidates
+
+def annotate_track_novelty(tracks): 
+    """Track-level novelty: match each linked track's POSITION + measured RATE against
+    known fast movers. A track carries a rate the single-detection filter never had, so
+    matching becomes far more specific - a rate-consistent neighbour IS the object even
+    when its short-arc catalog position is arcminutes off (the BE5 failure mode).
+
+    Adds nearest_known / nearest_sep_arcsec / nearest_motion / rate_ratio (track rate /
+    known motion, ~1 = consistent) / novelty_status (known|novel|unchecked) / is_novel.
+    Expects the columns link_tracklets emits: ra, dec, obsjd_mid, rate_arcsec_hr.
+    """
+    names, seps, motions, ratios, status = [], [], [], [], []
+
+    for row in tracks:
+        try:
+            hit = nearest_known_object(float(row["ra"]), float(row["dec"]), float(row["obsjd_mid"]))
+        except SkybotUnavailable:
+            names.append(""); seps.append(-1.0); motions.append(-1.0)
+            ratios.append(-1.0); status.append("unchecked")
+            continue
+        if hit is None:
+            names.append(""); seps.append(-1.0); motions.append(-1.0)
+            ratios.append(-1.0); status.append("novel")
+        else:
+            n, s, mo = hit
+            ratio = float(row["rate_arcsec_hr"]) / mo if mo > 0 else -1.0
+            names.append(n); seps.append(s); motions.append(mo); ratios.append(ratio)
+            status.append("known")
+    tracks["nearest_known"] = names
+    tracks["nearest_sep_arcsec"] = seps
+    tracks["nearest_motion"] = motions
+    tracks["rate_ratio"] = ratios
+    tracks["novelty_status"] = status
+    tracks["is_novel"] = [s == "novel" for s in status]
+    return tracks

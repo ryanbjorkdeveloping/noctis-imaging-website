@@ -147,12 +147,15 @@ astronomical_image_ai_detection/
 │   ├── detect.py                 #   load_diff / central_cutout / background_rms / detect_both_signs
 │   ├── measure.py                #   measure_catalog / cut_triplets / write_catalog (stamp basename = row_id join key)
 │   ├── run_field.py              #   run_field() orchestrator → FieldResult (catalog + cutouts + diff + manifest)
-│   ├── streaks.py                #   MOTION STAGE: reconstruct_diff_img / find_streak_candidates / streaks_from_run (bridge run_field → DeepStreaks)
+│   ├── streaks.py                #   MOTION STAGE: reconstruct_diff_img / find_streak_candidates / streaks_from_run (bridge run_field → DeepStreaks); now emits obsjd + streak_pa (sky_position_angle) for the linker
 │   ├── inject.py                 #   paint_streak: bright synthetic streak into a diff copy (the positive-control source injection)
-│   ├── sweep.py                  #   sweep_targets(): map run_field + streak scoring over many (field,epoch) → sweep_candidates.ecsv (+ novelty)
-│   ├── novelty.py                #   NOVELTY FILTER: nearest_known_object / annotate_novelty — SkyBoT fast-mover cross-match (known vs NEW)
+│   ├── sweep.py                  #   sweep_targets(): map run_field + streak scoring over many (field,epoch) → sweep_candidates.ecsv (+ per-detection novelty) → LINKS into tracks.ecsv; returns (candidates, tracks)
+│   ├── novelty.py                #   NOVELTY FILTER: nearest_known_object / annotate_novelty (per-detection) + annotate_track_novelty (per-TRACK: position + measured rate) — SkyBoT fast-mover cross-match (known vs NEW)
+│   ├── link.py                   #   LINKING STAGE: collapse_exposures (fragment/dup merge) + link_tracklets (RANSAC PA-gated linker) → tracks with measured motion vector; SHORT-only, cross-field
+│   ├── night.py                  #   NIGHT ENUMERATOR (discovery front-end): enumerate_night(date, region) → all ZTF cells observed that night → night_targets → sweep_targets
 │   ├── tests/test_regression_2020.py  #  locks the 114-detection 2020 fixture (hard-assert core, report network)
-│   └── tests/test_streak_injection.py # positive control: injected streak → SHORT, field stays BOGUS
+│   ├── tests/test_streak_injection.py # positive control: injected streak → SHORT, field stays BOGUS
+│   └── tests/test_link_be5.py    #   linking control: 2019 BE5 across 8 exposures/2 fields → ONE track; 48 random negatives → 0 spurious
 ├── ztf_classification/           # Stage-4 core code (braai gate + stamp classifier + full pipeline)
 │   ├── __init__.py               #   makes ztf_classification an importable package (empty)
 │   ├── braai_realbogus.py        #   load_braai (manual VGG6 + h5py weights) / make_triplet / braai_score
@@ -1892,6 +1895,118 @@ candidates.**
 
 **Status: WORKING — both-ways validated + swept.** Negative control (60→BOGUS), positive control A (injection→SHORT),
 sweep mechanics (`python -m ztf_data.sweep` → 0 candidates on field 468, correct). **Untracked.**
+
+---
+
+## Stage 4 (Linking) — cross-field tracklet linking + track-level novelty (WORKING — validated on 2019 BE5)
+
+**What this is:** the stage that turns the sweep's per-detection stream into MOVING OBJECTS. Until now every streak
+candidate was scored + novelty-checked in ISOLATION — nothing knew two rows were the same asteroid. Linking groups
+detections across exposures (minutes apart, and often DIFFERENT fields, since a fast NEA crosses ZTF's tiling between a
+field's two nightly visits) into a track with a **measured motion vector**. A track of ≥3 timestamped astrometric
+points is the minimal unit of a real discovery report, and its motion vector makes novelty far more discriminating.
+New module `ztf_data/link.py` + `tests/test_link_be5.py`; small edits to `streaks.py` (emit time+direction),
+`novelty.py` (track-level match), `sweep.py` (auto-link). **Untracked**, like the rest of the ZTF track.
+
+**Scope (deliberate):** INTRA-NIGHT linking only, where sky motion is linear (great-circle, constant rate). Inter-night
+(tracklet → orbit, curved, heliocentric) is HelioLinC/THOR territory — a separate project, NOT attempted here.
+
+### The load-bearing insight — a streak encodes its DIRECTION in ONE exposure
+`streaks.py::sky_position_angle(wcs, ra, dec, orientation_deg)` steps a few pixels along photutils' pixel major axis
+(`orientation`) and reads the SKY position angle of that step through the WCS (folded to [0,180) — a streak axis is
+undirected in a single frame). Measured on BE5: this recovers the true track PA to ~1–3° for well-resolved fragments,
+~13° for marginal ones. So linking is NOT a blind O(N²) position search — it is a **consistency check**: a pair links
+only if the line joining the two points aligns with BOTH endpoints' own streak PA. `streaks_from_run` now attaches
+`obsjd` (from the diff header, HDU 1 for .fz) + `streak_pa` to every candidate — the sweep used to compute obsjd and
+throw it away; without time there is no linking.
+
+### `ztf_data/link.py` — the two operations, in order
+- **`collapse_exposures(obs)`** — merge same-exposure fragments/duplicates into one observation FIRST. BE5 fragments
+  into 2–3 collinear pieces per exposure (3σ segmentation chops the ~57″ trail into ~12″ chunks); fed raw to the
+  linker that ~10″ spread reads as intra-exposure "motion" (Δt=0 → infinite rate) and poisons every fit. Group by
+  obsjd, single-link within `MERGE_ARCSEC=60`, emit one observation per physical streak (mean pos, circular-mean PA via
+  doubled-angle, max elongation, fragment count + member ids). Also subsumes exact duplicates (an exposure run in both
+  central-1000 AND full-frame → <1″ apart).
+- **`link_tracklets(obs)`** — RANSAC-style, O(N²) over the few-dozen collapsed observations (no kd-tree needed): each
+  valid seed pair (rate in `[1000, 20000]″/hr` AND both streak PAs within `PA_TOL=20°` of the connecting direction)
+  defines a motion model; gather ALL observations consistent with it (predicted position within `POS_TOL=60″` and PA
+  aligned), least-squares **refit** in a local tangent plane, re-gather until stable. Then merge candidate sets sharing
+  ≥2 observations (two points fix a line → same mover), and a final **iterative outlier rejection** (drop the
+  worst-residual member while it exceeds POS_TOL) prunes any lucky contaminant. Output: one row per track with fitted
+  rate/motion-PA/RMS + a representative position at mid-epoch (for the novelty query). `MIN_DETECTIONS=3` is the real
+  FP killer — two points ALWAYS define a line, so the third (which must sit on the predicted line at the predicted
+  time) is what rejects chance pairs.
+- **`link_from_candidates` / `__main__`** — collapse → link → `annotate_track_novelty` → `tracks.ecsv`. **SHORT-only
+  (load-bearing):** restricts to `SHORT_NEA_CANDIDATE` when a `route` column is present — a `LONG_SATELLITE` streak is
+  fast enough to LINK, but a satellite is NOT in SkyBoT's asteroid catalog, so a satellite track would read `novel` and
+  FABRICATE a discovery. The sl gate already told asteroid-short from satellite-long; honour it.
+
+### Track-level novelty — `novelty.py::annotate_track_novelty` (the payoff)
+A track carries a **measured rate** the single-detection filter never had, so matching becomes far more specific.
+Reuses `nearest_known_object` (same fast-mover filter, same three-state `unchecked` outage safety) at the track's
+mid-epoch position, and adds a **`rate_ratio`** column (track rate / known motion, ~1 = consistent). **The decisive
+demonstration:** the BE5 track matched `2019 BE5` even though SkyBoT's short-arc catalog position is **430″ off** —
+because the measured rate (6901 vs SkyBoT's 6664 ″/hr) gives `rate_ratio 1.04`, confirming identity by MOTION where a
+single position never could. `is_novel` stays driven by the fast-mover-in-cone logic; `rate_ratio` is surfaced as an
+auditable column for borderline human review (matching the file's existing stance).
+
+### Validation — `ztf_data/tests/test_link_be5.py` (both directions, the BE5 control)
+The 8 BE5 exposures already on disk span **3 grid cells / 2 fields** (516 c13q1 → c13q2 → c14q1 → 567 c03q3),
+**70 minutes**, **2.25° of sky** at 6400–7300″/hr — a ready-made cross-field answer key at zero data cost.
+- **Positive:** the ~16 BE5 detections collapse to **ONE track** (7/8 points after outlier rejection prunes the one
+  marginal field-567 fragment whose streak PA was 15° off-axis), 2 fields, rate 6901″/hr (truth ~6900), PA 282.8°
+  (truth ~282.7), **rms 11.7″**.
+- **Negative:** 48 random SHORT candidates sprinkled into the same exposures form **0 spurious tracks** and never
+  contaminate BE5's track. Run: `python -m ztf_data.tests.test_link_be5` (needs the BE5 run dirs + diffs on disk).
+- Live SkyBoT check: BE5 track → `known` (2019 BE5, rate_ratio 1.04); an empty patch +3° → `novel`, `is_novel=True`.
+
+**Why cross-field is the RIGHT next challenge (not a nice-to-have):** at 50°/day BE5 leaves a field between that
+field's two nightly visits, so any single cell yields only a ≤10-min arc; only crossing cells gives the 70-min arc —
+and **arc length is orbit quality**. This is what turns a detection into something submittable. Two of the 8 exposures
+(369225 field 567, 369676 field 516) are *different fields imaging overlapping sky 40 s apart* — linked correctly.
+
+**Status: WORKING — end-to-end.** `sweep_targets` now returns `(candidates, tracks)` and auto-writes `tracks.ecsv`;
+`python -m ztf_data.link sweep_candidates.ecsv` links + novelty-checks a saved sweep. BE5 control passes both ways.
+**Remaining limits:** (1) intra-night only (no orbit linking across nights). (2) The sweep's per-detection novelty and
+the track novelty both hit SkyBoT (different granularity — kept both; track novelty is the discovery-grade one).
+(3) Same central-1000/full-frame region caveat as the sweep. See [[motion-sweep-stage]].
+
+### The discovery front-end — `ztf_data/night.py` (enumerate the sky a mover crossed)
+The linker proves we can fuse a mover's detections back across cells, but the sweep still needed a HAND-TYPED target
+list. `night.py` closes that: **`enumerate_night(date, ra_range, dec_range, fields, fid)`** queries ZTF's own metadata
+for one UT night (obsjd window `[jd, jd+1)` — Palomar's night sits inside one UT day in obsjd terms) and returns a Table
+of EVERY exposure-quadrant in the region — one row per exposure with the sweep-target keys
+(field/ccdid/qid/fid/science_filefracday) + metadata (ra/dec/obsjd/seeing/maglimit/infobits/is_clean).
+**`night_targets(table)`** strips it to the clean `{field,ccdid,qid,fid,science_filefracday}` dicts `sweep_targets`
+accepts (extra columns would break `run_field(**tgt)`). So the full discovery chain is now hand-list-free:
+`enumerate_night → night_targets → sweep_targets(streaks_only=True, full_frame=True) → link → tracks.ecsv`.
+- **Load-bearing (same trap as `query_grid`):** ra/dec are **SQL COLUMN** filters on the quadrant center, NOT the
+  `radec/size` POS cone ("image *contains* this point", which ANDs to empty off-region). `clean_only=False` by default
+  — `infobits==0` is a REFERENCE-quality bar, wrong for a MOTION science frame (a fast NEA is over the chip regardless
+  of sky brightness; the BE5 night is all `infobits=2**26`). `EmptyNightError` names the window instead of surfacing as
+  a downstream astropy error on an empty table.
+- **Validated (BLIND):** `enumerate_night("2019-01-31", ra_range=(120,127), dec_range=(13,17))` → 1239 exposures across
+  31 cells (fields 516/566/567), and **all 8 BE5 answer-key `(cell, filefracday)` exposures are present** — the
+  enumerator finds the mover's frames with no prior knowledge of where BE5 was. `python -m ztf_data.night <date>
+  [ra_lo ra_hi dec_lo dec_hi]` prints the summary.
+- **`ut_hour_range=(h0,h1)` — the time-window subset (load-bearing for a targeted run).** A night has HOURS of
+  exposures and a fast mover sits in a sub-window; BE5 is at index ~89 of the region's time-sorted exposures, so an
+  earliest-first cap would take ~100 min to reach it. `ut_hour_range` narrows to a UT-hour slice via SQL
+  (`obsjd BETWEEN jd+h0/24 AND jd+h1/24`). Verified: `ut_hour_range=(7.6,8.0)` on the BE5 box/field → 12 exposures, 9 of
+  them BE5 (3 times × 3 cells) — a ~10-min sweep instead of ~2 hr.
+- **Scale caveat:** a night+region can list ~1000s of exposures (× ~45 s/sweep target); the enumerator is deliberately
+  generous and the CALLER subsets (tighter box, `ut_hour_range`, or a predicted path) before sweeping — linking then
+  fuses whichever exposures actually share a mover. RA=0 wraparound in a box is not handled (note, not a blocker).
+
+**`sweep_night(date, ra_range, dec_range, fields, fid, ut_hour_range, max_targets, ...)` (`sweep.py`) — discovery in ONE call.** Chains
+`enumerate_night → night_targets → sweep_targets → link`, so the caller names a NIGHT and a BOX, not a target list.
+Returns `(candidates, tracks)`; writes `tracks.ecsv` with `is_novel`. `full_frame=True` + `streaks_only=True` are the
+DEFAULTS (the discovery configuration — 8.7× sky, no reference download). **`max_targets=200` is a GUARD, not a science
+cut:** targets run SERIALLY at ~45 s each, so it caps an accidental thousand-exposure launch; exposures are swept
+EARLIEST-FIRST (enumerate sorts by obsjd) so a capped run covers one contiguous time slice (the shape a mover
+traverses), not a scattered sample — raise it or narrow the region to cover more. CLI:
+`python -m ztf_data.sweep night 2019-01-31 120 127 13 17` (date + optional ra_lo ra_hi dec_lo dec_hi box), alongside the
+existing `python -m ztf_data.sweep <targets.json>` and no-arg 2020 demo.
 
 ---
 
