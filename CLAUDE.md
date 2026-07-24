@@ -1765,9 +1765,10 @@ non-`RuntimeError` failures, and `annotate_novelty` now emits a three-state **`n
 means one bad lookup no longer throws away an exposure. Verified: both lost exposures re-ran clean, yielding 5
 more BE5 candidates, all `status=known`.
 
-**Remaining limits:** (1) `sweep.py` runs targets serially at ~45 s each, dominated by the DeepStreaks subprocess
-(~640 stamps/exposure vs 58 before) — parallelism is the next scaling lever. (2) The elongation>1.5 pre-filter now
-admits ~11× more stamps per exposure; the cascade absorbed it here (0 FP) but that is one field, one night.
+**Remaining limits:** (1) The DeepStreaks subprocess dominates each target (~640 stamps/exposure vs 58 before);
+`sweep_targets(n_workers=N)` now scores targets in parallel (see the Parallelism note below), so this is no longer
+the hard serial wall it was. (2) The elongation>1.5 pre-filter now admits ~11× more stamps per exposure; the cascade
+absorbed it here (0 FP) but that is one field, one night.
 
 **Determinism fix (load-bearing):** `epochs.py::_by_sharpness` uses `sort_values(["seeing","filefracday"],
 kind="mergesort")` — pandas' default quicksort is UNSTABLE, so a seeing tie at the n_ref boundary flips the
@@ -2007,6 +2008,38 @@ EARLIEST-FIRST (enumerate sorts by obsjd) so a capped run covers one contiguous 
 traverses), not a scattered sample — raise it or narrow the region to cover more. CLI:
 `python -m ztf_data.sweep night 2019-01-31 120 127 13 17` (date + optional ra_lo ra_hi dec_lo dec_hi box), alongside the
 existing `python -m ztf_data.sweep <targets.json>` and no-arg 2020 demo.
+
+### PARALLELISM — `sweep_targets(n_workers=N)` (WORKING — validated accurate + faster on the BE5 window)
+The sweep's bottleneck is **CPU CNN scoring** (the `.venv_streaks` DeepStreaks subprocess, ~640 stamps/exposure at full
+frame), NOT model load (~6 s) and NOT `run_field` (cached/fast). So the scaling lever is genuine process parallelism over
+TARGETS, not batching. `sweep_targets` (and `sweep_night`, which passes it through) takes **`n_workers`**: `n_workers=1`
+is the original serial path (unchanged); `n_workers>1` maps `_sweep_one` over the targets in a `ProcessPoolExecutor`.
+Load-bearing pieces (each cost a real bug):
+- **`_sweep_one(args)` is MODULE-LEVEL + picklable** (`args=(tgt, run_kwargs)`), so it survives macOS **`spawn`** (the
+  default start method; set explicitly via `multiprocessing.get_context("spawn")`). It never raises — returns
+  `(streaks_or_None, label, n_det, error)` — so one bad target can't kill the pool. Order is preserved (`ex.map`) so the
+  `[i/N]` progress labels stay correct.
+- **`scratch_dir=None` is REQUIRED under parallelism** (`_sweep_one` forces it): `streaks_from_run` then writes the
+  `.venv_streaks` handoff files (`elongated_stamps.npy` / `streak_results.json`) into each target's OWN unique `run_dir`,
+  so concurrent workers never clobber each other's stamps — the silent-corruption race a shared scratch dir would cause.
+- **`_cap_worker_threads(n_workers)`** sets `OMP_NUM_THREADS`/`TF_NUM_INTRAOP_THREADS`/etc. to `~cores/n_workers` (via
+  `setdefault`, in the PARENT before the pool starts, so workers AND their scoring subprocess inherit it). Without it,
+  each of N TF processes grabs ALL cores → oversubscription thrash (~2× instead of ~3×). RAM caps N (~1.8 GB/worker →
+  ~4 on 16 GB). Linking stays serial after aggregation.
+- **DRIVER SCRIPTS that call a parallel sweep MUST guard `if __name__ == "__main__":`** (wrap the call in a `main()`),
+  or spawned children re-import the driver at module level and try to spawn again → `RuntimeError: ... bootstrapping
+  phase`. This is a driver requirement, not a `sweep.py` bug.
+- **Validation:** on the 12-exposure BE5 window (all cached), `n_workers=4` produced a BE5 track **bit-identical to
+  serial** (18 candidates, rate 7018″/hr, PA 282.9°, rms 6.1″, matched 2019 BE5 rate_ratio 1.03, `is_novel=False`) —
+  parallelism does not corrupt results. Clean timing: **serial 493 s → 4-worker 335 s = 1.47× speedup**. Modest (not
+  ~3–4×) because each target RESPAWNS the `.venv_streaks` subprocess and RELOADS all 9 DeepStreaks models (~6 s of
+  non-parallelizable load × 12 targets dominates); a persistent scorer process (load once, feed many) is the next lever
+  if the sweep ever needs to scale to hundreds of exposures. The **blind full-window run** (82 exposures, `sweep_night`,
+  no ephemeris) recovered BE5's full
+  **7-detection, 2-field, 70.2-min cross-field arc** (rate 6903″/hr, matched 2019 BE5) and correctly reported **0 novel
+  tracks** (that patch/night held no uncatalogued mover — the honest, correct outcome). NOTE: the discovery *capability*
+  (detect → link → known/novel) is complete and validated on the KNOWN case; an actual `is_novel=True` firing needs data
+  that contains a genuinely uncatalogued fast mover — a coverage/data question, not an engineering one.
 
 ---
 

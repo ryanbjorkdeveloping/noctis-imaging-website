@@ -28,34 +28,82 @@ def _obsjd(diff_path):
     return float(fits.getheader(str(diff_path), hdu)["OBSJD"])
 
 
-def sweep_targets(targets, out_path=None, scratch_dir=None, **run_kwargs):
+def _cap_worker_threads(n_workers, n_cores=None):
+    """Cap per-process math/TF threads to ~cores/n_workers so N concurrent scorers don't
+    each grab ALL cores (oversubscription -> thrash -> ~2x instead of ~3x). Set in the
+    PARENT before the pool starts so the spawned workers AND their .venv_streaks scoring
+    subprocess (which inherits the worker's env) both see it. setdefault, so an explicit
+    caller override wins."""
+    n = n_cores or os.cpu_count() or 4
+    t = str(max(1, n // max(1, n_workers)))
+    for var in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS",
+                "VECLIB_MAXIMUM_THREADS", "NUMEXPR_NUM_THREADS",
+                "TF_NUM_INTRAOP_THREADS", "TF_NUM_INTEROP_THREADS"):
+        os.environ.setdefault(var, t)
+
+
+def _sweep_one(args):
+    """One target's run_field + streak scoring — the CPU-heavy, parallelizable unit.
+    Module-level + picklable args so it survives macOS 'spawn' in a ProcessPool.
+
+    scratch_dir=None is load-bearing under parallelism: streaks_from_run then writes the
+    .venv_streaks handoff files into the target's OWN run_dir (unique per field/ccd/qid/ffd),
+    so concurrent workers never clobber each other's stamps/results (the silent-corruption race).
+    Returns (streaks_table_or_None, label, n_detections, error_or_None) - never raises, so one
+    bad target can't kill the pool.
+    """
+    tgt, run_kwargs = args
+    label = f"field {tgt.get('field')} / {tgt.get('science_filefracday') or tgt.get('science_year')}"
+    try:
+        fr = run_field(**tgt, **run_kwargs)
+        cands = streaks_from_run(fr, scratch_dir=None)
+        streaks = cands[[r in STREAK_ROUTES for r in cands["route"]]] if len(cands) else cands
+        if len(streaks):
+            annotate_novelty(streaks, _obsjd(fr.diff_path))
+        streaks["field"] = tgt.get("field")
+        streaks["science_filefracday"] = fr.science_filefracday
+        return streaks, label, fr.n_detections, None
+    except Exception:
+        return None, label, 0, traceback.format_exc()
+
+
+def sweep_targets(targets, out_path=None, scratch_dir=None, n_workers=1, **run_kwargs):
     """Run the full pipeline + streak scoring over a list of targets.
 
     targets: list of dicts, each {field, ccdid, qid, fid, science_year OR
-    science_filefracday}. Returns a table of streak candidates (route in
-    STREAK_ROUTES) across all fields, with field/science_filefracday provenance.
-    A per-target exception is caught + logged so one bad field can't kill the sweep.
+    science_filefracday}. Returns (candidates, tracks): a table of streak candidates
+    (route in STREAK_ROUTES) across all fields with field/science_filefracday provenance,
+    plus the linked tracks table. A per-target exception is caught + logged so one bad
+    field can't kill the sweep.
+
+    n_workers>1 scores targets in parallel (ProcessPoolExecutor). The bottleneck is CPU
+    CNN scoring (~30 s/target), so this is the scaling lever; RAM caps it (~1.8 GB/worker,
+    so ~4 on 16 GB). Each worker uses its OWN run_dir scratch (no shared-file race), threads
+    are capped so scorers don't oversubscribe, and linking stays serial after aggregation.
     """
     if out_path is None:
         out_path = os.path.join(OWN_ROOT, "sweep_candidates.ecsv")
 
+    args = [(tgt, run_kwargs) for tgt in targets]
+    if n_workers and n_workers > 1:
+        import multiprocessing
+        from concurrent.futures import ProcessPoolExecutor
+        _cap_worker_threads(n_workers)
+        ctx = multiprocessing.get_context("spawn")  # macOS default; explicit for safety
+        with ProcessPoolExecutor(max_workers=n_workers, mp_context=ctx) as ex:
+            results = list(ex.map(_sweep_one, args))   # order preserved -> [i/N] labels stay right
+    else:
+        results = [_sweep_one(a) for a in args]
+
     per_field = []
-    for i, tgt in enumerate(targets, 1):
-        label = f"field {tgt.get('field')} / {tgt.get('science_filefracday') or tgt.get('science_year')}"
-        try:
-            fr = run_field(**tgt, **run_kwargs)
-            cands = streaks_from_run(fr, scratch_dir=scratch_dir)
-            streaks = cands[[r in STREAK_ROUTES for r in cands["route"]]] if len(cands) else cands
-            if len(streaks):
-                # cross-match ONLY the real streak candidates against known fast movers
-                annotate_novelty(streaks, _obsjd(fr.diff_path))   # -> is_novel column
-            streaks["field"] = tgt.get("field")
-            streaks["science_filefracday"] = fr.science_filefracday
+    for i, (streaks, label, n_det, err) in enumerate(results, 1):
+        if err is not None:
+            print(f"[{i}/{len(targets)}] {label}: FAILED\n{err}")
+            continue
+        if len(streaks):
             per_field.append(streaks)
-            print(f"[{i}/{len(targets)}] {label}: {fr.n_detections} detections, "
-                  f"{len(streaks)} streak candidate(s)")
-        except Exception:
-            print(f"[{i}/{len(targets)}] {label}: FAILED\n{traceback.format_exc()}")
+        print(f"[{i}/{len(targets)}] {label}: {n_det} detections, "
+              f"{len(streaks)} streak candidate(s)")
 
     result = vstack(per_field) if per_field else Table()
     result.write(out_path, format="ascii.ecsv", overwrite=True)
@@ -80,7 +128,7 @@ def sweep_targets(targets, out_path=None, scratch_dir=None, **run_kwargs):
 
 def sweep_night(date, ra_range=None, dec_range=None, fields=None, fid=2,
                 ut_hour_range=None, max_targets=200, streaks_only=True, full_frame=True,
-                out_path=None, scratch_dir=None):
+                n_workers=1, out_path=None, scratch_dir=None):
     """Discovery in one call: enumerate a night's exposures in a sky region, sweep them
     for streaks, link into tracks. Returns (candidates, tracks); tracks.ecsv carries
     is_novel. This is the hand-list-free front end - the caller names a NIGHT and a BOX,
@@ -102,9 +150,9 @@ def sweep_night(date, ra_range=None, dec_range=None, fields=None, fid=2,
               f"{max_targets} by time (raise max_targets or narrow the region to cover more)")
         table = table[:max_targets]
     targets = night_targets(table)
-    print(f"sweeping {len(targets)} exposure(s) for {date}...")
+    print(f"sweeping {len(targets)} exposure(s) for {date} (n_workers={n_workers})...")
     return sweep_targets(targets, out_path=out_path, scratch_dir=scratch_dir,
-                         streaks_only=streaks_only, full_frame=full_frame)
+                         n_workers=n_workers, streaks_only=streaks_only, full_frame=full_frame)
 
 
 if __name__ == "__main__":
