@@ -34,13 +34,19 @@ class SkybotUnavailable(RuntimeError):
 
 
 def nearest_known_object(ra, dec, obsjd, search_arcmin=SEARCH_RADIUS_ARCMIN,
-                         min_motion=MIN_STREAK_MOTION_ARCSEC_HR):
+                         min_motion=MIN_STREAK_MOTION_ARCSEC_HR, exclude_names=None):
     """Nearest known FAST mover (motion > min_motion) to (ra, dec) at obsjd:
     (name, sep_arcsec, motion_arcsec_per_hr) or None. A streak matches a fast mover,
     NOT a slow main-belt asteroid that merely happens to fall in the wide cone.
 
     None = cone searched, no known fast mover (-> novel). Raises SkybotUnavailable
     if the service could not be reached at all (-> unknown, NOT novel).
+
+    exclude_names: object names to treat as if they were NOT catalogued (dropped from
+    the SkyBoT response before the fast-mover match). This is the leave-one-out validation
+    lever for the discovery branch: hide a KNOWN mover from the catalog and confirm the
+    filter would have flagged it novel. Names are compared stripped of surrounding space
+    (SkyBoT pads e.g. '2019 BE5').
     """
     pos = SkyCoord(ra * u.deg, dec * u.deg)
     try:
@@ -51,6 +57,11 @@ def nearest_known_object(ra, dec, obsjd, search_arcmin=SEARCH_RADIUS_ARCMIN,
         raise SkybotUnavailable(f"SkyBoT query failed at ({ra:.5f}, {dec:.5f})") from exc
     if len(tbl) == 0:
         return None
+    if exclude_names:                     # leave-one-out: pretend these are uncatalogued
+        drop = {str(n).strip() for n in exclude_names}
+        tbl = tbl[[str(n).strip() not in drop for n in tbl["Name"]]]
+        if len(tbl) == 0:
+            return None
     motions = ((tbl["RA_rate"] ** 2 + tbl["DEC_rate"] ** 2) ** 0.5).value  # arcsec/hr
     fast = motions > min_motion
     if not fast.any():
@@ -95,7 +106,7 @@ def annotate_novelty(candidates, obsjd):
     candidates["is_novel"] = [s == "novel" for s in status]
     return candidates
 
-def annotate_track_novelty(tracks): 
+def annotate_track_novelty(tracks, exclude_names=None):
     """Track-level novelty: match each linked track's POSITION + measured RATE against
     known fast movers. A track carries a rate the single-detection filter never had, so
     matching becomes far more specific - a rate-consistent neighbour IS the object even
@@ -104,12 +115,16 @@ def annotate_track_novelty(tracks):
     Adds nearest_known / nearest_sep_arcsec / nearest_motion / rate_ratio (track rate /
     known motion, ~1 = consistent) / novelty_status (known|novel|unchecked) / is_novel.
     Expects the columns link_tracklets emits: ra, dec, obsjd_mid, rate_arcsec_hr.
+
+    exclude_names: treat these object names as uncatalogued (leave-one-out validation of
+    the discovery branch - see nearest_known_object).
     """
     names, seps, motions, ratios, status = [], [], [], [], []
 
     for row in tracks:
         try:
-            hit = nearest_known_object(float(row["ra"]), float(row["dec"]), float(row["obsjd_mid"]))
+            hit = nearest_known_object(float(row["ra"]), float(row["dec"]),
+                                       float(row["obsjd_mid"]), exclude_names=exclude_names)
         except SkybotUnavailable:
             names.append(""); seps.append(-1.0); motions.append(-1.0)
             ratios.append(-1.0); status.append("unchecked")

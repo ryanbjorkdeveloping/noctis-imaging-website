@@ -150,12 +150,12 @@ astronomical_image_ai_detection/
 │   ├── streaks.py                #   MOTION STAGE: reconstruct_diff_img / find_streak_candidates / streaks_from_run (bridge run_field → DeepStreaks); now emits obsjd + streak_pa (sky_position_angle) for the linker
 │   ├── inject.py                 #   paint_streak: bright synthetic streak into a diff copy (the positive-control source injection)
 │   ├── sweep.py                  #   sweep_targets(): map run_field + streak scoring over many (field,epoch) → sweep_candidates.ecsv (+ per-detection novelty) → LINKS into tracks.ecsv; returns (candidates, tracks)
-│   ├── novelty.py                #   NOVELTY FILTER: nearest_known_object / annotate_novelty (per-detection) + annotate_track_novelty (per-TRACK: position + measured rate) — SkyBoT fast-mover cross-match (known vs NEW)
+│   ├── novelty.py                #   NOVELTY FILTER: nearest_known_object / annotate_novelty (per-detection) + annotate_track_novelty (per-TRACK: position + measured rate) — SkyBoT fast-mover cross-match (known vs NEW); exclude_names= = leave-one-out lever (hide a KNOWN mover → prove is_novel=True fires)
 │   ├── link.py                   #   LINKING STAGE: collapse_exposures (fragment/dup merge) + link_tracklets (RANSAC PA-gated linker) → tracks with measured motion vector; SHORT-only, cross-field
 │   ├── night.py                  #   NIGHT ENUMERATOR (discovery front-end): enumerate_night(date, region) → all ZTF cells observed that night → night_targets → sweep_targets
 │   ├── tests/test_regression_2020.py  #  locks the 114-detection 2020 fixture (hard-assert core, report network)
 │   ├── tests/test_streak_injection.py # positive control: injected streak → SHORT, field stays BOGUS
-│   └── tests/test_link_be5.py    #   linking control: 2019 BE5 across 8 exposures/2 fields → ONE track; 48 random negatives → 0 spurious
+│   └── tests/test_link_be5.py    #   linking control: 2019 BE5 across 8 exposures/2 fields → ONE track; 48 random negatives → 0 spurious; novelty leave-one-out (hide BE5 → is_novel=True); BE5-track proximity-gated fixture (deterministic vs disk contamination)
 ├── ztf_classification/           # Stage-4 core code (braai gate + stamp classifier + full pipeline)
 │   ├── __init__.py               #   makes ztf_classification an importable package (empty)
 │   ├── braai_realbogus.py        #   load_braai (manual VGG6 + h5py weights) / make_triplet / braai_score
@@ -1951,14 +1951,35 @@ because the measured rate (6901 vs SkyBoT's 6664 ″/hr) gives `rate_ratio 1.04`
 single position never could. `is_novel` stays driven by the fast-mover-in-cone logic; `rate_ratio` is surfaced as an
 auditable column for borderline human review (matching the file's existing stance).
 
-### Validation — `ztf_data/tests/test_link_be5.py` (both directions, the BE5 control)
+### NOVELTY LEAVE-ONE-OUT — proving the `is_novel=True` branch fires (2026-07-24)
+Every BE5 validation until now recovered a **catalogued** mover, so the discovery verdict was always `is_novel=False`
+(correct — SkyBoT knows BE5). The `is_novel=True` branch — the actual discovery signal — had never been exercised on a
+true positive, because no uncatalogued mover was present in the data. `nearest_known_object(..., exclude_names=…)` (and
+`annotate_track_novelty(..., exclude_names=…)`) close that: they drop named objects from the SkyBoT response **as if
+they were not catalogued**, the leave-one-out lever. Run on the real BE5 track, same position, two catalog states:
+**catalogued → `known`, `is_novel=False`** (nearest `2019 BE5`, rate_ratio 1.04); **BE5 hidden → `novel`,
+`is_novel=True`** (no fast mover in cone → discovery candidate). Same track, only catalog knowledge changed, verdict
+flips correctly — **the discovery branch is now proven end-to-end**. (This makes an actual novel detection a pure
+data-coverage question — run the sweep where an uncatalogued fast mover exists — not an unproven code path.)
+
+### Validation — `ztf_data/tests/test_link_be5.py` (both directions + leave-one-out, the BE5 control)
 The 8 BE5 exposures already on disk span **3 grid cells / 2 fields** (516 c13q1 → c13q2 → c14q1 → 567 c03q3),
 **70 minutes**, **2.25° of sky** at 6400–7300″/hr — a ready-made cross-field answer key at zero data cost.
 - **Positive:** the ~16 BE5 detections collapse to **ONE track** (7/8 points after outlier rejection prunes the one
   marginal field-567 fragment whose streak PA was 15° off-axis), 2 fields, rate 6901″/hr (truth ~6900), PA 282.8°
   (truth ~282.7), **rms 11.7″**.
 - **Negative:** 48 random SHORT candidates sprinkled into the same exposures form **0 spurious tracks** and never
-  contaminate BE5's track. Run: `python -m ztf_data.tests.test_link_be5` (needs the BE5 run dirs + diffs on disk).
+  contaminate BE5's track.
+- **Novelty leave-one-out:** BE5 track → `known`/`is_novel=False` catalogued, → `novel`/`is_novel=True` when hidden
+  (network; skipped cleanly if SkyBoT is `unchecked`).
+- **Fixture pin (load-bearing, 2026-07-24):** the whole-night blind/parallel sweeps littered `runs/` with ~80 run dirs
+  across non-BE5 cells (and the SAME ffd in adjacent quadrants, only one of which physically holds BE5), so the old
+  indiscriminate `glob(runs/*/*/streak_candidates.ecsv)` ingested other exposures' real SHORTs as fake BE5 points →
+  the negative control's per-exposure random count scaled with the extra exposures and a chance triple formed a spurious
+  track. Fix: `_load_be5_observations` now **gates each SHORT on proximity to BE5's known blind-fit track** (predict
+  BE5's position at that exposure's obsjd, keep within 300″) and resolves the **exact-quadrant** diff by ccd/qid glob
+  (`_resolve_cell_diff`), so the fixture is BE5-only and deterministic no matter what other runs are on disk. Run:
+  `python -m ztf_data.tests.test_link_be5` (needs the BE5 run dirs + diffs on disk).
 - Live SkyBoT check: BE5 track → `known` (2019 BE5, rate_ratio 1.04); an empty patch +3° → `novel`, `is_novel=True`.
 
 **Why cross-field is the RIGHT next challenge (not a nice-to-have):** at 50°/day BE5 leaves a field between that
