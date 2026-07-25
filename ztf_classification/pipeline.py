@@ -284,27 +284,92 @@ def build_streak_batch(results, catalog, diff_data, elong_thresh=1.5, size=144):
     return batch, ids
 
 
-def run_streak_subprocess(streak_batch, streak_ids, scratch_dir):
-    """Hand the streak stamps to DeepStreaks running in .venv_streaks (a separate
-    process — Keras-version wall: DeepStreaks is Keras 2.15, this venv is Keras 3,
-    which cannot coexist). Writes the stamps + index, launches streak_score_batch.py
-    with the .venv_streaks interpreter, reads the routes back. Returns {row_id: dict}."""
-    import json, subprocess
+_STREAK_PY = os.path.join(PROJECT_ROOT, ".venv_streaks", "bin", "python")
+# module-level so ONE persistent server is reused across every call in this process
+# (and, under a ProcessPool sweep, one per worker — module globals are per-process).
+# None = not yet started; False = start failed / died -> stay on the one-shot fallback.
+_STREAK_SERVER = None
 
+
+def _write_streak_job(streak_batch, streak_ids, scratch_dir):
+    """Write the (stamps, index) handoff files; return their paths + the results path."""
+    import json
     os.makedirs(scratch_dir, exist_ok=True)
     stamps_npy = os.path.join(scratch_dir, "elongated_stamps.npy")
     index_json = os.path.join(scratch_dir, "elongated_index.json")
     results_json = os.path.join(scratch_dir, "streak_results.json")
-
     np.save(stamps_npy, streak_batch)
     with open(index_json, "w") as f:
         json.dump([{"row_id": rid} for rid in streak_ids], f)
+    return stamps_npy, index_json, results_json
 
-    py = os.path.join(PROJECT_ROOT, ".venv_streaks", "bin", "python")
+
+def _start_streak_server():
+    """Launch the persistent .venv_streaks scorer and block until it reports 'ready'
+    (the one-time ~9 s model load). Returns the Popen, or None if it failed to start —
+    the caller then stays on the one-shot fallback. Registered for atexit shutdown so a
+    sweep never leaks .venv_streaks processes."""
+    import json, subprocess, atexit
+    script = os.path.join(PROJECT_ROOT, "streak_testing", "streak_score_server.py")
+    if not os.path.exists(_STREAK_PY):
+        return None
+    try:
+        proc = subprocess.Popen([_STREAK_PY, script],
+                                stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                text=True, bufsize=1)
+        line = proc.stdout.readline()                 # blocks through model load; '' on early death
+        if not line or json.loads(line).get("status") != "ready":
+            proc.kill()
+            return None
+    except Exception:
+        return None
+    atexit.register(lambda: (proc.stdin.close(), proc.wait()) if proc.poll() is None else None)
+    return proc
+
+
+def run_streak_subprocess(streak_batch, streak_ids, scratch_dir):
+    """Hand the streak stamps to DeepStreaks running in .venv_streaks (a separate
+    process — Keras-version wall: DeepStreaks is Keras 2.15, this venv is Keras 3,
+    which cannot coexist). Returns {row_id: dict}.
+
+    Uses a PERSISTENT server (loads the 9 models once, scores every subsequent batch on
+    the warm models) so a multi-target sweep pays the ~9 s load once, not per target. If
+    the server can't start or dies mid-sweep it transparently falls back to the original
+    one-shot spawn (streak_score_batch.py) — same result either way, just slower."""
+    import json
+    global _STREAK_SERVER
+
+    stamps_npy, index_json, results_json = _write_streak_job(
+        streak_batch, streak_ids, scratch_dir)
+
+    if _STREAK_SERVER is None:                         # first call: try to start one
+        _STREAK_SERVER = _start_streak_server() or False
+
+    if _STREAK_SERVER:                                 # warm path
+        try:
+            job = json.dumps({"stamps": stamps_npy, "index": index_json,
+                              "out": results_json})
+            _STREAK_SERVER.stdin.write(job + "\n")
+            _STREAK_SERVER.stdin.flush()
+            reply = _STREAK_SERVER.stdout.readline()   # '' if the server died
+            if reply and json.loads(reply).get("status") == "ok":
+                with open(results_json) as f:
+                    return {d["row_id"]: d for d in json.load(f)}
+            _STREAK_SERVER = False                     # err/EOF -> drop to one-shot for good
+        except Exception:
+            _STREAK_SERVER = False
+
+    return _run_streak_oneshot(stamps_npy, index_json, results_json)
+
+
+def _run_streak_oneshot(stamps_npy, index_json, results_json):
+    """The original per-call spawn: launch streak_score_batch.py with the .venv_streaks
+    interpreter, reloading the models each time. The correctness fallback for when the
+    persistent server is unavailable."""
+    import json, subprocess
     script = os.path.join(PROJECT_ROOT, "streak_testing", "streak_score_batch.py")
-    subprocess.run([py, script, "--stamps", stamps_npy,
+    subprocess.run([_STREAK_PY, script, "--stamps", stamps_npy,
                     "--index", index_json, "--out", results_json], check=True)
-
     with open(results_json) as f:
         return {d["row_id"]: d for d in json.load(f)}
 

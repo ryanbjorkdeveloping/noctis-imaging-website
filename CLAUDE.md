@@ -1580,9 +1580,11 @@ Twelve functions; each rung of the notebook imports one. Load-bearing design poi
   dynamic range → flat slabs). `span=3.5` sigma → full swing to black; edge windows gray-padded.
 - **`run_streak_subprocess(streak_batch, streak_ids, scratch_dir)`** — the ONE cross-venv boundary.
   DeepStreaks is Keras 2.15; this venv is Keras 3 (can't coexist). File-based handoff: writes
-  `elongated_stamps.npy` + `elongated_index.json` to `ztfdata/scratch/`, launches
-  **`streak_testing/streak_score_batch.py` with the `.venv_streaks` interpreter** as a `subprocess`,
-  reads `streak_results.json` back, joins on `row_id`.
+  `elongated_stamps.npy` + `elongated_index.json` to the scratch dir, drives the `.venv_streaks`
+  interpreter, reads `streak_results.json` back, joins on `row_id`. Now backed by a **persistent
+  server** (`_STREAK_SERVER` singleton → `streak_score_server.py`, loads models once) with the
+  one-shot `_run_streak_oneshot` (`streak_score_batch.py`) kept as the automatic fallback — see the
+  PERSISTENT SCORER subsection for the 6.8×/target warm win.
 - **`merge_verdict(r)` / `build_verdict_table(results, out_path)`** — collapse each detection's branch
   outputs to ONE `final_verdict` by priority: **braai bogus > streak (for elongated reals) > point-
   source type**, where Path B wins ONLY when confident else falls through to Path A (the earlier bug:
@@ -1593,7 +1595,14 @@ Twelve functions; each rung of the notebook imports one. Load-bearing design poi
 ### `streak_testing/streak_score_batch.py` — the `.venv_streaks` subprocess CLI (~30 lines)
 Reads `--stamps`/`--index`, runs `load_deepstreaks`/`score_families`/`cascade_decision`, writes `--out`
 JSON. Structurally identical to `test_cascade_real_stamps.py` minus the montage slicing. **Gotcha:**
-`cascade_decision` returns `np.bool_`, which `json.dump` can't serialize → cast to plain `bool`.
+`cascade_decision` returns `np.bool_`, which `json.dump` can't serialize → cast to plain `bool`. This is
+the ONE-SHOT path (reloads models per call) — kept as the fallback for the persistent server below.
+
+### `streak_testing/streak_score_server.py` — the PERSISTENT `.venv_streaks` scorer
+Same scoring as `streak_score_batch.py` but loads the 9 models ONCE and then services many jobs over
+newline-delimited JSON on stdin/stdout (`ready` → `{stamps,index,out}` job → `ok`/`err` → EOF exits).
+Eliminates the ~8.8 s per-target model reload; `pipeline.py::run_streak_subprocess` drives it transparently
+and falls back to the one-shot on any failure. See the PERSISTENT SCORER subsection under the sweep.
 
 ### `notebook/stage4_pipeline.ipynb` — the tutored Rung 0–6 build (the teaching surface)
 Rung 0 load handoff → 1 braai gate → 2 Path B → 3 Path A fallback → 4 streak stamp cutting (visual
@@ -2054,13 +2063,46 @@ Load-bearing pieces (each cost a real bug):
   serial** (18 candidates, rate 7018″/hr, PA 282.9°, rms 6.1″, matched 2019 BE5 rate_ratio 1.03, `is_novel=False`) —
   parallelism does not corrupt results. Clean timing: **serial 493 s → 4-worker 335 s = 1.47× speedup**. Modest (not
   ~3–4×) because each target RESPAWNS the `.venv_streaks` subprocess and RELOADS all 9 DeepStreaks models (~6 s of
-  non-parallelizable load × 12 targets dominates); a persistent scorer process (load once, feed many) is the next lever
-  if the sweep ever needs to scale to hundreds of exposures. The **blind full-window run** (82 exposures, `sweep_night`,
+  non-parallelizable load × 12 targets dominates); a persistent scorer process (load once, feed many) — NOW BUILT, see the
+  PERSISTENT SCORER subsection below — is what removes that per-target reload. The **blind full-window run** (82 exposures, `sweep_night`,
   no ephemeris) recovered BE5's full
   **7-detection, 2-field, 70.2-min cross-field arc** (rate 6903″/hr, matched 2019 BE5) and correctly reported **0 novel
   tracks** (that patch/night held no uncatalogued mover — the honest, correct outcome). NOTE: the discovery *capability*
   (detect → link → known/novel) is complete and validated on the KNOWN case; an actual `is_novel=True` firing needs data
   that contains a genuinely uncatalogued fast mover — a coverage/data question, not an engineering one.
+
+### PERSISTENT SCORER — `streak_testing/streak_score_server.py` (WORKING — kills the per-target model reload)
+The DeepStreaks subprocess reloaded all 9 models on EVERY target: measured **~8.8 s** (6.0 s import + 2.8 s
+`load_deepstreaks()`) in `.venv_streaks`, paid once per exposure. On an 82-exposure night sweep that is ~12 min of pure
+reloading the same models — the wall that held the parallel speedup to 1.47×. The fix is a **long-lived scorer** that
+loads the models ONCE and services many batches.
+- **`streak_score_server.py` (runs in `.venv_streaks`)** — loads the 9 models, emits `{"status":"ready"}`, then loops
+  reading newline-delimited JSON jobs from stdin (`{"stamps","index","out"}` paths), scores each EXACTLY as
+  `streak_score_batch.py` does (so the result JSON is byte-identical), writes `out`, replies `{"status":"ok",...}`. A bad
+  batch replies `err` and the server stays alive; EOF on stdin exits it. It is the persistent sibling of the one-shot
+  `streak_score_batch.py` (which is KEPT as the fallback).
+- **`pipeline.py::run_streak_subprocess` is unchanged in signature/return** — it now transparently drives a
+  **module-level persistent server singleton** (`_STREAK_SERVER`, lazily started on first call via `_start_streak_server`,
+  `atexit`-closed so a sweep never leaks `.venv_streaks` processes). On ANY failure (server won't start, dies mid-sweep,
+  replies `err`/EOF) it sets `_STREAK_SERVER=False` and drops to `_run_streak_oneshot` (the original per-call spawn) — same
+  result, just slower. So EVERYTHING downstream (`streaks.py`, the old `stage4_pipeline.ipynb`) gets faster for free with
+  zero call-site changes.
+- **Per-process singleton = free win under BOTH paths.** Serial: one server loads once, scores all N targets. Parallel
+  (`ProcessPoolExecutor`, spawn): module globals are per-process, so each of the `n_workers` workers lazily starts its OWN
+  server and reuses it across the targets it's assigned → the ~8.8 s load is paid `n_workers` times, not N times.
+- **Validated (unit, `.venv` driving `.venv_streaks`):** the persistent path returns results **bit-identical** to the
+  one-shot path (32-stamp synthetic batch, same routes), and a **warm** call is **1.3 s vs 8.5 s cold = 6.8× per
+  subsequent target** on the streak-scoring step. The first call still pays the load (~8.3 s); every target after is warm.
+- **Validated (end-to-end):** the serial `sweep_night` on the 12-exposure BE5 window recovered the BE5 track
+  **bit-identical to the prior baseline** (18 candidates, rate 7018″/hr, PA 282.9°, rms 6.1″, matched 2019 BE5,
+  rate_ratio 1.03, `is_novel=False`), persistent server live throughout (no fallback). Wall-clock **493 s → 417 s**; the
+  ~76 s saved is exactly the eliminated reloads (12×8.8 s → one 8.3 s load + 11×1.3 s warm).
+- **HONEST scope of the win:** end-to-end this is only ~1.2× **because full-frame Stage-3 detection now dominates**
+  (734–1063 detections/exposure to deblend, ~340 s of the 417 s). The scorer removes the streak-RELOAD wall (the 6.8×
+  applies to the streak step and to the parallel path, where the load was paid `n_workers`×N times); the **next**
+  bottleneck for a large sweep is full-frame detection/deblend, not streak scoring.
+- **Do NOT** create the server at import (only lazily, so importing `pipeline` stays cheap and side-effect-free), and do
+  NOT remove `_run_streak_oneshot` — it is the correctness fallback the whole design leans on.
 
 ---
 
