@@ -17,9 +17,6 @@ from astropy.time import Time
 import astropy.units as u
 
 SEARCH_RADIUS_ARCMIN = 10.0     # wide: fast movers can sit arcminutes from their catalog spot
-KNOWN_TOL_ARCSEC = 30.0         # a tight, confident match to a well-catalogued (slow) object
-
-
 MIN_STREAK_MOTION_ARCSEC_HR = 1000.0   # streak-capable; slower = point-source main-belt, not our streak
 
 

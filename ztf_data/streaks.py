@@ -47,6 +47,17 @@ def _row_id(stamp_path):
     return os.path.splitext(os.path.basename(str(stamp_path)))[0]
 
 
+def _f(cell):
+    """Coerce a catalog cell to a plain float, units and all.
+
+    find_streak_candidates is public and takes EITHER an in-memory photutils catalog
+    (where `orientation` is a Quantity in deg -> bare float() raises 'only dimensionless
+    scalar quantities...') OR a disk-read ecsv catalog (a plain Column). A Quantity has
+    .value; a numpy/Column scalar does not, so getattr falls back to the cell itself.
+    """
+    return float(getattr(cell, "value", cell))
+
+
 def sky_position_angle(wcs, ra, dec, orientation_deg, step_px=5.0):
     """Sky position angle (deg E of N, folded to [0,180)) of a streak whose pixel
     major axis is `orientation_deg` (photutils' angle CCW from +x) at (ra, dec).
@@ -106,8 +117,8 @@ def find_streak_candidates(catalog, diff_img, scratch_dir, elong_thresh=1.5):
     rows = []
     for rid in ids:
         crow, d = by_id[rid], routes[rid]
-        rows.append((rid, float(crow["ra"]), float(crow["dec"]),
-                     float(crow["elongation"]), float(crow["orientation"]), d["route"],
+        rows.append((rid, _f(crow["ra"]), _f(crow["dec"]),
+                     _f(crow["elongation"]), _f(crow["orientation"]), d["route"],
                      bool(d["rb_pass"]), bool(d["kd_pass"]), bool(d["sl_short"])))
     return Table(rows=rows, names=CANDIDATE_COLUMNS)
 

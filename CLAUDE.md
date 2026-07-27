@@ -155,6 +155,7 @@ astronomical_image_ai_detection/
 │   ├── night.py                  #   NIGHT ENUMERATOR (discovery front-end): enumerate_night(date, region) → all ZTF cells observed that night → night_targets → sweep_targets
 │   ├── tests/test_regression_2020.py  #  locks the 114-detection 2020 fixture (hard-assert core, report network)
 │   ├── tests/test_streak_injection.py # positive control: injected streak → SHORT, field stays BOGUS
+│   ├── tests/test_quadrant_resolve.py # regression: sibling quadrants (same ffd+field, diff qid) resolve to DISTINCT diffs; field-only resolve raises loudly. Self-contained (temp tree, no network) — locks the da4698f fix
 │   └── tests/test_link_be5.py    #   linking control: 2019 BE5 across 8 exposures/2 fields → ONE track; 48 random negatives → 0 spurious; novelty leave-one-out (hide BE5 → is_novel=True); BE5-track proximity-gated fixture (deterministic vs disk contamination)
 ├── ztf_classification/           # Stage-4 core code (braai gate + stamp classifier + full pipeline)
 │   ├── __init__.py               #   makes ztf_classification an importable package (empty)
@@ -1813,6 +1814,17 @@ cascade filters per-stamp and let these 19 through (individually streak-like); t
 filter that rejects them. Neither alone suffices — this is the layered design validated on real data. (No actual
 discovery, as expected: rare objects + already-mined data + one 0.85° patch. The value was the machine running
 end-to-end on fresh data and the linker demonstrably earning its place.)
+
+**FULL-PIPELINE VERIFICATION (2026-07-27) — the whole motion pipeline re-verified green before UI work.**
+All four deterministic tests pass: `test_regression_2020` (114), `test_streak_injection` (injected→SHORT,
+field→BOGUS), `test_quadrant_resolve` (new), `test_link_be5` (positive/negative/novelty). The sweep found a
+**silently-broken positive control**: `find_streak_candidates` did `float(crow["orientation"])`, which raises on
+an **in-memory** photutils catalog (orientation is a `Quantity(deg)`) but works on a **disk-read** ecsv (plain
+`Column`). Every caller except the injection test reads the catalog from disk first, so the injection control
+(the ONLY proof the streak branch can ACCEPT a streak) had been dead since the linking commit (6e021fd). Fixed
+with a unit-robust `_f(cell) = float(getattr(cell, "value", cell))`. Also removed the dead `KNOWN_TOL_ARCSEC`
+constant (`novelty.py`, defined-never-used) and the empty `generalization_testing.py` stub. All entry points
+(`run_field`/`sweep`/`link`/`night`/`streaks`/`novelty`/`fetch`/`detect`/`measure`) import clean.
 
 **Determinism fix (load-bearing):** `epochs.py::_by_sharpness` uses `sort_values(["seeing","filefracday"],
 kind="mergesort")` — pandas' default quicksort is UNSTABLE, so a seeing tie at the n_ref boundary flips the
