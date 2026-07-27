@@ -1800,6 +1800,20 @@ linking hunt must be aimed where a fast mover threads through **several adjacent
 contiguous field block over the whole night), not at one field's two visits. A single-field/single-visit sweep
 can still emit per-detection novelty candidates, but cannot produce a linker-confirmed track.
 
+**FIRST BLIND HUNT ON FRESH SKY (2026-07-27) — the linker suppressed 16 would-be false positives to 0.**
+`streak_testing/hunt_field518_20190208.py` swept the first 16 visits of the high-cadence quadrant
+**518/c01/q1** (2019-02-08, 4.3-min cadence, full_frame, n_workers=4) — genuinely unvetted sky. Result:
+**16 distinct detection counts** (1002–1359, confirming the quadrant fix at scale), **19 SHORT_NEA candidates
+→ 0 tracks, 0 novel**. And 0 tracks is the CORRECT answer, verified: the 19 candidates cluster at a few FIXED
+positions recurring across time (implied rates 0/20/0/51 ″/hr, all far below the [1000,20000] ″/hr fast-mover
+gate) with a uniform ~92° `streak_pa` — the fingerprint of systematic subtraction artifacts, not movers. **The
+load-bearing lesson:** the per-detection novelty flagged **16 of the 19 as `novel`** — WITHOUT the linker this
+hunt reports 16 false discoveries; WITH it (position+time+rate consistency over ≥3 detections), 0. The DeepStreaks
+cascade filters per-stamp and let these 19 through (individually streak-like); the LINKER is the spatio-temporal
+filter that rejects them. Neither alone suffices — this is the layered design validated on real data. (No actual
+discovery, as expected: rare objects + already-mined data + one 0.85° patch. The value was the machine running
+end-to-end on fresh data and the linker demonstrably earning its place.)
+
 **Determinism fix (load-bearing):** `epochs.py::_by_sharpness` uses `sort_values(["seeing","filefracday"],
 kind="mergesort")` — pandas' default quicksort is UNSTABLE, so a seeing tie at the n_ref boundary flips the
 40th reference frame → a different template → a different catalog, with no bug to point at.
