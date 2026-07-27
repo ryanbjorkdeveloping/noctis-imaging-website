@@ -117,8 +117,8 @@ def run_field(field=468, ccdid=3, qid=2, fid=2,
     rdir = run_dir(field, ccdid, qid, fid, sci_ffd, full_frame=full_frame)
     paths = run_paths(rdir, create=True)
 
-    download_epochs(zq, plan, field, force=force, streaks_only=streaks_only)
-    diff_path = resolve_local(sci_ffd, DIFF_PRODUCT, field=field)
+    download_epochs(zq, plan, field, ccdid, qid, force=force, streaks_only=streaks_only)
+    diff_path = resolve_local(sci_ffd, DIFF_PRODUCT, field=field, ccdid=ccdid, qid=qid)
 
     # the official diff defines the grid AND is the sole source of the catalog:
     # detection runs before any template work, so no template can move a detection.
@@ -139,9 +139,9 @@ def run_field(field=468, ccdid=3, qid=2, fid=2,
         template_path = None
         assign_stamp_ids(catalog, diff_img.shape, str(paths["cutouts"]))
     else:
-        sci_path = resolve_local(sci_ffd, SCI_PRODUCT, field=field)
+        sci_path = resolve_local(sci_ffd, SCI_PRODUCT, field=field, ccdid=ccdid, qid=qid)
         ref_paths = resolve_local_many([int(x) for x in plan.refs["filefracday"]],
-                                       SCI_PRODUCT, field=field)
+                                       SCI_PRODUCT, field=field, ccdid=ccdid, qid=qid)
         template, tmpl_wcs = _build_template(ref_paths, paths["template"], force)
         with fits.open(sci_path) as h:
             sci_raw, sci_wcs = h[0].data.astype(float), WCS(h[0].header)

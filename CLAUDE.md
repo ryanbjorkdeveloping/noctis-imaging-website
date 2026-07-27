@@ -1779,6 +1779,27 @@ more BE5 candidates, all `status=known`.
 the hard serial wall it was. (2) The elongation>1.5 pre-filter now admits ~11× more stamps per exposure; the cascade
 absorbed it here (0 FP) but that is one field, one night.
 
+**THE QUADRANT-COLLISION FIX (2026-07-27) — a blind hunt found what BE5 could not.** The first real discovery
+hunt (`sweep_night` on unvetted 2019-02-08 opposition sky) processed the **same diff 10 times** — 10 distinct
+quadrant targets all reported an identical 1631 detections. Cause: `fetch.resolve_local` globbed
+`ztf_<ffd>_<field>_*<product>`, pinning filefracday + field but **NOT ccdid/qid**. One ZTF field readout is 64
+quadrants that SHARE a filefracday, so every quadrant resolved to whichever one was downloaded first, and
+`download_epochs`' presence-check then skipped the real downloads. It slipped past the BE5 validation because
+those 8 exposures each had a **distinct** filefracday, making `(ffd, field)` accidentally unique — the multi-
+quadrant-same-visit case (exactly what a night sweep is) was never exercised. **Fix:** `resolve_local` /
+`resolve_local_many` / `download_epochs` now thread **ccdid + qid** into the glob
+(`ztf_<ffd>_<field>_*c<ccd>_o_q<qid>*<product>`); `run_field` passes them through. Proven: 3 quadrants of one
+visit now give **distinct** detection counts (162/188/211) from distinct diff files. 2020 regression unchanged.
+
+**HUNT GEOMETRY (2026-07-27) — ZTF's ~2 visits/night vs `MIN_DETECTIONS=3`.** The same hunt exposed a *targeting*
+constraint (not a bug): the 2019-02-08 box had only **2 distinct filefracdays** — ZTF's public survey images a
+field ~twice a night (~30 min apart, its own asteroid-pair cadence). Two visits → a mover appears at most twice
+→ **a 3-detection track can NEVER form within a single field**. BE5 reached 8 detections only because it was fast
+enough to **cross multiple adjacent fields** (each contributing 1–2) AND its bright streak fragmented. So a
+linking hunt must be aimed where a fast mover threads through **several adjacent fields in one night** (sweep a
+contiguous field block over the whole night), not at one field's two visits. A single-field/single-visit sweep
+can still emit per-detection novelty candidates, but cannot produce a linker-confirmed track.
+
 **Determinism fix (load-bearing):** `epochs.py::_by_sharpness` uses `sort_values(["seeing","filefracday"],
 kind="mergesort")` — pandas' default quicksort is UNSTABLE, so a seeing tie at the n_ref boundary flips the
 40th reference frame → a different template → a different catalog, with no bug to point at.
