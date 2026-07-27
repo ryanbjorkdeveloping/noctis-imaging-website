@@ -1815,6 +1815,21 @@ filter that rejects them. Neither alone suffices — this is the layered design 
 discovery, as expected: rare objects + already-mined data + one 0.85° patch. The value was the machine running
 end-to-end on fresh data and the linker demonstrably earning its place.)
 
+**SECOND-NEA GENERALIZATION (2026-07-27) — 2018 VJ10: detection generalizes, the pretrained rb gate is the
+faintness floor.** To prove blind recovery isn't BE5-specific, ran the blind sweep on a SECOND fast NEA,
+**2018 VJ10** (V~17.6, ~10× fainter than BE5's V=15.1, up to 14000″/hr, 2018-11-15). VJ10 is so fast it landed
+on-chip in **only ONE** ZTF exposure (field 402/c01/q2) — fast movers graze the tiling, so linking (needs ≥3
+exposure times) can't be exercised on it. Result of the blind full-frame sweep: **Stage 3 DETECTED VJ10**
+(elongation 5.51, SNR 17.6, 6.6″ from the Horizons truth; 4 fragments of its ~50 px trail) — so DETECTION
+generalizes, not BE5-specific. BUT **all 468 elongated stamps in the field, VJ10 included, routed BOGUS because
+`rb_pass=False`** — the DeepStreaks real/bogus gate rejected them. Diagnosed to a hard cause, not a bug: a stamp
+capturing VJ10's FULL trail (not a fragment) ALSO fails rb, so it is **faintness, not fragmentation** — the
+pretrained rb CNN (trained to favor purity) declines a marginal V~17.6 streak. **Honest boundary:** end-to-end
+recovery works for BRIGHT fast movers (BE5, V=15.1, rb up to 1.000) but the pretrained cascade's rb gate rejects
+faint ones (VJ10, V~17.6); the recovery ceiling sits between V=15 and ~17.6 (a two-point bound, not a calibrated
+limit). This is a documented limit of the pretrained DeepStreaks model, NOT our detection/link/novelty code —
+all of which worked correctly (VJ10 detected + measured; the cascade correctly applied its own learned purity).
+
 **FULL-PIPELINE VERIFICATION (2026-07-27) — the whole motion pipeline re-verified green before UI work.**
 All four deterministic tests pass: `test_regression_2020` (114), `test_streak_injection` (injected→SHORT,
 field→BOGUS), `test_quadrant_resolve` (new), `test_link_be5` (positive/negative/novelty). The sweep found a
@@ -2152,6 +2167,39 @@ loads the models ONCE and services many batches.
   NOT remove `_run_streak_oneshot` — it is the correctness fallback the whole design leans on.
 
 ---
+
+## PLANNED — Results UI (a future task, spec'd 2026-07-27; NOT yet built)
+
+**What the user wants:** a user interface to look at what the ZTF motion pipeline produces, built AFTER the
+model/pipeline is verified (verification done 2026-07-27 — 4 deterministic tests green). User chose scope
+**"Both — results + context"**: OUR detections shown alongside known-object context.
+
+**LOAD-BEARING HONESTY CONSTRAINT (do not violate):** the pipeline has made NO novel discoveries. It has three
+honest categories, and the UI must keep them DISTINCT — never label any of them "discovery":
+- **Recoveries** — 2019 BE5 (and any second NEA), found blind but KNOWN/catalogued. The headline VALIDATION,
+  not a discovery.
+- **Candidates** — per-detection SHORT_NEA rows + `tracks.ecsv`. Most are artifacts until the linker confirms.
+- **Verdicts** — the stationary branch's braai/type `verdicts.ecsv`, if in scope.
+A page labelled "discoveries" showing BE5 or artifacts would mislead anyone who saw it (BE5 was discovered by
+others in 2019; artifacts aren't objects). Frame as **"what our pipeline detected and how it classified each"**.
+Per the Artifact rules, never publish fabricated records; this page is our own honest work-product, fine to
+publish PRIVATELY, but the framing above is mandatory.
+
+**Concrete panels (the compelling, honest story):**
+1. **BE5 recovery vs truth** — our linked track (rate 6901″/hr, PA 282.8°, 7 detections / 2 fields, rms 11.7″)
+   overlaid on BE5's real JPL Horizons ephemeris; residuals 4.7–38.6″ on a ~56″ trail. Blind detection, no
+   ephemeris fed to detection. THE validation panel.
+2. **The blind-hunt honesty panel** — field 518 hunt: 19 candidates → 16 flagged "novel" per-detection → **0
+   after linking** (artifacts at fixed positions, uniform ~92° PA). Shows the detector correctly finds nothing
+   when there's nothing — what makes a positive result trustworthy.
+3. **Context layer** — where BE5 / recovered NEAs sit vs known NEA populations (rate, magnitude).
+
+**Data sources + technical constraint:** read from our own outputs (`tracks.ecsv`, `sweep_candidates.ecsv`, the
+BE5 test's track, `verdicts.ecsv`) + JPL Horizons for the truth ephemerides. **A published Artifact runs under a
+strict CSP — NO live external calls** (no Horizons/MPC fetch at view time). So build a small script that reads
+the ecsv outputs + queries Horizons ONCE at build time and BAKES the data into a self-contained HTML page
+(inline CSS/JS, theme-aware, favicon). The UI is a SNAPSHOT of a specific run, not a live dashboard. Load the
+`artifact-design` (and `dataviz`) skills before writing it.
 
 ## What's Not Built Yet
 - YOLO inference script using `yolo11n.pt` (weights are present, no script yet)
