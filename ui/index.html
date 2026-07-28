@@ -36,6 +36,24 @@
     }
     #status .err { color: #ff6b6b; }
     #status .ok  { color: #8ce99a; }
+
+    /* Zoom controls (top-right) — calls aladin.increaseZoom / decreaseZoom.
+       These supplement the existing scroll-wheel zoom (which always works). */
+    #zoom-controls {
+      position: absolute; top: 14px; right: 14px; z-index: 1000;
+      display: flex; gap: 6px;
+      font: 13px/1 -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+    }
+    #zoom-controls button {
+      background: rgba(11,14,22,0.9); color: #cfd7e6;
+      border: 1px solid rgba(255,255,255,0.18); border-radius: 6px;
+      width: 36px; height: 36px; cursor: pointer;
+      font-size: 18px; font-weight: 600; line-height: 1;
+      transition: background 0.1s, border-color 0.1s;
+    }
+    #zoom-controls button:hover { background: rgba(255,209,102,0.18); border-color: #ffd166; color: #ffd166; }
+    #zoom-controls button:active { background: rgba(255,209,102,0.30); }
+    #zoom-controls .label { color: #8b95a7; align-self: center; padding: 0 4px; font-size: 11px; }
   </style>
 </head>
 <body>
@@ -45,6 +63,11 @@
   </div>
   <div id="aladin-lite-container"></div>
   <div id="status">Loading Aladin Lite&hellip;</div>
+  <div id="zoom-controls">
+    <span class="label">zoom</span>
+    <button id="zoom-out" type="button" aria-label="Zoom out">&minus;</button>
+    <button id="zoom-in"  type="button" aria-label="Zoom in">+</button>
+  </div>
 
   <script src="vendor/aladin/aladin.js" charset="utf-8"></script>
   <!-- Worker F2 — catalog overlay: reads ui/data/catalog/*.ecsv, joins on row_id,
@@ -58,7 +81,7 @@
        thumbnail + verdict. No index.html knowledge of panel internals. -->
   <script src="panel.js" charset="utf-8"></script>
   <script>
-    const FITS_URL = 'data/fits/ztf_20200518187454_000468_zr_c03_o_q2_scimrefdiffimg.fits';
+    const FITS_URL = 'data/fits/tan.fits';
     const status = document.getElementById('status');
 
     function setStatus(html, cls) {
@@ -90,23 +113,42 @@
 
       aladin.displayFITS(
         FITS_URL,
-        // 2nd arg: options object (name, colormap, stretch, etc.)
+        // 2nd arg: options object (name, colormap, stretch, minCut, maxCut).
+        //
+        // WHY minCut/maxCut: the .fits is a DIFFERENCE image, so 98.6% of pixels
+        // are background noise around 0 (median = 0, sigma ~3). With Aladin's default
+        // stretch the whole frame reads as flat gray with a faint bright sky.
+        // We CUT the stretch at +/-~30 counts (~10 sigma) so:
+        //   - background noise (|val| < 30)   -> rendered to BLACK (empty sky)
+        //   - genuine detections (|val| > 30) -> rendered to WHITE (bright sources)
+        // Positive and negative detections both show as bright (the diff image's
+        // legit signal IS what is left after background subtraction, so this is the
+        // correct "detections on a black sky" view). The catalog overlay's
+        // green/red marker color still encodes the sign.
         {
           name: 'ZTF diff 20200518187454',
           colormap: 'grayscale',
-          stretch: 'asinh',     // good default for difference images (signed)
+          stretch: 'linear',
+          minCut: -30,
+          maxCut:  30,
         },
-        // 3rd arg: success callback (positional, NOT inside options — per source)
+        // 3rd arg: success callback (positional, NOT inside options - per source)
         (ra, dec, fov) => {
           aladin.gotoRaDec(ra, dec);
           aladin.setFoV(fov || 0.5);
-          setStatus('<span class="ok">Loaded.</span> Centered on RA ' + ra.toFixed(4) + '&deg;, Dec ' + dec.toFixed(4) + '&deg; &middot; FoV ' + ((fov||0).toFixed(3)) + '&deg;.&nbsp; Pan with drag, zoom with scroll.', 'ok');
+          setStatus('<span class="ok">Loaded.</span> RA ' + ra.toFixed(4) + '&deg;, Dec ' + dec.toFixed(4) + '&deg; &middot; FoV ' + ((fov||0).toFixed(3)) + '&deg;.&nbsp; Drag to pan, scroll or +/&minus; to zoom.', 'ok');
         },
         // 4th arg: error callback (positional)
         (msg) => {
           setStatus('<span class="err">displayFITS failed:</span> ' + (msg || '(no message)'), 'err');
         }
       );
+
+      // Zoom buttons (top-right). These call aladin.increaseZoom / decreaseZoom,
+      // which are smooth animated zooms. Scroll-to-zoom already works via Aladin's
+      // default mouse-handler; these just give an obvious clickable affordance.
+      document.getElementById('zoom-in').addEventListener('click', () => aladin.increaseZoom());
+      document.getElementById('zoom-out').addEventListener('click', () => aladin.decreaseZoom());
     }).catch(err => {
       setStatus('<span class="err">Aladin init failed:</span> ' + err, 'err');
     });

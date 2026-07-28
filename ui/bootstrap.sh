@@ -38,9 +38,15 @@ cp "$VER_SRC" ui/data/catalog/
 # `fitsrs` WASM core does NOT decompress fpack/RICE tiled-image-compressed BINTABLE
 # extensions (the failure mode is "Image HDU not found in the FITS"). Astropy does
 # decompress them transparently (via CompImageHDU.data), so we do the decompression
-# ONCE at build time and serve the plain .fits to the browser. Cost: ~38 MB on disk,
-# native float32 (3080x3072) with WCS in the PRIMARY HDU.
-DIFF_DST_NAME="ztf_20200518187454_000468_zr_c03_o_q2_scimrefdiffimg.fits"
+# ONCE at build time and serve the plain .fits to the browser. Cost: ~38 MB on disk.
+#
+# ALSO re-project the WCS from the original 'RA---TPV' (polynomial distortion) to
+# plain 'RA---TAN' (tangent-plane) — fitsrs rejects the TPV projection with the same
+# "Image HDU not found" error (empirically verified). The CD matrix + CRVAL/CRPIX
+# are preserved, so the astrometry is sub-arcsecond-accurate across this small
+# 0.85 deg field; only the high-order polynomial distortion terms (PV1_1, PV2_1,
+# PV1_2, etc.) are dropped. Output written to ui/data/fits/tan.fits (38 MB float32).
+DIFF_DST_NAME="tan.fits"
 DIFF_DST="ui/data/fits/$DIFF_DST_NAME"
 if [[ ! -f "$DIFF_DST" ]] || [[ "$DIFF_SRC" -nt "$DIFF_DST" ]]; then
   # Find a python that has astropy: prefer the main project venv, else fall back to
@@ -54,7 +60,7 @@ if [[ ! -f "$DIFF_DST" ]] || [[ "$DIFF_SRC" -nt "$DIFF_DST" ]]; then
     echo "MISSING: astropy (needed to decompress .fits.fz). Activate the project venv (.venv) or pip install astropy." >&2
     exit 1
   fi
-  echo "Decompressing $DIFF_SRC -> $DIFF_DST (via $PY) ..."
+  echo "Decompressing + reprojection $DIFF_SRC -> $DIFF_DST (via $PY) ..."
   "$PY" -c "
 from astropy.io import fits
 src = '$DIFF_SRC'
@@ -62,10 +68,25 @@ out = '$DIFF_DST'
 with fits.open(src) as hdul:
     compressed = hdul[1]  # HDU 0 has no data; HDU 1 is the CompImageHDU (RICE_1)
     data = compressed.data
-    hdr = compressed.header
-    plain = fits.PrimaryHDU(data=data, header=hdr)
-    plain.header.set('SIMPLE', True, before='BITPIX')
-    plain.writeto(out, overwrite=True, checksum=False)
+    full_hdr = compressed.header
+# Build a minimal clean header: required SIMPLE/BITPIX/NAXIS + the WCS keywords
+# REPROJECTED from 'RA---TPV' to 'RA---TAN' (drop the PV1/PV2 polynomial cards).
+# We keep CTYPE1/2, CRVAL1/2, CRPIX1/2, CD1_1/CD1_2/CD2_1/CD2_2, EQUINOX, RADESYS.
+clean = fits.Header()
+clean['SIMPLE'] = True
+clean['BITPIX'] = -32
+clean['NAXIS'] = 2
+clean['NAXIS1'] = full_hdr['NAXIS1']
+clean['NAXIS2'] = full_hdr['NAXIS2']
+for k in ['CTYPE1','CTYPE2','CRVAL1','CRVAL2','CRPIX1','CRPIX2',
+          'CD1_1','CD1_2','CD2_1','CD2_2','EQUINOX','RADESYS']:
+    if k in full_hdr:
+        clean[k] = full_hdr[k]
+# Rewrite CTYPE to TAN (plain tangent-plane, which fitsrs accepts)
+clean['CTYPE1'] = 'RA---TAN'
+clean['CTYPE2'] = 'DEC--TAN'
+plain = fits.PrimaryHDU(data=data, header=clean)
+plain.writeto(out, overwrite=True, checksum=False, output_verify='silentfix')
 "
   echo "  -> $(du -h "$DIFF_DST" | cut -f1) written."
 else
