@@ -53,6 +53,10 @@
        the aladin instance on window.__aladin so catalog-overlay.js can wait
        for it. -->
   <script src="catalog-overlay.js" charset="utf-8"></script>
+  <!-- Worker F3 — click→drawer panel: listens for the ztf:detection-click
+       CustomEvent F2 emits and slides a right-side drawer with the triplet
+       thumbnail + verdict. No index.html knowledge of panel internals. -->
+  <script src="panel.js" charset="utf-8"></script>
   <script>
     const FITS_URL = 'data/fits/ztf_20200518187454_000468_zr_c03_o_q2_scimrefdiffimg.fits.fz';
     const status = document.getElementById('status');
