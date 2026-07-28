@@ -47,6 +47,12 @@
   <div id="status">Loading Aladin Lite&hellip;</div>
 
   <script src="vendor/aladin/aladin.js" charset="utf-8"></script>
+  <!-- Worker F2 — catalog overlay: reads ui/data/catalog/*.ecsv, joins on row_id,
+       shows 114 sky-coord markers color-coded by sign + braai_pass, with hover
+       tooltip and a 'ztf:detection-click' CustomEvent on marker click. Exposes
+       the aladin instance on window.__aladin so catalog-overlay.js can wait
+       for it. -->
+  <script src="catalog-overlay.js" charset="utf-8"></script>
   <script>
     const FITS_URL = 'data/fits/ztf_20200518187454_000468_zr_c03_o_q2_scimrefdiffimg.fits.fz';
     const status = document.getElementById('status');
@@ -68,6 +74,10 @@
         showShareControl: false,
         fullScreen: false,
       });
+      // Expose the aladin instance for catalog-overlay.js (Worker F2) so it can
+      // wait on window.__aladin without coupling to the A.init.then closure.
+      window.__aladin = aladin;
+      window.A = A;
       setStatus('Requesting FITS&hellip; (' + (FITS_URL.length) + ' bytes path)');
 
       aladin.displayFITS(FITS_URL, {
