@@ -195,7 +195,7 @@
       tooltip.style.display = 'none';
     }
     function tipHTML(html) { tooltip.innerHTML = html; }
-    function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&', '<': '<', '>': '>', '"': '"' }[c])); }
+    function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&' : '&amp;', '<' : '&lt;', '>': '&gt;', '"' : '&quot;', "'" : '&#39;' }[c])); }
     function fmt(v, n) {
       if (v == null || v === '' || !Number.isFinite(Number(v))) return String(v == null ? '' : v);
       return Number(v).toFixed(n == null ? 2 : n);

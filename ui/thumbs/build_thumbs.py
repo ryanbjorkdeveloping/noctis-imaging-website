@@ -23,18 +23,31 @@ import os
 import sys
 from pathlib import Path
 
-import numpy as np
-from PIL import Image
+try:
+    import numpy as np
+    from PIL import Image
+except ImportError as e:
+    sys.stderr.write(
+        "\nERROR: build_thumbs.py needs numpy and Pillow.\n"
+        "  ImportError: {}\n"
+        "  Activate a venv that has them (e.g. the project's main .venv)\n"
+        "  or:  pip install numpy Pillow\n\n".format(e)
+    )
+    raise SystemExit(1)
 
 # --- Paths -----------------------------------------------------------------
-# Prefer the cutouts that ship INSIDE this worktree (self-contained). If the
-# worktree is sparse and they're absent, fall back to the main working tree.
-WORKTREE_ROOT = Path(__file__).resolve().parents[2]  # .../ui-f3-panel
-MAIN_TREE_CUTOUTS = Path(
-    "/Users/ryanbjork/Documents/CodingApplications/PVNet_Internship/"
-    "astronomical_image_ai_detection/ztfdata/"
-    "ztf_own_pipeline_data_testing_small_scale/cutouts_2020/"
+# WORKTREE_ROOT is the repo (or worktree) root that contains the `ui/` dir.
+# MAIN_TREE_CUTOUTS points at the real cutouts dir in the MAIN working tree
+# (worktrees are sparse — they don't share the gitignored ~GB of ZTF data).
+# We derive it from the project root's known layout, NOT a hardcoded absolute
+# path, so this runs on any checkout.
+WORKTREE_ROOT = Path(__file__).resolve().parents[2]                # <repo>/ui/thumbs/..  -> <repo>
+MAIN_TREE_CUTOUTS = (
+    WORKTREE_ROOT
+    / "ztfdata" / "ztf_own_pipeline_data_testing_small_scale" / "cutouts_2020"
 )
+# Allow an env override for relocating the main-tree cutouts dir (e.g. CI).
+MAIN_TREE_CUTOUTS = Path(os.environ.get("ZTF_CUTOUTS_DIR", MAIN_TREE_CUTOUTS))
 
 LOCAL_CUTOUTS = WORKTREE_ROOT / "ui" / "data" / "cutouts"
 if LOCAL_CUTOUTS.is_dir() and any(LOCAL_CUTOUTS.glob("*.npy")):
@@ -77,7 +90,7 @@ def build_one(npys: np.ndarray) -> Image.Image:
     panels = [tint_panel(normalize_channel(npys[i]), i) for i in range(3)]
     strip = np.concatenate(panels, axis=1)            # (63, 189, 3)
     arr = np.clip(strip * 255.0, 0, 255).astype(np.uint8)
-    img = Image.fromarray(arr, mode="RGB")
+    img = Image.fromarray(arr)
     return img.resize((arr.shape[1] * SCALE, arr.shape[0] * SCALE), Image.NEAREST)
 
 

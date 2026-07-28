@@ -170,8 +170,7 @@
   function addRow(dl, label, value, valueCls) {
     var dt = el("dt", null, null); dt.appendChild(txt(label));
     var dd = el("dd", valueCls || null, null);
-    if (value && typeof value === "string" && value.indexOf("<") !== -1) dd.innerHTML = value;
-    else dd.appendChild(txt(value == null ? "" : String(value)));
+    dd.appendChild(txt(value == null ? "" : String(value)));
     dl.appendChild(dt);
     dl.appendChild(dd);
   }
