@@ -58,3 +58,10 @@ lc_classifier/
 # Vendored dmitryduev/DeepStreaks clone (~280MB pretrained streak models) + its isolated venv
 DeepStreaks/
 .venv_streaks/
+
+# Results UI — vendored Aladin Lite + served FITS/catalog (regenerable via `ui/bootstrap.sh`)
+ui/vendor/
+ui/data/
+
+# Plans / local working notes
+.opencode/

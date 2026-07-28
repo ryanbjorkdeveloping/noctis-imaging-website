@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>ZTF Difference Image Viewer</title>
+  <!-- Aladin Lite v3 (WASM-bundled in aladin.js). CSS is optional & CDN-unstable; omitted. -->
+  <style>
+    /* Make the aladin container behave before the JS fills it */
+    #aladin-lite-container > div { width:100%; height:100%; }
+  </style>
+  <style>
+    /* layout: full-bleed aladin map, no app chrome in the foundation */
+    html, body { margin: 0; padding: 0; height: 100%; background: #0b0e16; overflow: hidden; }
+    #header {
+      position: absolute; top: 12px; left: 12px; z-index: 1000;
+      background: rgba(11,14,22,0.85); color: #cfd7e6;
+      padding: 10px 14px; border-radius: 8px;
+      font: 13px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+      max-width: 420px; pointer-events: auto;
+      border: 1px solid rgba(255,255,255,0.08);
+    }
+    #header b { color: #ffd166; }
+    #header .honest { color: #8b95a7; font-size: 11px; margin-top: 6px; }
+    #aladin-lite-container {
+      width: 100vw; height: 100vh;
+      background: #0b0e16;
+    }
+    #status {
+      position: absolute; bottom: 14px; left: 14px; z-index: 1000;
+      background: rgba(11,14,22,0.85); color: #cfd7e6;
+      padding: 8px 12px; border-radius: 6px;
+      font: 12px/1.5 -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+      border: 1px solid rgba(255,255,255,0.08);
+      max-width: 420px;
+    }
+    #status .err { color: #ff6b6b; }
+    #status .ok  { color: #8ce99a; }
+  </style>
+</head>
+<body>
+  <div id="header">
+    <div><b>ZTF difference image viewer</b> &middot; field 468/c03/q2 &middot; 20200518187454</div>
+    <div class="honest">Detections and classifications from our ZTF pipeline. NOT a discovery feed &mdash; objects shown are detections, recoveries, or known-source classifications.</div>
+  </div>
+  <div id="aladin-lite-container"></div>
+  <div id="status">Loading Aladin Lite&hellip;</div>
+
+  <script src="vendor/aladin/aladin.js" charset="utf-8"></script>
+  <script>
+    const FITS_URL = 'data/fits/ztf_20200518187454_000468_zr_c03_o_q2_scimrefdiffimg.fits.fz';
+    const status = document.getElementById('status');
+
+    function setStatus(html, cls) {
+      status.innerHTML = html;
+      status.className = cls || '';
+    }
+
+    // Aladin Lite v3 init: the README's canonical pattern. A.init resolves once
+    // the WASM core is loaded; only then can we instantiate the viewer.
+    A.init.then(() => {
+      const aladin = A.aladin('#aladin-lite-container', {
+        survey: '',            // we will displayFITS to provide the only layer
+        showReticle: true,
+        cooFrame: 'ICRS',
+        showCooGrid: true,     // turn the WCS sky grid on
+        showSimbadPointerControl: false,
+        showShareControl: false,
+        fullScreen: false,
+      });
+      setStatus('Requesting FITS&hellip; (' + (FITS_URL.length) + ' bytes path)');
+
+      aladin.displayFITS(FITS_URL, {
+        name: 'ZTF diff 20200518187454',
+        colormap: 'grayscale',
+        stretch: 'asinh',     // good default for difference images (signed)
+        success: (ra, dec, fov) => {
+          aladin.gotoRaDec(ra, dec);
+          aladin.setFoV(fov || 0.5);
+          setStatus('<span class="ok">Loaded.</span> Centered on RA ' + ra.toFixed(4) + '&deg;, Dec ' + dec.toFixed(4) + '&deg; &middot; FoV ' + ((fov||0).toFixed(3)) + '&deg;.&nbsp; Pan with drag, zoom with scroll.', 'ok');
+        },
+        error: (msg) => {
+          setStatus('<span class="err">displayFITS failed:</span> ' + (msg || '(no message)'), 'err');
+        }
+      });
+    }).catch(err => {
+      setStatus('<span class="err">Aladin init failed:</span> ' + err, 'err');
+    });
+  </script>
+</body>
+</html>
