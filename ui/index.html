@@ -88,19 +88,25 @@
       window.A = A;
       setStatus('Requesting FITS&hellip; (' + (FITS_URL.length) + ' bytes path)');
 
-      aladin.displayFITS(FITS_URL, {
-        name: 'ZTF diff 20200518187454',
-        colormap: 'grayscale',
-        stretch: 'asinh',     // good default for difference images (signed)
-        success: (ra, dec, fov) => {
+      aladin.displayFITS(
+        FITS_URL,
+        // 2nd arg: options object (name, colormap, stretch, etc.)
+        {
+          name: 'ZTF diff 20200518187454',
+          colormap: 'grayscale',
+          stretch: 'asinh',     // good default for difference images (signed)
+        },
+        // 3rd arg: success callback (positional, NOT inside options — per source)
+        (ra, dec, fov) => {
           aladin.gotoRaDec(ra, dec);
           aladin.setFoV(fov || 0.5);
           setStatus('<span class="ok">Loaded.</span> Centered on RA ' + ra.toFixed(4) + '&deg;, Dec ' + dec.toFixed(4) + '&deg; &middot; FoV ' + ((fov||0).toFixed(3)) + '&deg;.&nbsp; Pan with drag, zoom with scroll.', 'ok');
         },
-        error: (msg) => {
+        // 4th arg: error callback (positional)
+        (msg) => {
           setStatus('<span class="err">displayFITS failed:</span> ' + (msg || '(no message)'), 'err');
         }
-      });
+      );
     }).catch(err => {
       setStatus('<span class="err">Aladin init failed:</span> ' + err, 'err');
     });
