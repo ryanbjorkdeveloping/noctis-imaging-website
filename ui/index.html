@@ -70,10 +70,14 @@
     // the WASM core is loaded; only then can we instantiate the viewer.
     A.init.then(() => {
       const aladin = A.aladin('#aladin-lite-container', {
-        survey: '',            // we will displayFITS to provide the only layer
+        // survey: must be a real HiPS id (or omitted for default 'P/DSS2/color').
+        // Empty string here CRASHES the constructor ('access property "name" of
+        // undefined') because setOverlayImageLayer derefs surveyObj.name. We'll
+        // let the default DSS2 load, then immediately displayFITS() our ZTF diff
+        // on top — displayFITS adds a separate image layer; DSS2 stays under it.
         showReticle: true,
         cooFrame: 'ICRS',
-        showCooGrid: true,     // turn the WCS sky grid on
+        showCooGrid: true,
         showSimbadPointerControl: false,
         showShareControl: false,
         fullScreen: false,
