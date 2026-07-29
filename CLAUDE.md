@@ -2273,32 +2273,42 @@ Two banners — one in `index.html`'s header (always visible), one in the drawer
 is open), both say "NOT a discovery feed." Reviewer flagged a wording-drift 🟡 between the two (minor wording
 difference); kept both as the user explicitly wrote the longer header banner version originally.
 
-### What's NOT yet in the UI (the PLANNED panels, still queued)
-The original PLANNED Results UI spec (still valid, kept below) named three "compelling, honest" panels. Only
-the FOUNDATION is built today (FITS display + catalog + drawer). The three panels below queue as the next wave
-and will require reading additional data files (`tracks.ecsv`, `sweep_candidates.ecsv`, JPL Horizons truth
-ephemerides baked at build time):
-1. **BE5 recovery vs truth** — overlay our linked track on BE5's real JPL Horizons ephemeris; residuals
-   4.7–38.6″ on a ~56″ trail. THE validation panel.
-2. **The blind-hunt honesty panel** — field 518 hunt: 19 candidates → 16 flagged "novel" per-detection → 0
-   after linking. Shows the detector correctly finds nothing when there's nothing.
-3. **Context layer** — where BE5 / recovered NEAs sit vs known NEA populations (rate, magnitude).
+## Results UI — Phase 2 + Phase 3 (WORKING — viewer UX polish + image-fidelity pass)
 
-### Spectral orchestration trail (for the next orchestration session)
-- **Foundation (serial, main thread, commit `c6167ff`)**: research → discard Leaflet/Pillow tile approach →
-  vendor Aladin Lite → minimal `index.html` calling `displayFITS()`.
-- **Wave 1 parallel (one message, two isolated worktrees)**:
-  - F2 — `ui/catalog-overlay.js` + edits to `ui/index.html` (commit `d8d4472`)
-  - F3 — `ui/panel.{js,css}` + `ui/thumbs/build_thumbs.py` + `ui/thumbs/README.txt` (commit `6a53bd5`)
-  - Both workers sent self-contained prompts (cold context), strict file ownership (no overlap → no merge
-    conflicts later), contract-driven decoupling via the `ztf:detection-click` CustomEvent.
-- **Integrate (serial, main thread, commits `d726568`, `6f0ec4a`, `b546db1`)**: merge F2 first (owns index.html),
-  then F3 (adds disjoint files), then wire `<script src="panel.js">` into index.html (the integration gap the
-  orchestrator closes — F2 didn't add panel.js because F2 owns index.html and didn't know F3's filename;
-  F3 was told NOT to touch index.html).
-- **Review (serial, `cavecrew-reviewer`, commit `a232835`)**: end-to-end diff read; 5 🔴 + 9 🟡 + 9 🔵. Fixed
-  all 5 red on main thread (cavecrew-builder is ≤2 files; we had 3 → main thread).
-- **Clean up**: both worktrees `git worktree remove`-d; merged branches deleted.
+**Phase 2 (built 2026-07-29)** — three parallel-agent worktree-based build tracks on top of the Phase-1 foundation, integrated via the orchestrator pattern. Each track owned disjoint files; merged zero-conflicts.
+- **Track A+D: `ui/index.html` edit + new `ui/nav.js`** (commit `723e910`) — pixel-perfect `image-rendering: pixelated` on the FITS canvas; 3-state stretch cycle button (linear → sqrt → log); view-rotation slider (0–360°, `aladin.setRotation`); "reset view" button (re-centers on the FITS + FoV + rotation 0); hooks for the new `nav.js`/`sidebar.js`/`tracks.js` scripts. New CustomEvent **`ztf:detection-navigate`** = `{ra, dec, fov: 0.05, row_id}` emitted by the sidebar on row click, consumed only by `nav.js` (avoids the duplicate-listener trap).
+- **Track B: new `ui/sidebar.js` + `ui/sidebar.css`** (commit `ad1e9cb`, 524+440 lines) — LEFT-side detections drawer, 280 px wide, mirrors panel.js's self-injecting pattern. Boot-guards `window.__ztfSidebarBooted`. Reads `window.__ztfCatalog` (F2 pre-populated, or panel.js's lazy map — handles both shapes). Filter controls: Search, SNR slider, braai-pass-only, include-bogus, Sign dropdown, Sort dropdown (incl. verdict-priority). Each row is a `<details>` — expanded shows elongation/orientation/area/ra/dec + "fly there" link. Row click emits BOTH `ztf:detection-click` (opens the existing panel drawer — preserves contract) AND `ztf:detection-navigate` (flies the FITS view there). Hotkey "L" toggles. CSS-vendored via `ztf-sidebar-*` prefix (no clobber). Reviewer-fix: collapse-click no longer re-fires both events.
+- **Track C: new `ui/build_tracks.py` + `ui/tracks.js`** (commit `d857835`, 363+350 lines) — the BE5-recovery VALIDATION panel. `build_tracks.py` reads `ztfdata/.../runs/*/*/streak_candidates.ecsv` (filters `route == "SHORT_NEA_CANDIDATE"` + BE5-position proximity gate from `test_link_be5.py`), queries **JPL Horizons** via `astroquery.jplhorizons` for BE5's truth positions at each obsjd, writes `ui/data/be5_truth.json` (linker + horizons + residuals). Robust to network outage (stub JSON with `n_detections=0`) and `SKIP_HORIZONS=1` env lever. `tracks.js` loads the JSON, overlays two Aladin catalogs (orange linker dots + cyan Horizons truth) + a polylines canvas-projected on `zoomChanged`/`positionChanged`. Honesty: NEVER says the word "discovery" — describes 2019 BE5 as "recovery vs. truth — validation, not a discovery." Silent no-op if JSON missing (reviewer-fix loudened it to `console.warn`).
+- **`ui/bootstrap.sh` extended** (commit `4f62ae6`) — non-fatal hook invokes `.venv/bin/python ui/build_tracks.py` after the FITS/catalog copying; failure logs a warning but doesn't crash the bootstrap.
+
+### Phase 3 — the FITS visual-fidelity pass (committed `ea9541a`, on the main thread solo)
+The Phase 2 stretch-cycle button was re-fetching + re-decoding the **whole 36 MB FITS** on every click (~3 s) — unbearable UX at a "zoom in close" reader's scale. Phase 3 replaces that with **live tuning via the cached image layer**:
+- **`imageLayer.setColormap(cmap, {stretch})` + `imageLayer.setCuts(lo, hi)`** — both confirmed on prototype class `B` in vendored `aladin.js`. One call apiece; instant redraw; **never re-fetches the FITS**.
+- **Noise recalibration**: bootstrap.sh comment said diff-noise sigma ~3; measured via astropy = **sigma ~6** (median 0.076, robust sigma 6.08, p99.9 = 43.8). Default cut `±30 ≈ ±5σ` is the right "sources crisp, sky goes black" point (was clipping 0.35% of bright pixels to white; now 0.96% — visibly revealing bright-source detail previously lost).
+- **New `tune …` button + #image-tuning panel** — collapsible host for live knobs:
+  - stretch pill (linear/sqrt/log)
+  - colormap pill (grayscale ↔ magma — both confirmed-valid strings in aladin.js)
+  - contrast slider (3–200 counts, ~0.5σ–33σ band) → `setCuts(-cut, +cut)` symmetric
+  - manual min/max cut inputs (asymmetric, advanced — applied directly via `setCuts`)
+- **Pixelation re-applied on Aladin's internal canvas redraws**: `aladin.on('zoomChanged', applyPixelatedRendering)` + `positionChanged` listener keeps the DS9-style crisp pixels through pan/zoom (was previously lost on every interaction).
+- **`reset` button now ALSO resets stretch + colormap + cuts** to defaults (was view-only).
+
+### Verified headlessly (2026-07-29)
+- All 6 JS bundles (`node --check`) pass syntax.
+- Headless Chrome (with `--enable-unsafe-swiftshader` WebGL2 stub) served by `python3 -m http.server 8765` rendered the FITS successfully (1.7 MB screenshot, non-blank; 1.7% of pixels at white = bright sources visible; 95% spread across gray band = noise floor visible — confirmed via PIL stats).
+- All 13 DOM ids the Phase-3 controls add rendered. No `displayFITS failed` / `Aladin init failed` / `setCuts`-error / `setColormap`-error in stderr.
+
+### Spectral orchestration trail (Phase 2)
+- Foundation: research → discard Leaflet/Pillow tile approach → vendor Aladin Lite → minimal `index.html`.
+- Wave 1 parallel (one message, 3 isolated worktrees — `tracks-A`/`tracks-B`/`tracks-C`): each worker got a cold-context spec + strict file ownership + the shared `ztf:detection-*` CustomEvent contracts.
+- Integrate (serial, main thread): merged A first (owns index.html), then B, then C — 0 conflicts (all disjoint files).
+- Review (serial, general-purpose reviewer): 2 unique 🔴 (sidebar double-dispatch on collapse + a false-positive on the multi-emitter contract — the latter is intentional contract design, renamed "any component MAY emit `ztf:detection-click`" in sidebar header, both fixed). Phase 3 follow-up: image-fidelity pass overrode the Phase 2 stretch-cycle implementation entirely (the original per-cycle 36 MB re-fetch path).
+- Clean-up: 3 worktrees `git worktree remove`-d.
+
+### What's NOT yet in the UI (still queued)
+1. **The blind-hunt honesty panel** — field 518 hunt: 19 candidates → 16 flagged "novel" per-detection → 0 after linking. Shows the detector-correctly-finds-nothing story. Queued Phase 4.
+2. **Context layer** — recovered NEAs vs known NEA populations (rate, magnitude scatter).
+3. **A real row-thumbnail in the sidebar row itself** (currently row-click → drawer). The "Full table + thumb preview" sidebar choice is still on the shelf.
 
 ---
 
