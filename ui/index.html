@@ -63,7 +63,39 @@
     #viewer-controls input[type=range] {
       width: 90px; accent-color: #ffd166; vertical-align: middle;
     }
-    #viewer-controls #rot-value { color: #8b95a7; font-size: 11px; min-width: 28px; text-align: right; }
+    #viewer-controls #rot-value,
+    #viewer-controls #cut-value { color: #8b95a7; font-size: 11px; min-width: 28px; text-align: right; }
+
+    /* Phase 3 — image tuning panel: collapsible under the toolbar. Hosts the
+       live stretch cycle, colormap toggle, contrast slider (setCuts), and a
+       manual cut-input row. All knobs call imageLayer.setColormap/.setCuts
+       directly (NO re-fetch of the 36 MB FITS), so adjustment is instant. */
+    #image-tuning {
+      position: absolute; top: 60px; right: 14px; z-index: 1000;
+      background: rgba(11,14,22,0.92); color: #cfd7e6;
+      padding: 10px 12px; border-radius: 8px;
+      border: 1px solid rgba(255,255,255,0.12);
+      font: 12px/1.55 -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+      width: 220px;
+      display: none;                            /* collapsed by default; toggled by the "tune" button */
+    }
+    #image-tuning.open { display: block; }
+    #image-tuning .row { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; }
+    #image-tuning .row label { flex: 0 0 56px; color: #8b95a7; font-size: 11px; }
+    #image-tuning .row input[type=range] { flex: 1 1 auto; min-width: 80px; }
+    #image-tuning .row input[type=number] {
+      width: 64px; background: rgba(255,255,255,0.06); color: #cfd7e6;
+      border: 1px solid rgba(255,255,255,0.18); border-radius: 4px;
+      padding: 2px 4px; font: 11px/1 -apple-system, system-ui, sans-serif;
+    }
+    #image-tuning .row .pill {
+      flex: 1 1 auto; background: rgba(255,255,255,0.06); color: #cfd7e6;
+      border: 1px solid rgba(255,255,255,0.18); border-radius: 4px;
+      padding: 3px 8px; font-size: 11px; cursor: pointer;
+    }
+    #image-tuning .row .pill:hover { border-color: #ffd166; color: #ffd166; }
+    #image-tuning .hint { color: #6b7585; font-size: 10px; margin-top: 4px; line-height: 1.4; }
+    #image-tuning .hint code { color: #8b95a7; }
   </style>
 </head>
 <body>
@@ -78,10 +110,39 @@
     <button id="zoom-out" class="zoom-btn" type="button" aria-label="Zoom out">&minus;</button>
     <button id="zoom-in"  class="zoom-btn" type="button" aria-label="Zoom in">+</button>
     <button id="stretch-btn" class="stretch-btn" type="button" title="Cycle FITS stretch">stretch: linear</button>
+    <button id="colormap-btn" class="stretch-btn" type="button" title="Cycle colormap">cmap: grayscale</button>
+    <button id="tune-btn" class="stretch-btn" type="button" title="Image tuning (cuts, stretch)">tune &middot;&middot;&middot;</button>
     <span class="label">rotation &deg;</span>
     <input id="rot-slider" type="range" min="0" max="360" step="5" value="0" aria-label="View rotation degrees" />
     <span id="rot-value">0</span>
     <button id="reset-btn" class="stretch-btn" type="button" title="Reset to FITS center + FoV + rotation">reset</button>
+  </div>
+
+  <!-- Phase 3 — image tuning panel (collapsed by default; popped by #tune-btn). -->
+  <div id="image-tuning">
+    <div class="row">
+      <label>stretch</label>
+      <span id="stretch-pill" class="pill">linear</span>
+    </div>
+    <div class="row">
+      <label>colormap</label>
+      <span id="colormap-pill" class="pill">grayscale</span>
+    </div>
+    <div class="row">
+      <label>contrast</label>
+      <input id="contrast-slider" type="range" min="3" max="200" step="1" value="30" />
+      <span id="cut-value">30</span>
+    </div>
+    <div class="row">
+      <label>min cut</label>
+      <input id="min-cut-input" type="number" step="1" value="-30" />
+      <label>max</label>
+      <input id="max-cut-input" type="number" step="1" value="30" />
+    </div>
+    <div class="hint">
+      <div>Diff-image noise sigma ~6 counts. Default cut &plusmn;30 (~5&sigma;) keeps sources crisp.</div>
+      <div><code>sqrt</code>/<code>log</code> stretch reveal faint sources; <code>magma</code> emphasizes low-SNR halos.</div>
+    </div>
   </div>
 
   <script src="vendor/aladin/aladin.js" charset="utf-8"></script>
@@ -110,28 +171,34 @@
       status.className = cls || '';
     }
 
+    // Apply CSS-pixelated rendering to the FITS canvas so deep zoom shows crisp
+    // square pixels (DS9-style) instead of bilinear-blurred fuzz. Called after
+    // every image-layer change (displayFITS / setCuts / setColormap) because
+    // Aladin redraws the canvas and the CSS may not stick on the new element.
     function applyPixelatedRendering() {
-      const canvas = document.querySelector('#aladin-lite-container canvas');
-      if (canvas) canvas.style.imageRendering = 'pixelated';
+      const c = document.querySelector('#aladin-lite-container canvas');
+      if (c) c.style.imageRendering = 'pixelated';
     }
 
-    const STRETCH_CYCLE = [
-      { name: 'linear', stretch: 'linear', minCut: -30, maxCut:  30 },
-      { name: 'sqrt',   stretch: 'sqrt',   minCut: -25, maxCut:  25 },
-      { name: 'log',    stretch: 'log',    minCut: -20, maxCut:  20 },
-    ];
-    let stretchIdx = 0;
-    let origRA = null, origDec = null, origFoV = null;
+    // Noise-sigma of the ZTF diff image (measured: robust sigma ~6 counts).
+    // Default cut ±30 ≈ ±5σ — keeps the bright (>100 count) sources crisp
+    // without saturating them to pure white, AND lets the 0..6 noise floor
+    // go to black so the sky is clean.
+    const NOISE_SIGMA = 6;
+    const DEFAULT_CUT = 30;   // ±5σ initial cut
 
-    // Aladin Lite v3 init: the README's canonical pattern. A.init resolves once
-    // the WASM core is loaded; only then can we instantiate the viewer.
+    // Stretch cycle: linear (no compression of bright end) → sqrt (mid) → log (faint-biased).
+    // Same cuts for all three — the stretch itself changes the contrast profile.
+    const STRETCH_CYCLE = ['linear', 'sqrt', 'log'];
+    const COLORMAP_CYCLE = ['grayscale', 'magma'];
+    let stretchIdx = 0;
+    let cmapIdx = 0;
+    let curCut = DEFAULT_CUT;
+    let origRA = null, origDec = null, origFoV = null;
+    let imageLayer = null;     // the FITS image layer, captured once for live tuning
+
     A.init.then(() => {
       const aladin = A.aladin('#aladin-lite-container', {
-        // survey: must be a real HiPS id (or omitted for default 'P/DSS2/color').
-        // Empty string here CRASHES the constructor ('access property "name" of
-        // undefined') because setOverlayImageLayer derefs surveyObj.name. We'll
-        // let the default DSS2 load, then immediately displayFITS() our ZTF diff
-        // on top — displayFITS adds a separate image layer; DSS2 stays under it.
         showReticle: true,
         cooFrame: 'ICRS',
         showCooGrid: true,
@@ -139,8 +206,6 @@
         showShareControl: false,
         fullScreen: false,
       });
-      // Expose the aladin instance for catalog-overlay.js (Worker F2) so it can
-      // wait on window.__aladin without coupling to the A.init.then closure.
       window.__aladin = aladin;
       window.A = A;
       setStatus('Requesting FITS&hellip; (' + (FITS_URL.length) + ' bytes path)');
@@ -151,8 +216,8 @@
           name: 'ZTF diff 20200518187454',
           colormap: 'grayscale',
           stretch: 'linear',
-          minCut: -30,
-          maxCut:  30,
+          minCut: -DEFAULT_CUT,
+          maxCut:  DEFAULT_CUT,
         },
         (ra, dec, FOV) => {
           if (origRA === null) {
@@ -160,14 +225,45 @@
           }
           aladin.gotoRaDec(ra, dec);
           aladin.setFoV(FOV || 0.5);
+          // Capture the image-layer object for live cuts/colormap/stretch edits
+          // (saves a 36 MB FITS re-fetch on every tuning knob).
+          try { imageLayer = aladin.getImageLayer(); } catch (_) { imageLayer = null; }
           applyPixelatedRendering();
           window.setTimeout(applyPixelatedRendering, 200);
-          setStatus('<span class="ok">Loaded.</span> RA ' + ra.toFixed(4) + '&deg;, Dec ' + dec.toFixed(4) + '&deg; &middot; FoV ' + ((FOV||0).toFixed(3)) + '&deg;.&nbsp; Drag to pan, scroll or +/&minus; to zoom.', 'ok');
+          // Re-apply pixelation after every Aladin-internal canvas redraw
+          // (pan, zoom, tween), since Aladin re-renders the <canvas>
+          // element on those events.
+          try {
+            aladin.on('zoomChanged', applyPixelatedRendering);
+            aladin.on('positionChanged', applyPixelatedRendering);
+          } catch (_) {}
+          setStatus('<span class="ok">Loaded.</span> RA ' + ra.toFixed(4) + '&deg;, Dec ' + dec.toFixed(4) + '&deg; &middot; FoV ' + ((FOV||0).toFixed(3)) + '&deg;.&nbsp; Drag to pan, scroll or +/&minus; to zoom. Open <b>tune</b> to adjust cuts.', 'ok');
         },
         (msg) => {
           setStatus('<span class="err">displayFITS failed:</span> ' + (msg || '(no message)'), 'err');
         }
       );
+
+      // --- LIVE tuning (no re-fetch) -----------------------------------------
+      // All three knobs mutate the image-layer object directly + ask Aladin to
+      // redraw. setCuts + setColormap both live on the image layer (aladin.getImageLayer()).
+      function liveTune() {
+        if (!imageLayer) return;
+        const stretch = STRETCH_CYCLE[stretchIdx];
+        const cmap = COLORMAP_CYCLE[cmapIdx];
+        try { imageLayer.setColormap(cmap, { stretch: stretch }); } catch (_) {}
+        try { imageLayer.setCuts(-curCut, curCut); } catch (_) {}
+        // Re-apply pixelation after the redraw.
+        window.setTimeout(applyPixelatedRendering, 0);
+        // Update the tuning-panel pills + cut display.
+        document.getElementById('stretch-pill').textContent = stretch;
+        document.getElementById('colormap-pill').textContent = cmap;
+        document.getElementById('cut-value').textContent = String(curCut);
+        document.getElementById('contrast-slider').value = String(curCut);
+        document.getElementById('min-cut-input').value = String(-curCut);
+        document.getElementById('max-cut-input').value = String(curCut);
+        setStatus('<span class="ok">Tuned.</span> stretch: ' + stretch + ' &middot; colormap: ' + cmap + ' &middot; cut &plusmn;' + curCut.toFixed(1) + ' (~' + (curCut/NOISE_SIGMA).toFixed(1) + '&sigma;).', 'ok');
+      }
 
       function currentFoV() {
         if (typeof aladin.getFoV === 'function') {
@@ -181,45 +277,58 @@
         return (origFoV || 0.5);
       }
 
-      function redisplayStretch() {
-        const cur = currentFoV();
-        const s = STRETCH_CYCLE[stretchIdx];
-        aladin.displayFITS(
-          FITS_URL,
-          {
-            name: 'ZTF diff 20200518187454',
-            colormap: 'grayscale',
-            stretch: s.stretch,
-            minCut: s.minCut,
-            maxCut: s.maxCut,
-            imgFormat: 'fits',
-          },
-          (ra, dec, FOV) => {
-            aladin.gotoRaDec(ra, dec);
-            aladin.setFoV(cur);
-            applyPixelatedRendering();
-            window.setTimeout(applyPixelatedRendering, 200);
-            setStatus('<span class="ok">Loaded.</span> stretch: ' + s.name + ' &middot; RA ' + ra.toFixed(4) + '&deg;, Dec ' + dec.toFixed(4) + '&deg; &middot; FoV ' + (cur.toFixed(3)) + '&deg;.', 'ok');
-          },
-          (msg) => {
-            setStatus('<span class="err">displayFITS failed:</span> ' + (msg || '(no message)'), 'err');
-          }
-        );
-      }
-
-      // Zoom buttons (top-right). These call aladin.increaseZoom / decreaseZoom,
-      // which are smooth animated zooms. Scroll-to-zoom already works via Aladin's
-      // default mouse-handler; these just give an obvious clickable affordance.
+      // Zoom buttons.
       document.getElementById('zoom-in').addEventListener('click', () => aladin.increaseZoom());
       document.getElementById('zoom-out').addEventListener('click', () => aladin.decreaseZoom());
 
+      // Stretch-cycle button (top-right toolbar).
       const stretchBtn = document.getElementById('stretch-btn');
       stretchBtn.addEventListener('click', () => {
         stretchIdx = (stretchIdx + 1) % STRETCH_CYCLE.length;
-        stretchBtn.textContent = 'stretch: ' + STRETCH_CYCLE[stretchIdx].name;
-        redisplayStretch();
+        stretchBtn.textContent = 'stretch: ' + STRETCH_CYCLE[stretchIdx];
+        liveTune();
       });
 
+      // Colormap-cycle button (top-right toolbar).
+      const cmapBtn = document.getElementById('colormap-btn');
+      cmapBtn.addEventListener('click', () => {
+        cmapIdx = (cmapIdx + 1) % COLORMAP_CYCLE.length;
+        cmapBtn.textContent = 'cmap: ' + COLORMAP_CYCLE[cmapIdx];
+        liveTune();
+      });
+
+      // Image-tuning panel toggle.
+      const tuneBtn = document.getElementById('tune-btn');
+      const tunePanel = document.getElementById('image-tuning');
+      tuneBtn.addEventListener('click', () => {
+        tunePanel.classList.toggle('open');
+      });
+
+      // Contrast slider (symmetric cut). Range 3..200 counts (~0.5σ..~33σ).
+      const contrastSlider = document.getElementById('contrast-slider');
+      contrastSlider.addEventListener('input', () => {
+        curCut = parseFloat(contrastSlider.value) || DEFAULT_CUT;
+        liveTune();
+      });
+
+      // Manual min/max cut inputs (advanced — for asymmetric cuts).
+      const minCutInput = document.getElementById('min-cut-input');
+      const maxCutInput = document.getElementById('max-cut-input');
+      function applyManualCuts() {
+        const lo = parseFloat(minCutInput.value);
+        const hi = parseFloat(maxCutInput.value);
+        if (!Number.isFinite(lo) || !Number.isFinite(hi) || hi <= lo) return;
+        if (!imageLayer) return;
+        try { imageLayer.setCuts(lo, hi); } catch (_) {}
+        window.setTimeout(applyPixelatedRendering, 0);
+        setStatus('<span class="ok">Cuts set.</span> [' + lo + ' .. ' + hi + '].', 'ok');
+        // note: curCut is the symmetric-cut state; an asymmetric manual cut
+        // does NOT update curCut, so a subsequent slider input overrides.
+      }
+      minCutInput.addEventListener('change', applyManualCuts);
+      maxCutInput.addEventListener('change', applyManualCuts);
+
+      // Rotation slider.
       const rotSlider = document.getElementById('rot-slider');
       const rotValue = document.getElementById('rot-value');
       rotSlider.addEventListener('input', () => {
@@ -228,13 +337,20 @@
         try { aladin.setRotation(deg); } catch (_) {}
       });
 
+      // Reset (whole view + tuning back to defaults).
       document.getElementById('reset-btn').addEventListener('click', () => {
-        if (origRA === null) return;
-        try { aladin.gotoRaDec(origRA, origDec); } catch (_) {}
-        try { aladin.setFoV(origFoV); } catch (_) {}
-        try { aladin.setRotation(0); } catch (_) {}
+        if (origRA !== null) {
+          try { aladin.gotoRaDec(origRA, origDec); } catch (_) {}
+          try { aladin.setFoV(origFoV); } catch (_) {}
+          try { aladin.setRotation(0); } catch (_) {}
+        }
         rotSlider.value = 0;
         rotValue.textContent = '0';
+        // reset tuning too
+        stretchIdx = 0; cmapIdx = 0; curCut = DEFAULT_CUT;
+        stretchBtn.textContent = 'stretch: ' + STRETCH_CYCLE[stretchIdx];
+        cmapBtn.textContent = 'cmap: ' + COLORMAP_CYCLE[cmapIdx];
+        liveTune();
       });
     }).catch(err => {
       setStatus('<span class="err">Aladin init failed:</span> ' + err, 'err');

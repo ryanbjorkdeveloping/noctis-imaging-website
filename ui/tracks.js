@@ -232,7 +232,8 @@
           return;
         }
         render(aladin, data, ui, tooltip);
-      }).catch(() => {
+      }).catch(err => {
+        console.warn('tracks: could not load data/be5_truth.json — overlay skipped. Run ui/build_tracks.py to generate it.', err);
       });
     }).catch(err => {
       console.error('tracks: aladin never ready:', err);

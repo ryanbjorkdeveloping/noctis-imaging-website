@@ -254,14 +254,18 @@
     summary.addEventListener('click', function (e) {
       e.preventDefault();
       var open = details.hasAttribute('open');
-      if (open) details.removeAttribute('open');
-      else details.setAttribute('open', '');
-      emitNavigation(row);
+      if (open) {
+        details.removeAttribute('open');
+      } else {
+        details.setAttribute('open', '');
+        emitNavigation(row);
+      }
     });
 
     flyLink.addEventListener('click', function (e) {
       e.preventDefault();
       e.stopPropagation();
+      if (!details.hasAttribute('open')) details.setAttribute('open', '');
       emitNavigation(row);
     });
 
