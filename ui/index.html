@@ -443,6 +443,14 @@
 
     A.init.then(() => {
       aladin = A.aladin('#aladin-lite-container', {
+        // Projection choice (load-bearing): Aladin Lite v3 defaults to "SIN"
+        // (Spheric), which renders the sky as a curved globe — wrong for a single
+        // 0.85 deg survey chip. Switch to "TAN" (tangential / gnomonic plane), the
+        // SAME projection the FITS's own WCS uses (RA---TAN/DEC--TAN). Dialable to
+        // ARC/SIN/STG/MER/AIT/MOL via the vendored FA table at aladin.js (see
+        // repo notes for the projection picker). For this viewer TAN renders the
+        // 0.85 deg field as a flat, undistorted square — DS9/SAOImage-style.
+        projection: 'TAN',
         showReticle: true,
         cooFrame: 'ICRS',
         showCooGrid: true,
