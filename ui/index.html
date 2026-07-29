@@ -247,7 +247,8 @@
     // automatically — aladin's imageLayers and catalogLayers are separate stacks).
     // Each layer has its own per-layer stretch/cmap/cut state, so tuning the diff
     // (cuts ~5 sigma) does not corrupt the science frame's much wider dynamic range.
-    const FITS_DIFF  = 'data/fits/tan.fits';
+    const FITS_DIFF  = 'data/fits/change_overlay.fits';  // Phase 4: NaN-transparent + signed changes (built by build_change_overlay.py), falls back to tan.fits
+    const FITS_DIFF_FALLBACK = 'data/fits/tan.fits';
     const FITS_SCI   = 'data/fits/sci_2018_tan.fits';
     const FITS_TEMPL = 'data/fits/template_tan.fits';
     const status = document.getElementById('status');
@@ -452,14 +453,28 @@
       window.__aladin = aladin;
       window.A = A;
 
-      // HEAD-probe FITS_SCI (and FITS_TEMPL) so the fallback path can demote the
-      // science frame to "absent" and make the diff the base layer. The probe is
-      // cheap (no body fetch) and lets the layer rows render correctly BEFORE the
-      // first displayFITS call picks a base layer name.
+      // HEAD-probe all three layer FITS so the fallback path can demote the
+      // science frame to "absent" and make the diff the base layer. Also probe
+      // FITS_DIFF first: if Phase 4's pre-computed change-overlay (NaN-transparent,
+      // signed divergence for +/- changes) is missing, fall back to the raw tan.fits
+      // difference so the viewer always has *something* to show as the overlay.
+      // The probe is cheap (no body fetch) and lets the layer rows render correctly
+      // BEFORE the first displayFITS call picks a base layer name.
       Promise.all([
-        fetch(FITS_SCI,  { method: 'HEAD' }).then((r) => r.ok, () => false),
-        fetch(FITS_TEMPL,{ method: 'HEAD' }).then((r) => r.ok, () => false),
-      ]).then(([sciOk, templOk]) => {
+        fetch(FITS_DIFF,  { method: 'HEAD' }).then((r) => r.ok, () => false),
+        fetch(FITS_SCI,   { method: 'HEAD' }).then((r) => r.ok, () => false),
+        fetch(FITS_TEMPL, { method: 'HEAD' }).then((r) => r.ok, () => false),
+      ]).then(([diffOk, sciOk, templOk]) => {
+        if (!diffOk) {
+          // Phase 4 change-overlay missing — fall back to the raw diff so the
+          // overlay layer still has content (it'll just look noisier; the user
+          // can rebuild via bootstrap.sh).
+          LAYER_DEFS.diff.url = FITS_DIFF_FALLBACK;
+          document.getElementById('layers-fallback-warn').style.display = 'block';
+          document.getElementById('layers-fallback-warn').innerHTML =
+            '<b>Change-overlay missing.</b> Falling back to the raw difference. ' +
+            'Re-run <code>bash ui/bootstrap.sh</code> to build <code>change_overlay.fits</code>.';
+        }
         if (!sciOk)   LAYER_DEFS.sci.present   = false;
         if (!templOk) LAYER_DEFS.templ.present = false;
 

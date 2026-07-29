@@ -178,7 +178,24 @@ plain.writeto(out, overwrite=True, checksum=False, output_verify='silentfix')
 reproject_tpv_to_tan "$SCI_SRC" "ui/data/fits/sci_2018_tan.fits"
 reproject_tpv_to_tan "$TEMPL_SRC" "ui/data/fits/template_tan.fits"
 
-# 4. Phase 2 — BE5 recovery overlay truth table (linker track vs JPL Horizons).
+# 4. Phase 4 — pre-computed change-overlay FITS. Single-channel signed float32
+#    (NaN=transparent sky, +val=positive change, -val=negative change) that the
+#    viewer loads as a colored highlight layer over the science base. Built by
+#    ui/build_change_overlay.py from the same ZTF official diff, with the
+#    same TPV->TAN WCS rewrite. Non-fatal — viewer falls back to raw tan.fits
+#    as the overlay if this build fails.
+if [[ -f "ui/build_change_overlay.py" ]]; then
+  if [[ -x ".venv/bin/python" ]]; then PY3=".venv/bin/python"; else PY3="$(command -v python3 || true)"; fi
+  if [[ -n "$PY3" ]]; then
+    echo "Building change-overlay (NaN-transparent + signed changes) ..."
+    ( "$PY3" ui/build_change_overlay.py ) \
+      || echo "  WARNING: build_change_overlay.py failed — viewer will fall back to raw tan.fits."
+  else
+    echo "  WARNING: no python found — skipping change-overlay (viewer uses raw tan.fits)."
+  fi
+fi
+
+# 5. Phase 2 — BE5 recovery overlay truth table (linker track vs JPL Horizons).
 #    Non-fatal: the UI works without it (tracks.js silently no-ops if the JSON
 #    is missing or has n_detections=0). SKIP_HORIZONS=1 short-circuits the
 #    network call if you're offline or want the linker-only truth path.
