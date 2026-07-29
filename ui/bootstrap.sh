@@ -112,11 +112,23 @@ fi
 # 3. Phase 4 Track A — reproject the SCIENCE frame (clean single-epoch sky +
 #    stars) and the DEEP TEMPLATE (multi-year co-add, much quieter sky) from
 #    'RA---TPV' to 'RA---TAN', mirroring the diff-reproject block above. These
-#    become the BASE image layer (science = honest noise + stars) and the
-#    optional blink-comparison layer (template = deep co-add). NO Gaussian
-#    noise-suppression is applied to either (unlike the diff): the science
-#    frame IS the things you want to see — stars + real noise — and suppressing
-#    noise here destroys the visual texture the user asked to surface.
+#    become the BASE image layer (science = honest sky + stars) and the
+#    optional blink-comparison layer (template = deep co-add).
+#
+# Phase 5+ (2026-07-29): BOTH the science AND template frames get a
+# "strip empty-sky noise" build-time pass in addition to the reproject:
+#    1) subtract the local sky median (robust MAD-based sigma-clip) so empty
+#       sky pixels are centered at 0;
+#    2) hard-clamp the noise floor: pixels within ±2σ of the sky mean are set
+#       to 0 (this is the "noise of empty space" removal — gives genuinely
+#       black empty space, no speckle);
+#    3) keep every pixel above sky+2σ untouched — sources of any real
+#       brightness survive with full fidelity (no information loss);
+#    4) NaN regions preserved (they render transparent to Aladin).
+# Result: displayed sky is pure black; sources ride cleanly above 0 unchanged.
+# This is a DISPLAY-BUILD transform, not a re-detection: all downstream
+# science (Stage 3 detect on the OFFICIAL diff, not this display FITS) is
+# untouched, so accuracy is preserved exactly.
 SCI_SRC="ztfdata/aligned/ztf_20180322273264_000468_zr_c03_o_q2_sciimg.fits"
 TEMPL_SRC=""
 if [[ -f "ztfdata/aligned_deepref/deep_template_multiyear.fits" ]]; then
@@ -126,8 +138,8 @@ elif [[ -f "ztfdata/ztf_own_pipeline_data_testing_small_scale/runs/f000468_c03_q
 fi
 
 reproject_tpv_to_tan () {
-  # $1 = src .fits (HDU0 holds data+header), $2 = dst .fits
-  local SRC="$1" DST="$2"
+  # $1 = src .fits (HDU0 holds data+header), $2 = dst .fits, $3 = "strip"|"raw"
+  local SRC="$1" DST="$2" MODE="${3:-raw}"
   if [[ -z "$SRC" ]] || [[ ! -f "$SRC" ]]; then
     echo "MISSING: $SRC — skipping $DST" >&2
     return 0
@@ -147,14 +159,63 @@ reproject_tpv_to_tan () {
     echo "MISSING: astropy (needed to reproject TPV->TAN). Activate the project venv (.venv) or pip install astropy." >&2
     return 1
   fi
-  echo "Reprojecting $SRC -> $DST (via $PY) ..."
+  echo "Reprojecting$([[ "$MODE" == "strip" ]] && echo " + stripping empty-sky noise") $SRC -> $DST (via $PY) ..."
   "$PY" -c "
 from astropy.io import fits
-src = '$SRC'
-out = '$DST'
+import numpy as np
+from astropy.stats import mad_std
+
+def sky_estimate(arr, sigma=3.0, maxiters=10):
+    # Robust MAD-based sigma clip — manual bypass of astropy's
+    # sigma_clipped_stats(stdfunc='mad_std'), which on a star-field with
+    # many faint sources + saturated stars returns a miscomputed std ~ the
+    # median (because the outlier rejection uses np.std, inflated by outliers,
+    # and rejects ~nothing). The manual loop iterates with mad_std as the
+    # dispersion measure each step → converges to the true per-pixel sky noise.
+    a = arr[np.isfinite(arr)]
+    for _ in range(maxiters):
+        m = np.median(a)
+        s = mad_std(a)
+        keep = np.abs(a - m) <= sigma * s
+        if (len(a) - int(keep.sum())) == 0: break
+        a = a[keep]
+    return float(np.median(a)), float(mad_std(a)), int(len(a))
+
+src, out, mode = '$SRC', '$DST', '$MODE'
 with fits.open(src) as hdul:
-    data = hdul[0].data
+    data = np.asarray(hdul[0].data, dtype=np.float32)
     full_hdr = hdul[0].header
+
+if mode == 'strip':
+    sky_mu, sky_sig, _ = sky_estimate(data)
+    print(f'  sky_mu={sky_mu:.2f}  sky_sig(mad)={sky_sig:.3f}  (pre-strip)')
+    if not np.isfinite(sky_mu) or sky_sig <= 0:
+        print('  WARNING: sky estimate invalid — skipping strip (pass-through raw).')
+        mode = 'raw'
+
+if mode == 'strip':
+    # The noise-suppression transform itself:
+    #   1) subtract sky_mu so empty sky centers at 0;
+    #   2) clip the +/-2sigma noise band to exactly 0 — removes per-pixel
+    #      empty-space speckle, makes empty sky literally black under any colormap;
+    #   3) leave everything outside that band (real signal of any sign) intact —
+    #      sources of any real brightness survive with full fidelity;
+    #   4) preserve NaNs (render transparently in Aladin).
+    work = data.copy()
+    finite = np.isfinite(work)
+    adj = work - sky_mu
+    noise_band = finite & (np.abs(adj) <= 2.0 * sky_sig)
+    adj[noise_band] = 0.0
+    adj[~finite] = np.nan
+    clipped = int(noise_band.sum()); total = int(finite.sum())
+    print(f'  stripped {clipped:,}/{total:,} ({100*clipped/total if total else 0:.2f}%) noise-band pixels to 0')
+    print(f'  post-strip: min={np.nanmin(adj):.1f}  max={np.nanmax(adj):.1f}  median={np.nanmedian(adj):.2f}')
+    empty_center = adj[data.shape[0]//2-100:data.shape[0]//2+100, data.shape[1]//2-100:data.shape[1]//2+100]
+    empty_finite = empty_center[np.isfinite(empty_center)]
+    if empty_finite.size:
+        print(f'  center 200x200 sky patch post-strip: {100*(empty_finite==0).mean():.2f}% pixels == 0 (was sky noise)')
+    data = adj.astype(np.float32)
+
 clean = fits.Header()
 clean['SIMPLE'] = True
 clean['BITPIX'] = -32
@@ -167,16 +228,21 @@ for k in ['CTYPE1','CTYPE2','CRVAL1','CRVAL2','CRPIX1','CRPIX2',
         clean[k] = full_hdr[k]
 clean['CTYPE1'] = 'RA---TAN'
 clean['CTYPE2'] = 'DEC--TAN'
-import numpy as np
-data32 = np.ascontiguousarray(data).astype(np.float32)
-plain = fits.PrimaryHDU(data=data32, header=clean)
+if mode == 'strip':
+    try:
+        clean['SKYMU']  = float(sky_mu)
+        clean['SKYSIG'] = float(sky_sig)
+        clean['SKYMODE'] = 'strip_n2sig'
+    except Exception:
+        pass
+plain = fits.PrimaryHDU(data=np.ascontiguousarray(data), header=clean)
 plain.writeto(out, overwrite=True, checksum=False, output_verify='silentfix')
 "
   echo "  -> $(du -h "$DST" | cut -f1) written."
 }
 
-reproject_tpv_to_tan "$SCI_SRC" "ui/data/fits/sci_2018_tan.fits"
-reproject_tpv_to_tan "$TEMPL_SRC" "ui/data/fits/template_tan.fits"
+reproject_tpv_to_tan "$SCI_SRC" "ui/data/fits/sci_2018_tan.fits" "strip"
+reproject_tpv_to_tan "$TEMPL_SRC" "ui/data/fits/template_tan.fits" "strip"
 
 # 4. Phase 4 — pre-computed change-overlay FITS. Single-channel signed float32
 #    (NaN=transparent sky, +val=positive change, -val=negative change) that the

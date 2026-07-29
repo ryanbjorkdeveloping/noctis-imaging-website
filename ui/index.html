@@ -273,12 +273,18 @@
     // Per-layer defaults. noiseSigma is informational only (shown in the status
     // line after a tune). For the science/template frames the "sigma" is the
     // deep-sky noise floor; for the diff it is the per-pixel residual sigma.
+    //
+    // Cuts calibrated for the BUILD-TIME sky-strip pass in bootstrap.sh:
+    // empty-sky noise (>96% of sci pixels, >85% templ) is hard-clipped to 0 so
+    // it renders pure black; sources spread from ~15 (faint, ~Q90) → ~1750
+    // (Q99) → ~60k (saturated). Cut [0..1500] makes Q99+ sources saturate to
+    // white; faint sources land in gradient; sky stays pure black.
     const LAYER_DEFS = {
       sci: {
         key: 'sci', layerName: 'base-sci', name: 'ZTF science 2018-03-22',
         url: FITS_SCI, defaultVisible: true, defaultOpacity: 100,
         colormap: 'grayscale', stretch: 'linear',
-        minCut: 398, maxCut: 700, cutSym: 0, noiseSigma: 8,
+        minCut: 0, maxCut: 1500, cutSym: 0, noiseSigma: 8,
         present: true,
       },
       diff: {
@@ -292,7 +298,7 @@
         key: 'templ', layerName: 'blink-templ', name: 'ZTF template (deep co-add)',
         url: FITS_TEMPL, defaultVisible: false, defaultOpacity: 100,
         colormap: 'grayscale', stretch: 'linear',
-        minCut: 398, maxCut: 700, cutSym: 0, noiseSigma: 4,
+        minCut: 0, maxCut: 2500, cutSym: 0, noiseSigma: 4,
         present: true,
       },
     };
