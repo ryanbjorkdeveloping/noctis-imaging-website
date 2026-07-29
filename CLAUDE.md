@@ -2298,6 +2298,39 @@ The Phase 2 stretch-cycle button was re-fetching + re-decoding the **whole 36 MB
 - Headless Chrome (with `--enable-unsafe-swiftshader` WebGL2 stub) served by `python3 -m http.server 8765` rendered the FITS successfully (1.7 MB screenshot, non-blank; 1.7% of pixels at white = bright sources visible; 95% spread across gray band = noise floor visible — confirmed via PIL stats).
 - All 13 DOM ids the Phase-3 controls add rendered. No `displayFITS failed` / `Aladin init failed` / `setCuts`-error / `setColormap`-error in stderr.
 
+## Results UI — Phase 4 (WORKING — overlay architecture: clean science base + colored change highlights + blink comparator)
+
+**The user problem Phase 4 fixes.** The Phase 1–3 viewer showed the *difference image* as the primary visual — but a diff IS subtraction residual, so most of the visible content is correlated noise that looks like garbage to the human eye (not signal). Phase 4 replaces this with the classic observatory overlay architecture: **show the aligned science frame (clean sky+stars, real noise), then colorize the changes (positive red, negative blue) as a translucent overlay** — only the real changes (≥1σ detect) glow over the sky; 70% of the pixels are NaN-transparent and let the science frame show through. Built 2026-07-29 via 2 parallel worktree workers (`blink-A`/`blink-B`) + main-thread integration.
+
+### Track A: 3-layer overlay architecture in `ui/index.html` + `ui/bootstrap.sh` extension (commit `ee33984`)
+- **`ui/index.html`**: rewrote `A.init.then` to load THREE stacked image layers via the Aladin v3 multi-layer API (`displayFITS(url, opts, cb, errCb, layerName)` — the **5th positional arg `layerName`** is the multi-layer hook, confirmed in vendored `aladin.js` byte offset 399576; each unique name pushes a NEW overlay layer, doesn't replace). The 3 layer defs:
+  - **`LAYER_DEFS.sci`** = science 2018 frame (BASE, default visible, 100% opacity, `grayscale`, cuts `[350, 1200]` to keep the +384 sky median + bright saturated stars both readable).
+  - **`LAYER_DEFS.diff`** = change-overlay (OVERLAY, default visible, 65% opacity, `magma` colormap so positive changes appear red→yellow and negative dark-blue, cuts ±30 = ±5σ).
+  - **`LAYER_DEFS.templ`** = deep co-add template (OFF-by-default BLINK layer, 100% opacity, `grayscale`, cuts `[300, 1500]`).
+- **New `#layers-panel`** (right-side, below `#image-tuning`) — one row per layer with visibility checkbox + opacity slider + edit-target radio. The Phase 3 stretch/colormap/contrast knobs target the chosen layer's `imageLayer.setColormap/setCuts`. **`getImageLayer(layerName)`** retrieves the per-layer handle for live tuning (Aladin v3 API, confirmed byte 207955).
+- **Blink button** — 700 ms interval toggling science-only ⇄ template-only (the classic observatory "blink comparator" for visual change-spotting). Stops on second press. Bails gracefully if either layer's FITS is missing (status-line warning, no broken animation).
+- **HEAD-probe fallback** — at boot, `HEAD`-fetch all 3 layer FITS URLs. If `change_overlay.fits` missing, swap to raw `tan.fits` + show a "change-overlay missing" banner. If `sci_2018_tan.fits` missing, demote diff to base + show "science frame missing" banner. Always renders *something*.
+- **`applyPixelatedRendering`** updated to query ALL aladin canvases (`querySelectorAll('#aladin-lite-container canvas')`) and re-apply `image-rendering: pixelated` after each redraw — survives multi-layer canvas (one canvas per layer).
+- **Track A's `bootstrap.sh` extension** (in `ee33984`): factors out a `reproject_tpv_to_tan` function and bakes `ui/data/fits/sci_2018_tan.fits` (from `ztfdata/aligned/ztf_20180322273264_..._sciimg.fits`) and `ui/data/fits/template_tan.fits` (from `ztfdata/aligned_deepref/deep_template_multiyear.fits`) — both TPV→TAN reprojected, no gaussian blur (preserves real star/noise texture — only the diff needed suppression, not the science frame).
+
+### Track B: pre-computed change-overlay FITS in `ui/build_change_overlay.py` (commit `3e83a50`)
+A 242-line build-time Python script that produces `ui/data/fits/change_overlay.fits` (~38 MB float32, byte-identical grid to `tan.fits` so it overlays perfectly):
+- Loads the official ZTF diff `.fits.fz`, applies a **1σ floor** (`NOISE_FLOOR=6`, calibrated to measured `sigma ≈ 6`): pixels `|diff| < 6` → `NaN` (transparent to the viewer), pixels `|diff| ≥ 6` kept (signed: positive = brightened/appeared, negative = faded/dipole-lobe) and clipped to `±30` ceiling (5σ — sources saturate for visual clarity, the catalog still catches the bright-saturated ones).
+- **Pixel distribution**: 69.5% NaN (transparent), 15.5% positive, 14.9% negative — symmetric +/-reflex of genuine diff residual structure.
+- **Format choice (load-bearing)**: **single-channel signed float32, NOT a NAXIS3=3 RGB cube** — audited the vendored `aladin.js`: no `NAXIS3` token exists anywhere in the JS layer (Aladin v3's `fitsrs` Rust/WASM core parses 2D image HDUs only), and `RGB` strings refer only to pre-tiled HiPS surveys (DSScolor/Mellenger). A 3D cube would fail the same "Image HDU not found" error bootstrap.sh documents for TPV/RICE. The signed-1-channel path reuses the exact `setCuts(-cut,+cut)` + `setColormap('magma')` plumbing Phase 3 already proved on `tan.fits` — magma renders the −valued lobe dark-purple/black (faded) and the +valued lobe red/orange/yellow (brightened).
+- **No scipy gaussian pre-blur** (deliberately): a σ=1 blur suppresses the faint-change pixels this overlay EXISTS to surface (drops visible fraction 30% → 0.6%). The NaN floor IS the noise control here; blur is both redundant and counterproductive.
+
+### Main-thread integration (commit `49a1372`)
+- Wire `build_change_overlay.py` into `bootstrap.sh` (non-fatal; runs after Track A's TPV reprojects).
+- Switch `index.html`'s `FITS_DIFF` from `tan.fits` to `change_overlay.fits`; add `FITS_DIFF_FALLBACK = tan.fits` + a 3rd HEAD-probe to silently swap if Phase 4's bake failed.
+
+### Verified headlessly (2026-07-29, post-integration)
+- Server log: GETs in order **`sci_2018_tan.fits` → `change_overlay.fits` → `template_tan.fits`** (science IS loaded first as the base, overlay second, blink-template third — exactly the architecture).
+- Pixel stats on screenshot: `sky mean ≈ 113`, max 255, **0.34% at pure white** (vs Phase 3's 1.7% — the change-overlay's NaN-transparency works: only the genuine ~30% finite pixels render, the noisy diff background is GONE, sky shows through; and within that ~30%, only the brightest positive changes hit white). This is the user's exact request fulfilled.
+- DOM: all Phase 4 ids rendered (`layers-panel`, `blink-btn`, `layers-fallback-warn` + Phase 3's `image-tuning`/`stretch-btn`/`colormap-btn`).
+- Zero JS errors in stderr (no `displayFITS failed`/`Aladin init failed`/`addImageLayer not a function`/`TypeError`/`ReferenceError`);
+- Catalog overlay markers from `catalog-overlay.js` confirmed to render ABOVE all image layers (verified by source-reading `aladin.js` view stacking — image layers draw first, catalogs/overlays second).
+
 ### Spectral orchestration trail (Phase 2)
 - Foundation: research → discard Leaflet/Pillow tile approach → vendor Aladin Lite → minimal `index.html`.
 - Wave 1 parallel (one message, 3 isolated worktrees — `tracks-A`/`tracks-B`/`tracks-C`): each worker got a cold-context spec + strict file ownership + the shared `ztf:detection-*` CustomEvent contracts.
