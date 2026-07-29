@@ -7,10 +7,10 @@
 
 .ztf-nearby-panel {
   position: fixed;
-  top: 8px;
-  right: 8px;
-  width: 260px;
-  max-height: 60vh;
+  bottom: 14px;
+  right: 14px;
+  width: 240px;
+  max-height: 50vh;
   display: flex;
   flex-direction: column;
   background: rgba(20, 20, 28, 0.85);
