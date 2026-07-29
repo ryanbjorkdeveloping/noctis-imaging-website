@@ -60,18 +60,35 @@ if [[ ! -f "$DIFF_DST" ]] || [[ "$DIFF_SRC" -nt "$DIFF_DST" ]]; then
     echo "MISSING: astropy (needed to decompress .fits.fz). Activate the project venv (.venv) or pip install astropy." >&2
     exit 1
   fi
-  echo "Decompressing + reprojection $DIFF_SRC -> $DIFF_DST (via $PY) ..."
+  echo "Decompressing + reprojection + noise-suppression $DIFF_SRC -> $DIFF_DST (via $PY) ..."
   "$PY" -c "
 from astropy.io import fits
+import numpy as np
 src = '$DIFF_SRC'
 out = '$DIFF_DST'
 with fits.open(src) as hdul:
     compressed = hdul[1]  # HDU 0 has no data; HDU 1 is the CompImageHDU (RICE_1)
     data = compressed.data
     full_hdr = compressed.header
+
+# Noise suppression: a light Gaussian blur (sigma=1.0) over the diff image.
+# Why: the difference-image background is single-pixel noise (sigma ~3). Aladin's
+# stretch cut at +/-30 leaves the edge-of-detection pixels (~30-70 counts above
+# background) visible as a faint speckle around each real source. A sigma=1
+# Gaussian averages each pixel with its 3x3 neighborhood: the noise (random sign)
+# averages DOWN by ~5.7x, while the sources (spatially extended) survive. Result
+# is the same bright sources on a black sky, but the per-pixel noise floor is
+# suppressed before the browser ever sees it. One-time build-time cost (~3 s).
+try:
+    from scipy.ndimage import gaussian_filter
+    data = gaussian_filter(np.nan_to_num(data, nan=0.0, posinf=0.0, neginf=0.0).astype(np.float32),
+                            sigma=1.0, mode='constant', cval=0.0).astype(data.dtype)
+    print('  (Gaussian sigma=1 applied)')
+except ImportError:
+    print('  WARNING: scipy missing, skipping smoothing (use venv: .venv/bin/python)')
+
 # Build a minimal clean header: required SIMPLE/BITPIX/NAXIS + the WCS keywords
 # REPROJECTED from 'RA---TPV' to 'RA---TAN' (drop the PV1/PV2 polynomial cards).
-# We keep CTYPE1/2, CRVAL1/2, CRPIX1/2, CD1_1/CD1_2/CD2_1/CD2_2, EQUINOX, RADESYS.
 clean = fits.Header()
 clean['SIMPLE'] = True
 clean['BITPIX'] = -32
@@ -82,7 +99,6 @@ for k in ['CTYPE1','CTYPE2','CRVAL1','CRVAL2','CRPIX1','CRPIX2',
           'CD1_1','CD1_2','CD2_1','CD2_2','EQUINOX','RADESYS']:
     if k in full_hdr:
         clean[k] = full_hdr[k]
-# Rewrite CTYPE to TAN (plain tangent-plane, which fitsrs accepts)
 clean['CTYPE1'] = 'RA---TAN'
 clean['CTYPE2'] = 'DEC--TAN'
 plain = fits.PrimaryHDU(data=data, header=clean)
@@ -91,6 +107,27 @@ plain.writeto(out, overwrite=True, checksum=False, output_verify='silentfix')
   echo "  -> $(du -h "$DIFF_DST" | cut -f1) written."
 else
   echo "  $DIFF_DST up to date."
+fi
+
+# 3. Phase 2 — BE5 recovery overlay truth table (linker track vs JPL Horizons).
+#    Non-fatal: the UI works without it (tracks.js silently no-ops if the JSON
+#    is missing or has n_detections=0). SKIP_HORIZONS=1 short-circuits the
+#    network call if you're offline or want the linker-only truth path.
+if [[ -f "ui/build_tracks.py" ]]; then
+  if [[ -x ".venv/bin/python" ]]; then
+    PY2=".venv/bin/python"
+  else
+    PY2="$(command -v python3 || true)"
+  fi
+  if [[ -n "$PY2" ]]; then
+    echo "Building BE5 track + Horizons truth (SKIP_HORIZONS=1 to skip network) ..."
+    ( SKIP_HORIZONS="${SKIP_HORIZONS:-0}" "$PY2" ui/build_tracks.py ) \
+      || echo "  WARNING: build_tracks.py failed — viewer will run without BE5 overlay."
+  else
+    echo "  WARNING: no python found — skipping build_tracks.py (viewer runs without BE5 overlay)."
+  fi
+else
+  echo "  ui/build_tracks.py missing — skipping BE5 overlay build."
 fi
 
 echo "OK. UI assets ready. Start a server:"
