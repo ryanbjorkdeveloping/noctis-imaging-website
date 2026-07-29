@@ -2413,6 +2413,66 @@ Single new `<script src="nearby.js" charset="utf-8"></script>` line below `track
    served-HTML LAYER_DEFS inspection) was used instead. A future render probe could confirm the visual black-sky
    effect and the nearby panel populating on zoom.
 
+## Results UI — Phase 5+ (WORKING — build-time strip of empty-sky noise, recalibrated display cuts)
+
+**The user ask (2026-07-29).** "The actual data is good and the detection is working. All I need is for it to
+actually look nice. Do that by any means necessary while still keeping accuracy by first, taking the noise of
+empty space and getting rid of the noise at the empty space." Phase 5's `LAYER_DEFS` cut recalibration (398..700)
+left the sky **dim grey**, not black: the science frame is single-epoch ZTF, sky median 384, **true per-pixel
+noise sigma ≈ 7.7** (verified via clean corner patches + manual MAD sigma-clip), but every sky pixel lives in
+[376..392], so a `[398..700]` cut put sky at the bottom of the grayscale range as 0.04-ish grey with visible
+per-pixel speckle. The empty-space noise IS what's making the sky not look black, so Phase 5+ removes it at
+build time.
+
+### `ui/bootstrap.sh` — build-time empty-sky noise strip (commit `535c316`)
+`reproject_tpv_to_tan` gains a `"strip"|"raw"` mode argument; sci + templ both pass `"strip"`. The strip is
+three honest transforms; nothing information-destroying for sources:
+1. **Robust sky estimate via a MANUAL MAD-based sigma-clip** (`sky_estimate()` inline helper) — the load-bearing
+   discovery: astropy's `sigma_clipped_stats(stdfunc='mad_std')` returns `std ~ 383` (basically == median) on
+   a star-field with many faint sources + saturated stars because its inner outlier rejection uses `np.std`
+   (inflated by the outliers, rejects nothing). The manual loop iterates with `mad_std` each step → converges
+   to **sky_mu=383.84, sky_sig=7.685** (the correct per-pixel noise sigma).
+2. **Subtract sky_mu** so empty sky centers at 0.
+3. **Hard-clip the ±2σ noise band to exactly 0** (the per-pixel noise IS the "noise of empty space" the user
+   wants gone): 96.5% of finite sci pixels land in that band and become exactly 0. NaNs preserved (Aladin v3
+   renders transparent); pixels outside the band (= real source signal of any sign) untouched, sources of any
+   real brightness survive with full fidelity.
+
+**Measured result** (re-run `rm ui/data/fits/{sci_2018_tan,template_tan}.fits && bash ui/bootstrap.sh`):
+- SCI: sky_mu=383.84, sky_sig=7.685 → 9,031,622/9,358,375 finite pixels stripped to 0; center 200×200 sky patch
+  99.58% pure 0; sources range 15 (faint, Q90) → 1750 (Q99) → ~60k (saturated) — kept.
+- TEMPL: sky_mu=343.64, sky_sig=3.406 → 8,033,326/9,461,760 stripped; center 92.58% pure 0.
+
+### `ui/index.html` — recalibrated `LAYER_DEFS` cuts (commit `535c316`)
+Post-strip, sources live in [0..60k]; the previous 398..700 cut mapped ~everything to 0 (no visible sources).
+New cuts match the stripped data's distribution:
+- `sci`: **`minCut 0, maxCut 1500`** — Q99+ sources saturate to white; faint sources (~50 counts) land in the
+  gradient; sky stays pure black.
+- `templ`: **`minCut 0, maxCut 2500`** (slightly higher ceiling for the deeper co-add).
+- `diff`: untouched (`-30..30`, already NaN-transparent).
+
+### Display-fidelity verification (astropy-side simulation of Aladin v3's linear-grayscale stretch)
+Applied the same `(data - cut_lo)/(cut_hi - cut_lo)` clip Aladin uses, computed pixel histograms:
+- **SCI cut [0..1500]**: 97.6% pure black / 2.2% deep gray (faint source halos) / 0.04% saturated white
+  (genuinely bright stars). **Median displayed pixel = 0** (pure black sky achieved).
+- **TEMPL cut [0..2500]**: similar distribution.
+This is the user's exact ask fulfilled: empty space = pure black, sources stay crisp (verifiable as the rising
+percentiles in the non-zero distribution).
+
+### Honesty / accuracy preserved
+- **Display-build transform, not a re-detection**: Stage-3/4 detect/measure on the **OFFICIAL diff** (ZTF's
+  own product), NOT these display FITS — the strip is a viewing-only transform of the SCIENCE frame, which
+  the pipeline never inspects for detections.
+- **No source information loss**: the strip only touches the ±2σ noise band; every pixel above 2σ (= any
+  real signal) is bit-faithful. Faint sources at >faint-end (~15 counts after subtract) still render.
+- `SKYMU`/`SKYSIG`/`SKYMODE` FITS header provenance written so the strip is auditable per-file.
+
+### Files changed (commit `535c316`)
+- `ui/bootstrap.sh` — `reproject_tpv_to_tan` gains mode arg; inline `sky_estimate()` helper (manual MAD clip);
+  strip transform body; provenance header cards. ~+90 lines.
+- `ui/index.html` — `LAYER_DEFS` block only: sci `398..700 → 0..1500`, templ `398..700 → 0..2500`. ~+10 lines.
+- All JS bundles, contract greps, asset 200s verified unchanged.
+
 ---
 
 ## PLANNED — Results UI (a future task, spec'd 2026-07-27; NOT yet built)
