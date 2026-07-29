@@ -2338,10 +2338,80 @@ A 242-line build-time Python script that produces `ui/data/fits/change_overlay.f
 - Review (serial, general-purpose reviewer): 2 unique 🔴 (sidebar double-dispatch on collapse + a false-positive on the multi-emitter contract — the latter is intentional contract design, renamed "any component MAY emit `ztf:detection-click`" in sidebar header, both fixed). Phase 3 follow-up: image-fidelity pass overrode the Phase 2 stretch-cycle implementation entirely (the original per-cycle 36 MB re-fetch path).
 - Clean-up: 3 worktrees `git worktree remove`-d.
 
+## Results UI — Phase 5 (WORKING — black-sky cuts + zoom-dependent nearby-detections panel)
+
+**The user problem Phase 5 fixes.** Two asks on top of Phase 4: (1) empty sky still rendered grey even after the
+3-layer architecture — make it TRULY BLACK with sources TRULY WHITE; (2) see more closeup detections as you zoom
+in. Built 2026-07-29 via 2 parallel worktree workers (`noise-A`/`noise-B`) + main-thread integration.
+
+### Track A — black-sky cut recalibration (in `ui/index.html`, commit `5ae1021` then merged)
+Measured reality: `sci_2018_tan.fits` sky median ≈ 384, sigma ≈ 7.7. The Phase-4 cut `[350, 1200]` mapped sky
+pixels to 0.04 = dim grey (~10/255), not black. The fix is in-place (no new files, no build-time bake change) —
+edit ONLY the `LAYER_DEFS` block (~lines 274-296):
+- **`sci`**: `minCut 350 → 398` (= sky_median + ~1.8σ → sky maps to 0 = pure black), `maxCut 1200 → 700`
+  (= sky + ~40σ → bright stars saturate white, and the 398→700 band renders the genuine gradient detail).
+- **`templ`**: same `minCut 300 → 398`, `maxCut 1500 → 700`.
+- **`diff` UNTOUCHED** (already NaN-transparent, 69.5% NaN lets sky show through; only the genuine ~30% finite
+  pixels render and magma-color them).
+- The Phase-3 tune panel reads `ld.minCut`/`ld.maxCut` dynamically so the contrast slider, manual min/max
+  input rows, and the "reset" button all pick up the new defaults automatically — no panel.js/sidebar.js/nav.js
+  changes needed.
+- **Visual effect** (the user's exact ask fulfilled): empty sky → pure black, faint sources + sky noise → small
+  gradient, bright stars → white. ~1.9% of pixels land in the gradient band, the rest are pure black.
+
+### Track B — `ui/nearby.js` + `ui/nearby.css` (commit `1105330` then merged; 440 + 175 lines = 615 new)
+A floating top-right collapsible panel that listens for `aladin.on('zoomChanged')` AND `aladin.on('positionChanged')`,
+debounced 150 ms, and queries `window.__ztfCatalog` for detections inside the current FoV. Mirrors the
+self-registering IIFE + boot-guard + self-injecting-`<link>` pattern from `panel.js`/`sidebar.js`.
+
+- **The zoom-dependent density reveal (the load-bearing core):** the catalog is pre-sorted by SNR desc ONCE at
+  boot. On every (debounced) zoom/pan event:
+  - read `aladin.getRaDec()` → `{ra0, dec0}`, `aladin.getFov()` → `[fovW, fovH]` arcsec.
+  - compute `half_deg` of the larger FoV side in degrees.
+  - axis-aligned box filter: keep rows with `|ra-ra0| < half_deg AND |dec-dec0| < half_deg` (equatorial field,
+    no great-circle needed; cap 200 rows).
+  - **`maxN = clamp(round(30 · initialArea/currentArea), 8, 200)`** — `initialArea` cached on the FIRST usable
+    zoom event. Whole-field (`currentArea ≈ initialArea`) → ~30 brightest; 4× zoom (area ÷16) → 480 → capped
+    200; way-out → floored 8. So the cap "reveals fainter sources in order" as you zoom in.
+  - re-sort the visible subset by SNR desc within the current view (defensive) before slicing.
+- **Row click emits BOTH CustomEvents** (inviolable contract, identical to `sidebar.js`):
+  `ztf:detection-click` `{detail:{row_id,stamp_path,ra,dec,snr,sign,final_verdict,braai_pass,braai_p_real}}`
+  (opens the existing `panel.js` drawer) AND `ztf:detection-navigate` `{detail:{ra,dec,fov:0.05,row_id}}`
+  (flies the FITS view there via `nav.js`).
+- Header shows count ("ZTF: N in view") + a FoV readout; collapses via `localStorage['ztf-nearby-collapsed']`.
+- Each row: `row_id`, `SNR <n>`, `final_verdict`, a colored dot (red +1 / blue -1), a "✓ braai" badge if pass.
+- Honesty footer "NOT a discovery feed" — consistent with `index.html` + `panel.js` banners.
+- CSS `ztf-nearby-*` prefixed, dark-glass `rgba(20,20,28,0.85)`, max-height 60 vh, body collapsible.
+
+### Main-thread integration (commit `8c9509a`)
+Single new `<script src="nearby.js" charset="utf-8"></script>` line below `tracks.js` in `ui/index.html` (~line
+241). `nearby.js` self-injects its `<link rel="stylesheet" href="nearby.css">` so no second HTML change needed.
+
+### Verified statically (2026-07-29)
+- All 7 JS bundles pass `node --check` (incl. the new `nearby.js`).
+- HTTP 200 for every asset via `python3 -m http.server 8765 --directory ui`.
+- Contract greps all hold: `ztf:detection-click` ×2, `ztf:detection-navigate` ×3, `__ztfCatalog` ×4,
+  `zoomChanged|positionChanged` ×4 (both events ×2), `nearby.css` self-inject ×3, `__ztfNearbyBooted` guard ×2.
+- CSS prefix safe: no bare `.class` selectors — every selector is `ztf-nearby-*`.
+- `LAYER_DEFS` cuts confirmed in the served HTML: `sci` `398..700`, `templ` `398..700`, `diff` `-30..30` (untouched).
+- Honesty audit: zero "discovery"/"novel" in `nearby.js` UI text, only the "NOT a discovery feed" banner string.
+
+### Spectral orchestration trail (Phase 5)
+- 2 worktrees (`noise-A`/`noise-B`) split at the `LAYER_DEFS` boundary (Track A owns `index.html`, Track B owns
+  new files only) → orthogonally disjoint → 0 merge conflicts.
+- Both workers got cold-context specs with the shared CustomEvent contracts + the measured noise stats + the
+  exact line range of `LAYER_DEFS`.
+- Integrated serially: `noise-A` → `noise-B` → `index.html `<script>` wire-up → static verification → commit.
+- Clean-up: both worktrees + branches removed.
+
 ### What's NOT yet in the UI (still queued)
-1. **The blind-hunt honesty panel** — field 518 hunt: 19 candidates → 16 flagged "novel" per-detection → 0 after linking. Shows the detector-correctly-finds-nothing story. Queued Phase 4.
+1. **The blind-hunt honesty panel** — field 518 hunt: 19 candidates → 16 flagged "novel" per-detection → 0 after linking. Shows the detector-correctly-finds-nothing story. Queued Phase 6.
 2. **Context layer** — recovered NEAs vs known NEA populations (rate, magnitude scatter).
 3. **A real row-thumbnail in the sidebar row itself** (currently row-click → drawer). The "Full table + thumb preview" sidebar choice is still on the shelf.
+4. **Headless render screenshot of the Phase-5 black-sky + nearby panel** — Chrome `--headless=new --screenshot`
+   hung the process open on this machine; static verification (asset 200s + `node --check` + contract greps +
+   served-HTML LAYER_DEFS inspection) was used instead. A future render probe could confirm the visual black-sky
+   effect and the nearby panel populating on zoom.
 
 ---
 
