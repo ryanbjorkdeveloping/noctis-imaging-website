@@ -96,6 +96,70 @@
     #image-tuning .row .pill:hover { border-color: #ffd166; color: #ffd166; }
     #image-tuning .hint { color: #6b7585; font-size: 10px; margin-top: 4px; line-height: 1.4; }
     #image-tuning .hint code { color: #8b95a7; }
+
+    /* Phase 4 — Layers panel: stacks below #image-tuning. Lists every image
+       layer (base sci / diff overlay / template blink), each with a visibility
+       checkbox, an opacity slider, and an edit-target radio (so stretch/cmap/
+       cuts knobs from #image-tuning apply to the chosen layer). The "blink"
+       button toggles an animation between sci-only and template-only. */
+    #layers-panel {
+      position: absolute; top: 300px; right: 14px; z-index: 1000;
+      background: rgba(11,14,22,0.92); color: #cfd7e6;
+      padding: 10px 12px; border-radius: 8px;
+      border: 1px solid rgba(255,255,255,0.12);
+      font: 12px/1.55 -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+      width: 240px;
+    }
+    #layers-panel h4 {
+      margin: 0 0 8px 0; font-size: 12px; font-weight: 600; color: #ffd166;
+      letter-spacing: 0.02em;
+    }
+    #layers-panel .layer-card {
+      display: grid; grid-template-columns: auto auto 1fr; align-items: center;
+      gap: 6px; padding: 5px 6px; margin-bottom: 4px;
+      border: 1px solid rgba(255,255,255,0.06); border-radius: 5px;
+      background: rgba(255,255,255,0.02);
+    }
+    #layers-panel .layer-card.edit-target {
+      border-color: #ffd166; background: rgba(255,209,102,0.08);
+    }
+    #layers-panel .layer-card .lc-name {
+      grid-column: 1 / span 3; font-size: 11px; color: #cfd7e6;
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+    #layers-panel .layer-card input[type=checkbox],
+    #layers-panel .layer-card input[type=radio] {
+      accent-color: #ffd166; margin: 0;
+    }
+    #layers-panel .layer-card input[type=range] {
+      width: 100%; accent-color: #ffd166;
+    }
+    #layers-panel .layer-card .lc-op-label {
+      font-size: 10px; color: #8b95a7; text-align: right; min-width: 26px;
+    }
+    #layers-panel .layer-card .lc-edit-label {
+      grid-column: 1 / span 3; font-size: 10px; color: #6b7585;
+      display: flex; align-items: center; gap: 4px;
+    }
+    #layers-panel .blink-row {
+      display: flex; gap: 6px; margin-top: 6px;
+    }
+    #layers-panel .blink-row button {
+      flex: 1; background: rgba(11,14,22,0.9); color: #cfd7e6;
+      border: 1px solid rgba(255,255,255,0.18); border-radius: 5px;
+      height: 30px; cursor: pointer; font: 11px/1 -apple-system, system-ui, sans-serif;
+      font-weight: 600;
+    }
+    #layers-panel .blink-row button:hover {
+      background: rgba(255,209,102,0.18); border-color: #ffd166; color: #ffd166;
+    }
+    #layers-panel .blink-row button.on {
+      background: rgba(255,209,102,0.25); border-color: #ffd166; color: #ffd166;
+    }
+    #layers-panel .fallback-warn {
+      color: #ff9f43; font-size: 11px; margin: 4px 0; line-height: 1.4;
+    }
+    #layers-panel .fallback-warn b { color: #ffd166; }
   </style>
 </head>
 <body>
@@ -145,6 +209,18 @@
     </div>
   </div>
 
+  <!-- Phase 4 — Layers panel: visibility + opacity per layer, edit-target radio,
+       and a blink-comparator button (sci <-> template). Built dynamically so the
+       fallback path (sci file missing -> diff becomes base) can adjust the row set. -->
+  <div id="layers-panel">
+    <h4>Image layers</h4>
+    <div id="layers-rows"></div>
+    <div id="layers-fallback-warn" class="fallback-warn" style="display:none;"></div>
+    <div class="blink-row">
+      <button id="blink-btn" type="button" title="Blink between sci and template (blink comparator)">blink</button>
+    </div>
+  </div>
+
   <script src="vendor/aladin/aladin.js" charset="utf-8"></script>
   <!-- Worker F2 — catalog overlay: reads ui/data/catalog/*.ecsv, joins on row_id,
        shows 114 sky-coord markers color-coded by sign + braai_pass, with hover
@@ -163,42 +239,209 @@
   <!-- Phase 2 — Worker C: BE5 recovery overlay (linker track vs. Horizons truth). -->
   <script src="tracks.js" charset="utf-8"></script>
   <script>
-    const FITS_URL = 'data/fits/tan.fits';
+    // Phase 4 — 3-layer architecture.
+    //   BASE       = science frame (clean sky + real stars + honest noise)
+    //   OVERLAY    = official diff (colorized changes: bright = appeared, dark = faded)
+    //   BLINK      = deep template (multi-year co-add; off by default; blink comparator)
+    // All three are aladin image layers (the catalog overlay renders above them
+    // automatically — aladin's imageLayers and catalogLayers are separate stacks).
+    // Each layer has its own per-layer stretch/cmap/cut state, so tuning the diff
+    // (cuts ~5 sigma) does not corrupt the science frame's much wider dynamic range.
+    const FITS_DIFF  = 'data/fits/tan.fits';
+    const FITS_SCI   = 'data/fits/sci_2018_tan.fits';
+    const FITS_TEMPL = 'data/fits/template_tan.fits';
     const status = document.getElementById('status');
+    let aladin = null;             // assigned inside A.init; null until then
 
     function setStatus(html, cls) {
       status.innerHTML = html;
       status.className = cls || '';
     }
 
-    // Apply CSS-pixelated rendering to the FITS canvas so deep zoom shows crisp
-    // square pixels (DS9-style) instead of bilinear-blurred fuzz. Called after
-    // every image-layer change (displayFITS / setCuts / setColormap) because
-    // Aladin redraws the canvas and the CSS may not stick on the new element.
+    // Apply CSS-pixelated rendering to EVERY aladin canvas so deep zoom shows
+    // crisp square pixels (DS9-style). Aladin v3 uses one canvas per image
+    // layer, so we hit them all (querySelectorAll) — a single-canvas build is a
+    // no-cost superset of the old single-querySelector path.
     function applyPixelatedRendering() {
-      const c = document.querySelector('#aladin-lite-container canvas');
-      if (c) c.style.imageRendering = 'pixelated';
+      const cs = document.querySelectorAll('#aladin-lite-container canvas');
+      cs.forEach((c) => { c.style.imageRendering = 'pixelated'; });
     }
 
-    // Noise-sigma of the ZTF diff image (measured: robust sigma ~6 counts).
-    // Default cut ±30 ≈ ±5σ — keeps the bright (>100 count) sources crisp
-    // without saturating them to pure white, AND lets the 0..6 noise floor
-    // go to black so the sky is clean.
-    const NOISE_SIGMA = 6;
-    const DEFAULT_CUT = 30;   // ±5σ initial cut
-
-    // Stretch cycle: linear (no compression of bright end) → sqrt (mid) → log (faint-biased).
-    // Same cuts for all three — the stretch itself changes the contrast profile.
+    // Per-layer defaults. noiseSigma is informational only (shown in the status
+    // line after a tune). For the science/template frames the "sigma" is the
+    // deep-sky noise floor; for the diff it is the per-pixel residual sigma.
+    const LAYER_DEFS = {
+      sci: {
+        key: 'sci', layerName: 'base-sci', name: 'ZTF science 2018-03-22',
+        url: FITS_SCI, defaultVisible: true, defaultOpacity: 100,
+        colormap: 'grayscale', stretch: 'linear',
+        minCut: 350, maxCut: 1200, cutSym: 0, noiseSigma: 8,
+        present: true,
+      },
+      diff: {
+        key: 'diff', layerName: 'base-diff', name: 'ZTF diff 2020-05-18 (changes)',
+        url: FITS_DIFF, defaultVisible: true, defaultOpacity: 65,
+        colormap: 'magma', stretch: 'linear',
+        minCut: -30, maxCut: 30, cutSym: 30, noiseSigma: 6,
+        present: true,
+      },
+      templ: {
+        key: 'templ', layerName: 'blink-templ', name: 'ZTF template (deep co-add)',
+        url: FITS_TEMPL, defaultVisible: false, defaultOpacity: 100,
+        colormap: 'grayscale', stretch: 'linear',
+        minCut: 300, maxCut: 1500, cutSym: 0, noiseSigma: 4,
+        present: true,
+      },
+    };
+    // Live per-layer tuning state (mutated by the toolbar buttons + the tune panel).
     const STRETCH_CYCLE = ['linear', 'sqrt', 'log'];
     const COLORMAP_CYCLE = ['grayscale', 'magma'];
-    let stretchIdx = 0;
-    let cmapIdx = 0;
-    let curCut = DEFAULT_CUT;
+    Object.values(LAYER_DEFS).forEach((ld) => {
+      ld.stretchIdx = STRETCH_CYCLE.indexOf(ld.stretch);
+      if (ld.stretchIdx < 0) ld.stretchIdx = 0;
+      ld.cmapIdx = COLORMAP_CYCLE.indexOf(ld.colormap);
+      if (ld.cmapIdx < 0) ld.cmapIdx = 0;
+      ld.curCut = ld.cutSym;
+    });
+
+    let editTarget = 'sci';          // which layer the tune-panel knobs target
     let origRA = null, origDec = null, origFoV = null;
-    let imageLayer = null;     // the FITS image layer, captured once for live tuning
+    let blinkTimer = null;
+
+    // Resolve the aladin image-layer object for a layer key. getImageLayer(name)
+    // returns the layer that was registered via setOverlayImageLayer(image, name);
+    // displayFITS internally uses overlayLayers[0] as the base layer name.
+    function getLayer(key) {
+      const ld = LAYER_DEFS[key];
+      if (!ld || !ld.present) return null;
+      try { return aladin.getImageLayer(ld.layerName); } catch (_) { return null; }
+    }
+
+    function applyLayerVisibility(key) {
+      const ld = LAYER_DEFS[key];
+      const il = getLayer(key);
+      if (!il) return;
+      try { il.setOpacity(ld.visible ? (ld.opacity / 100) : 0); } catch (_) {}
+    }
+
+    // Apply the current edit-target layer's stretch/cmap/cut state to ITS layer
+    // object only (setColormap/setCuts live on each image layer independently).
+    function liveTune() {
+      const ld = LAYER_DEFS[editTarget];
+      if (!ld || !ld.present) return;
+      const il = getLayer(editTarget);
+      if (!il) return;
+      const stretch = STRETCH_CYCLE[ld.stretchIdx];
+      const cmap = COLORMAP_CYCLE[ld.cmapIdx];
+      try { il.setColormap(cmap, { stretch: stretch }); } catch (_) {}
+      if (ld.cutSym > 0) {
+        try { il.setCuts(-ld.curCut, ld.curCut); } catch (_) {}
+      } else {
+        try { il.setCuts(ld.minCut, ld.maxCut); } catch (_) {}
+      }
+      window.setTimeout(applyPixelatedRendering, 0);
+      document.getElementById('stretch-pill').textContent = stretch;
+      document.getElementById('colormap-pill').textContent = cmap;
+      if (ld.cutSym > 0) {
+        document.getElementById('cut-value').textContent = String(ld.curCut);
+        document.getElementById('contrast-slider').value = String(ld.curCut);
+        document.getElementById('min-cut-input').value = String(-ld.curCut);
+        document.getElementById('max-cut-input').value = String(ld.curCut);
+      } else {
+        document.getElementById('cut-value').textContent = ld.minCut + '..' + ld.maxCut;
+        document.getElementById('contrast-slider').value = String(ld.maxCut - ld.minCut > 0 ? Math.round((ld.maxCut - ld.minCut)/2) : 30);
+        document.getElementById('min-cut-input').value = String(ld.minCut);
+        document.getElementById('max-cut-input').value = String(ld.maxCut);
+      }
+      highlightEditTargetRow();
+      const tag = ld.cutSym > 0
+        ? 'cut &plusmn;' + ld.curCut.toFixed(1) + ' (~' + (ld.curCut/ld.noiseSigma).toFixed(1) + '&sigma;)'
+        : 'cut [' + ld.minCut + ' .. ' + ld.maxCut + ']';
+      setStatus('<span class="ok">Tuned ' + ld.name + '.</span> stretch: ' + stretch + ' &middot; colormap: ' + cmap + ' &middot; ' + tag + '.', 'ok');
+    }
+
+    function highlightEditTargetRow() {
+      document.querySelectorAll('#layers-rows .layer-card').forEach((el) => {
+        el.classList.toggle('edit-target', el.getAttribute('data-key') === editTarget);
+      });
+    }
+
+    // Build the per-layer rows in #layers-panel.
+    function buildLayerRows() {
+      const host = document.getElementById('layers-rows');
+      host.innerHTML = '';
+      const order = ['sci', 'diff', 'templ'].filter((k) => LAYER_DEFS[k].present);
+      order.forEach((key) => {
+        const ld = LAYER_DEFS[key];
+        const card = document.createElement('div');
+        card.className = 'layer-card';
+        card.setAttribute('data-key', key);
+
+        const name = document.createElement('div');
+        name.className = 'lc-name';
+        name.textContent = ld.name;
+        card.appendChild(name);
+
+        const vis = document.createElement('input');
+        vis.type = 'checkbox'; vis.checked = ld.visible; vis.title = 'Show / hide layer';
+        vis.addEventListener('change', () => {
+          ld.visible = vis.checked;
+          if (!ld.visible && editTarget === key) {
+            // pick another visible layer as the edit target
+            const alt = ['sci','diff','templ'].find((k2) => LAYER_DEFS[k2].present && LAYER_DEFS[k2].visible && k2 !== key);
+            if (alt) { editTarget = alt; liveTune(); }
+          }
+          applyLayerVisibility(key);
+          if (blinkTimer && (key === 'sci' || key === 'templ')) {
+            stopBlink();
+          }
+        });
+        card.appendChild(vis);
+
+        const opSlider = document.createElement('input');
+        opSlider.type = 'range'; opSlider.min = 0; opSlider.max = 100; opSlider.step = 1;
+        opSlider.value = ld.opacity; opSlider.title = 'Layer opacity (%)';
+        const opLabel = document.createElement('span');
+        opLabel.className = 'lc-op-label';
+        opLabel.textContent = ld.opacity + '%';
+        opSlider.addEventListener('input', () => {
+          ld.opacity = parseInt(opSlider.value, 10) || 0;
+          opLabel.textContent = ld.opacity + '%';
+          if (ld.visible) applyLayerVisibility(key);
+        });
+        card.appendChild(opSlider);
+        card.appendChild(opLabel);
+
+        const editRow = document.createElement('div');
+        editRow.className = 'lc-edit-label';
+        const radio = document.createElement('input');
+        radio.type = 'radio'; radio.name = 'edit-target'; radio.value = key;
+        radio.checked = (editTarget === key); radio.title = 'Edit this layer with the tune panel';
+        radio.addEventListener('change', () => {
+          if (radio.checked) { editTarget = key; liveTune(); }
+        });
+        const radioLabel = document.createElement('span');
+        radioLabel.textContent = 'tune target';
+        editRow.appendChild(radio); editRow.appendChild(radioLabel);
+        card.appendChild(editRow);
+
+        host.appendChild(card);
+      });
+      highlightEditTargetRow();
+    }
+
+    function stopBlink() {
+      if (blinkTimer) {
+        clearInterval(blinkTimer); blinkTimer = null;
+        document.getElementById('blink-btn').classList.remove('on');
+        // Restore checkbox-driven visibility for sci + templ.
+        applyLayerVisibility('sci');
+        applyLayerVisibility('templ');
+      }
+    }
 
     A.init.then(() => {
-      const aladin = A.aladin('#aladin-lite-container', {
+      aladin = A.aladin('#aladin-lite-container', {
         showReticle: true,
         cooFrame: 'ICRS',
         showCooGrid: true,
@@ -208,152 +451,275 @@
       });
       window.__aladin = aladin;
       window.A = A;
-      setStatus('Requesting FITS&hellip; (' + (FITS_URL.length) + ' bytes path)');
 
-      aladin.displayFITS(
-        FITS_URL,
-        {
-          name: 'ZTF diff 20200518187454',
-          colormap: 'grayscale',
-          stretch: 'linear',
-          minCut: -DEFAULT_CUT,
-          maxCut:  DEFAULT_CUT,
-        },
-        (ra, dec, FOV) => {
-          if (origRA === null) {
-            origRA = ra; origDec = dec; origFoV = FOV || 0.5;
-          }
-          aladin.gotoRaDec(ra, dec);
-          aladin.setFoV(FOV || 0.5);
-          // Capture the image-layer object for live cuts/colormap/stretch edits
-          // (saves a 36 MB FITS re-fetch on every tuning knob).
-          try { imageLayer = aladin.getImageLayer(); } catch (_) { imageLayer = null; }
-          applyPixelatedRendering();
-          window.setTimeout(applyPixelatedRendering, 200);
-          // Re-apply pixelation after every Aladin-internal canvas redraw
-          // (pan, zoom, tween), since Aladin re-renders the <canvas>
-          // element on those events.
-          try {
-            aladin.on('zoomChanged', applyPixelatedRendering);
-            aladin.on('positionChanged', applyPixelatedRendering);
-          } catch (_) {}
-          setStatus('<span class="ok">Loaded.</span> RA ' + ra.toFixed(4) + '&deg;, Dec ' + dec.toFixed(4) + '&deg; &middot; FoV ' + ((FOV||0).toFixed(3)) + '&deg;.&nbsp; Drag to pan, scroll or +/&minus; to zoom. Open <b>tune</b> to adjust cuts.', 'ok');
-        },
-        (msg) => {
-          setStatus('<span class="err">displayFITS failed:</span> ' + (msg || '(no message)'), 'err');
+      // HEAD-probe FITS_SCI (and FITS_TEMPL) so the fallback path can demote the
+      // science frame to "absent" and make the diff the base layer. The probe is
+      // cheap (no body fetch) and lets the layer rows render correctly BEFORE the
+      // first displayFITS call picks a base layer name.
+      Promise.all([
+        fetch(FITS_SCI,  { method: 'HEAD' }).then((r) => r.ok, () => false),
+        fetch(FITS_TEMPL,{ method: 'HEAD' }).then((r) => r.ok, () => false),
+      ]).then(([sciOk, templOk]) => {
+        if (!sciOk)   LAYER_DEFS.sci.present   = false;
+        if (!templOk) LAYER_DEFS.templ.present = false;
+
+        if (!LAYER_DEFS.sci.present) {
+          // Fallback: diff becomes the BASE layer. Surface the warning to the
+          // user so they know the science frame was never repro'ed by bootstrap.
+          document.getElementById('layers-fallback-warn').style.display = 'block';
+          document.getElementById('layers-fallback-warn').innerHTML =
+            '<b>Science frame missing.</b> Showing the diff as the base layer. ' +
+            'Re-run <code>bash ui/bootstrap.sh</code> to build <code>sci_2018_tan.fits</code>.';
+          editTarget = 'diff';
         }
-      );
 
-      // --- LIVE tuning (no re-fetch) -----------------------------------------
-      // All three knobs mutate the image-layer object directly + ask Aladin to
-      // redraw. setCuts + setColormap both live on the image layer (aladin.getImageLayer()).
-      function liveTune() {
-        if (!imageLayer) return;
-        const stretch = STRETCH_CYCLE[stretchIdx];
-        const cmap = COLORMAP_CYCLE[cmapIdx];
-        try { imageLayer.setColormap(cmap, { stretch: stretch }); } catch (_) {}
-        try { imageLayer.setCuts(-curCut, curCut); } catch (_) {}
-        // Re-apply pixelation after the redraw.
-        window.setTimeout(applyPixelatedRendering, 0);
-        // Update the tuning-panel pills + cut display.
-        document.getElementById('stretch-pill').textContent = stretch;
-        document.getElementById('colormap-pill').textContent = cmap;
-        document.getElementById('cut-value').textContent = String(curCut);
-        document.getElementById('contrast-slider').value = String(curCut);
-        document.getElementById('min-cut-input').value = String(-curCut);
-        document.getElementById('max-cut-input').value = String(curCut);
-        setStatus('<span class="ok">Tuned.</span> stretch: ' + stretch + ' &middot; colormap: ' + cmap + ' &middot; cut &plusmn;' + curCut.toFixed(1) + ' (~' + (curCut/NOISE_SIGMA).toFixed(1) + '&sigma;).', 'ok');
-      }
+        // Assign layer names so the BASE is whichever is present (sci > diff),
+        // and the OVERLAY is the other present image-layer. The template, when
+        // present, is always an overlay (its own unique layer name).
+        const baseKey = LAYER_DEFS.sci.present ? 'sci' : 'diff';
+        LAYER_DEFS[baseKey].layerName = 'base-image';
+        const overlayKeys = ['diff','sci','templ'].filter((k) => LAYER_DEFS[k].present && k !== baseKey);
+        overlayKeys.forEach((k, i) => { LAYER_DEFS[k].layerName = 'overlay-' + k; });
 
-      function currentFoV() {
-        if (typeof aladin.getFoV === 'function') {
-          const v = aladin.getFoV();
-          if (v && Number.isFinite(+v) && +v > 0) return +v;
+        buildLayerRows();
+
+        const baseDef = LAYER_DEFS[baseKey];
+        setStatus('Requesting FITS&hellip; (' + baseDef.url + ')');
+
+        // The FIRST displayFITS call must be the BASE — displayFITS internally
+        // lands on overlayLayers[0], which is the base. Successive calls with a
+        // UNIQUE layer name (5th arg) create additional stacked overlays.
+        let pendingOverlays = overlayKeys.slice();
+        aladin.displayFITS(
+          baseDef.url,
+          {
+            name: baseDef.name,
+            colormap: baseDef.colormap,
+            stretch: STRETCH_CYCLE[baseDef.stretchIdx],
+            minCut: baseDef.minCut,
+            maxCut: baseDef.maxCut,
+          },
+          (ra, dec, FOV) => {
+            if (origRA === null) {
+              origRA = ra; origDec = dec; origFoV = FOV || 0.5;
+            }
+            aladin.gotoRaDec(ra, dec);
+            aladin.setFoV(FOV || 0.5);
+            applyLayerVisibility(baseKey);
+            applyPixelatedRendering();
+            window.setTimeout(applyPixelatedRendering, 200);
+            try {
+              aladin.on('zoomChanged', applyPixelatedRendering);
+              aladin.on('positionChanged', applyPixelatedRendering);
+            } catch (_) {}
+            // Now stack every other present overlay layer. displayFITS with a
+            // unique 5th-arg layerName calls setOverlayImageLayer(img, name),
+            // which pushes a NEW layer onto overlayLayers (rendered above base).
+            const next = pendingOverlays.shift();
+            if (next) addOverlay(next, ra, dec, FOV);
+            else finishLoad(ra, dec, FOV);
+          },
+          (msg) => {
+            setStatus('<span class="err">displayFITS failed:</span> ' + (msg || '(no message)'), 'err');
+          },
+          baseDef.layerName
+        );
+
+        function addOverlay(key, raFallback, decFallback, fovFallback) {
+          const ld = LAYER_DEFS[key];
+          aladin.displayFITS(
+            ld.url,
+            {
+              name: ld.name,
+              colormap: ld.colormap,
+              stretch: STRETCH_CYCLE[ld.stretchIdx],
+              minCut: ld.minCut,
+              maxCut: ld.maxCut,
+            },
+            (ra, dec, FOV) => {
+              applyLayerVisibility(key);
+              applyPixelatedRendering();
+              const next = pendingOverlays.shift();
+              if (next) addOverlay(next, ra, dec, FOV);
+              else finishLoad(raFallback, decFallback, fovFallback);
+            },
+            (msg) => {
+              setStatus('<span class="err">Overlay ' + ld.name + ' failed:</span> ' + (msg || '(no message)'), 'err');
+              const next = pendingOverlays.shift();
+              if (next) addOverlay(next, raFallback, decFallback, fovFallback);
+              else finishLoad(raFallback, decFallback, fovFallback);
+            },
+            ld.layerName
+          );
         }
-        if (typeof aladin.getZoom === 'function') {
-          const z = aladin.getZoom();
-          if (z && Number.isFinite(+z) && +z > 0) return +z;
+
+        function finishLoad(ra, dec, FOV) {
+          // Re-apply tuning for whichever layer is the edit target (so the diff's
+          // magma + cuts land on first paint) and make sure both visible layers
+          // have their opacity applied.
+          ['sci','diff','templ'].forEach((k) => {
+            if (LAYER_DEFS[k].present) applyLayerVisibility(k);
+          });
+          liveTune();
+          setStatus('<span class="ok">Loaded.</span> RA ' + ra.toFixed(4) + '&deg;, Dec ' + dec.toFixed(4) + '&deg; &middot; FoV ' + ((FOV||0).toFixed(3)) + '&deg;.&nbsp; Drag to pan, scroll or +/&minus; to zoom. Use <b>layers</b> to toggle opacity.', 'ok');
         }
-        return (origFoV || 0.5);
-      }
-
-      // Zoom buttons.
-      document.getElementById('zoom-in').addEventListener('click', () => aladin.increaseZoom());
-      document.getElementById('zoom-out').addEventListener('click', () => aladin.decreaseZoom());
-
-      // Stretch-cycle button (top-right toolbar).
-      const stretchBtn = document.getElementById('stretch-btn');
-      stretchBtn.addEventListener('click', () => {
-        stretchIdx = (stretchIdx + 1) % STRETCH_CYCLE.length;
-        stretchBtn.textContent = 'stretch: ' + STRETCH_CYCLE[stretchIdx];
-        liveTune();
-      });
-
-      // Colormap-cycle button (top-right toolbar).
-      const cmapBtn = document.getElementById('colormap-btn');
-      cmapBtn.addEventListener('click', () => {
-        cmapIdx = (cmapIdx + 1) % COLORMAP_CYCLE.length;
-        cmapBtn.textContent = 'cmap: ' + COLORMAP_CYCLE[cmapIdx];
-        liveTune();
-      });
-
-      // Image-tuning panel toggle.
-      const tuneBtn = document.getElementById('tune-btn');
-      const tunePanel = document.getElementById('image-tuning');
-      tuneBtn.addEventListener('click', () => {
-        tunePanel.classList.toggle('open');
-      });
-
-      // Contrast slider (symmetric cut). Range 3..200 counts (~0.5σ..~33σ).
-      const contrastSlider = document.getElementById('contrast-slider');
-      contrastSlider.addEventListener('input', () => {
-        curCut = parseFloat(contrastSlider.value) || DEFAULT_CUT;
-        liveTune();
-      });
-
-      // Manual min/max cut inputs (advanced — for asymmetric cuts).
-      const minCutInput = document.getElementById('min-cut-input');
-      const maxCutInput = document.getElementById('max-cut-input');
-      function applyManualCuts() {
-        const lo = parseFloat(minCutInput.value);
-        const hi = parseFloat(maxCutInput.value);
-        if (!Number.isFinite(lo) || !Number.isFinite(hi) || hi <= lo) return;
-        if (!imageLayer) return;
-        try { imageLayer.setCuts(lo, hi); } catch (_) {}
-        window.setTimeout(applyPixelatedRendering, 0);
-        setStatus('<span class="ok">Cuts set.</span> [' + lo + ' .. ' + hi + '].', 'ok');
-        // note: curCut is the symmetric-cut state; an asymmetric manual cut
-        // does NOT update curCut, so a subsequent slider input overrides.
-      }
-      minCutInput.addEventListener('change', applyManualCuts);
-      maxCutInput.addEventListener('change', applyManualCuts);
-
-      // Rotation slider.
-      const rotSlider = document.getElementById('rot-slider');
-      const rotValue = document.getElementById('rot-value');
-      rotSlider.addEventListener('input', () => {
-        const deg = parseFloat(rotSlider.value);
-        rotValue.textContent = String(deg);
-        try { aladin.setRotation(deg); } catch (_) {}
-      });
-
-      // Reset (whole view + tuning back to defaults).
-      document.getElementById('reset-btn').addEventListener('click', () => {
-        if (origRA !== null) {
-          try { aladin.gotoRaDec(origRA, origDec); } catch (_) {}
-          try { aladin.setFoV(origFoV); } catch (_) {}
-          try { aladin.setRotation(0); } catch (_) {}
-        }
-        rotSlider.value = 0;
-        rotValue.textContent = '0';
-        // reset tuning too
-        stretchIdx = 0; cmapIdx = 0; curCut = DEFAULT_CUT;
-        stretchBtn.textContent = 'stretch: ' + STRETCH_CYCLE[stretchIdx];
-        cmapBtn.textContent = 'cmap: ' + COLORMAP_CYCLE[cmapIdx];
-        liveTune();
       });
     }).catch(err => {
       setStatus('<span class="err">Aladin init failed:</span> ' + err, 'err');
+    });
+
+    function currentFoV() {
+      if (!aladin) return (origFoV || 0.5);
+      if (typeof aladin.getFoV === 'function') {
+        const v = aladin.getFoV();
+        if (v && Number.isFinite(+v) && +v > 0) return +v;
+      }
+      if (typeof aladin.getZoom === 'function') {
+        const z = aladin.getZoom();
+        if (z && Number.isFinite(+z) && +z > 0) return +z;
+      }
+      return (origFoV || 0.5);
+    }
+
+    // Zoom buttons.
+    document.getElementById('zoom-in').addEventListener('click', () => { if (aladin) aladin.increaseZoom(); });
+    document.getElementById('zoom-out').addEventListener('click', () => { if (aladin) aladin.decreaseZoom(); });
+
+    // Stretch-cycle button (top-right toolbar) — applies to the edit target.
+    const stretchBtn = document.getElementById('stretch-btn');
+    stretchBtn.addEventListener('click', () => {
+      const ld = LAYER_DEFS[editTarget];
+      if (!ld || !ld.present) return;
+      ld.stretchIdx = (ld.stretchIdx + 1) % STRETCH_CYCLE.length;
+      stretchBtn.textContent = 'stretch: ' + STRETCH_CYCLE[ld.stretchIdx];
+      liveTune();
+    });
+
+    // Colormap-cycle button (top-right toolbar) — applies to the edit target.
+    const cmapBtn = document.getElementById('colormap-btn');
+    cmapBtn.addEventListener('click', () => {
+      const ld = LAYER_DEFS[editTarget];
+      if (!ld || !ld.present) return;
+      ld.cmapIdx = (ld.cmapIdx + 1) % COLORMAP_CYCLE.length;
+      cmapBtn.textContent = 'cmap: ' + COLORMAP_CYCLE[ld.cmapIdx];
+      liveTune();
+    });
+
+    // Image-tuning panel toggle.
+    const tuneBtn = document.getElementById('tune-btn');
+    const tunePanel = document.getElementById('image-tuning');
+    tuneBtn.addEventListener('click', () => {
+      tunePanel.classList.toggle('open');
+    });
+
+    // Contrast slider (symmetric cut). Applies to the edit target layer when
+    // that layer uses a symmetric cut (diff layer only); for sci/templ layers
+    // (asymmetric min/max cuts) the slider adjusts the maxCut around the min.
+    const contrastSlider = document.getElementById('contrast-slider');
+    contrastSlider.addEventListener('input', () => {
+      const ld = LAYER_DEFS[editTarget];
+      if (!ld || !ld.present) return;
+      const v = parseFloat(contrastSlider.value) || 30;
+      if (ld.cutSym > 0) {
+        ld.curCut = v;
+      } else {
+        const span = v * 2;
+        ld.maxCut = ld.minCut + span;
+      }
+      liveTune();
+    });
+
+    // Manual min/max cut inputs (advanced — for asymmetric cuts).
+    const minCutInput = document.getElementById('min-cut-input');
+    const maxCutInput = document.getElementById('max-cut-input');
+    function applyManualCuts() {
+      const ld = LAYER_DEFS[editTarget];
+      if (!ld || !ld.present) return;
+      const lo = parseFloat(minCutInput.value);
+      const hi = parseFloat(maxCutInput.value);
+      if (!Number.isFinite(lo) || !Number.isFinite(hi) || hi <= lo) return;
+      const il = getLayer(editTarget);
+      if (!il) return;
+      ld.minCut = lo; ld.maxCut = hi;
+      if (ld.cutSym > 0) {
+        ld.curCut = Math.max(Math.abs(lo), Math.abs(hi));
+      }
+      try { il.setCuts(lo, hi); } catch (_) {}
+      window.setTimeout(applyPixelatedRendering, 0);
+      setStatus('<span class="ok">Cuts set (' + ld.name + ').</span> [' + lo + ' .. ' + hi + '].', 'ok');
+    }
+    minCutInput.addEventListener('change', applyManualCuts);
+    maxCutInput.addEventListener('change', applyManualCuts);
+
+    // Rotation slider.
+    const rotSlider = document.getElementById('rot-slider');
+    const rotValue = document.getElementById('rot-value');
+    rotSlider.addEventListener('input', () => {
+      if (!aladin) return;
+      const deg = parseFloat(rotSlider.value);
+      rotValue.textContent = String(deg);
+      try { aladin.setRotation(deg); } catch (_) {}
+    });
+
+    // Reset (whole view + tuning back to defaults). Re-applies EVERY layer's
+    // default stretch/cmap/cuts + opacity, so a fiddly diff overlay can be
+    // restored to a known-good state without a page reload.
+    document.getElementById('reset-btn').addEventListener('click', () => {
+      if (aladin && origRA !== null) {
+        try { aladin.gotoRaDec(origRA, origDec); } catch (_) {}
+        try { aladin.setFoV(origFoV); } catch (_) {}
+        try { aladin.setRotation(0); } catch (_) {}
+      }
+      rotSlider.value = 0;
+      rotValue.textContent = '0';
+      stopBlink();
+      Object.values(LAYER_DEFS).forEach((ld) => {
+        if (!ld.present) return;
+        ld.stretchIdx = STRETCH_CYCLE.indexOf(ld.stretch);
+        if (ld.stretchIdx < 0) ld.stretchIdx = 0;
+        ld.cmapIdx = COLORMAP_CYCLE.indexOf(ld.colormap);
+        if (ld.cmapIdx < 0) ld.cmapIdx = 0;
+        ld.curCut = ld.cutSym;
+        ld.opacity = (ld.key === 'diff') ? 65 : 100;
+        ld.visible = (ld.key !== 'templ');
+        applyLayerVisibility(ld.key);
+      });
+      // Refresh the layer rows (opacity sliders + checkboxes) to the reset state.
+      buildLayerRows();
+      const ld = LAYER_DEFS[editTarget];
+      if (ld && ld.present) {
+        stretchBtn.textContent = 'stretch: ' + STRETCH_CYCLE[ld.stretchIdx];
+        cmapBtn.textContent = 'cmap: ' + COLORMAP_CYCLE[ld.cmapIdx];
+      }
+      liveTune();
+    });
+
+    // Blink comparator button: toggle every 700 ms between sci-only and
+    // template-only. If either layer is absent, flash a one-shot status hint
+    // and bail (no animation). Stop blinking on second press.
+    const blinkBtn = document.getElementById('blink-btn');
+    blinkBtn.addEventListener('click', () => {
+      if (blinkTimer) { stopBlink(); setStatus('<span class="ok">Blink stopped.</span>', 'ok'); return; }
+      const sOk = LAYER_DEFS.sci.present;
+      const tOk = LAYER_DEFS.templ.present;
+      if (!sOk || !tOk) {
+        const missing = !sOk ? 'science frame (run bootstrap.sh)' : 'deep template (run bootstrap.sh)';
+        setStatus('<span class="err">Blink needs both layers.</span> Missing: ' + missing + '.', 'err');
+        return;
+      }
+      let phase = 0;
+      blinkBtn.classList.add('on');
+      function step() {
+        phase = (phase + 1) & 1;
+        const sciIl = getLayer('sci');
+        const templIl = getLayer('templ');
+        if (sciIl) { try { sciIl.setOpacity(phase === 0 ? 1 : 0); } catch (_) {} }
+        if (templIl) { try { templIl.setOpacity(phase === 0 ? 0 : 1); } catch (_) {} }
+        applyPixelatedRendering();
+      }
+      step(); // run once immediately so the user sees the swap
+      blinkTimer = setInterval(step, 700);
+      setStatus('<span class="ok">Blinking sci &harr; template every 0.7s.</span> Press blink again to stop.', 'ok');
     });
   </script>
 </body>
