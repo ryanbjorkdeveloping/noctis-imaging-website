@@ -317,9 +317,13 @@
     let origRA = null, origDec = null, origFoV = null;
     let blinkTimer = null;
 
-    // Resolve the aladin image-layer object for a layer key. getImageLayer(name)
-    // returns the layer that was registered via setOverlayImageLayer(image, name);
-    // displayFITS internally uses overlayLayers[0] as the base layer name.
+    // Resolve the aladin image-layer object for a layer key. The canonical v3.8.2
+    // API: layers are registered via setBaseImageLayer(layer) / addImageLayer(layer, name)
+    // using A.image(url, opts) as the factory. getImageLayer(name) then returns the
+    // layer object, which carries setOpacity / setColormap / setCuts / setBlendingConfig.
+    // The base layer's name is whatever view.overlayLayers[0] resolved to at registration
+    // time (setBaseImageLayer uses overlayLayers[0] || a fresh uuid); we stash the real
+    // name back into LAYER_DEFS.sci.layerName immediately after the call so getLayer works.
     function getLayer(key) {
       const ld = LAYER_DEFS[key];
       if (!ld || !ld.present) return null;
@@ -450,17 +454,19 @@
     }
 
     A.init.then(() => {
+      // Canonical v3.8.2 init. We deliberately do NOT pass `survey:` — there is
+      // no `survey:'none'` support, so Aladin auto-loads its `P/DSS2/color`
+      // default. We IMMEDIATELY replace it with setBaseImageLayer(sciLayer) in
+      // the init callback (a frame or two of DSS2 grey is acceptable; our FITS
+      // then takes over the base slot). The FoV set races WASM init, so we set
+      // it via the init option AND retry inside the sci layer's successCallback
+      // AND again on two setTimeout fallbacks (defensive against the race).
       aladin = A.aladin('#aladin-lite-container', {
-        // Projection choice (load-bearing): Aladin Lite v3 defaults to "SIN"
-        // (Spheric), which renders the sky as a curved globe — wrong for a single
-        // 0.85 deg survey chip. Switch to "TAN" (tangential / gnomonic plane), the
-        // SAME projection the FITS's own WCS uses (RA---TAN/DEC--TAN). Dialable to
-        // ARC/SIN/STG/MER/AIT/MOL via the vendored FA table at aladin.js (see
-        // repo notes for the projection picker). For this viewer TAN renders the
-        // 0.85 deg field as a flat, undistorted square — DS9/SAOImage-style.
-        projection: 'TAN',
-        showReticle: true,
+        projection: 'TAN',       // RA---TAN/DEC--TAN — matches the FITS WCS, flat undistorted chip
+        target: '149.834 2.133', // space-separated ra dec; gotoObject at init
+        fov: 0.864,              // ~the ZTF chip FoV; re-asserted in successCallback below
         cooFrame: 'ICRS',
+        showReticle: true,
         showCooGrid: true,
         showSimbadPointerControl: false,
         showShareControl: false,
@@ -469,13 +475,18 @@
       window.__aladin = aladin;
       window.A = A;
 
+      // Defensive FoV retry — the init-time `fov: 0.864` can be reset by later
+      // WASM-init bookkeeping; re-assert it after the event loop + at 1.5 s.
+      window.setTimeout(() => { try { aladin.setFoV(0.864); } catch (_) {} }, 500);
+      window.setTimeout(() => { try { aladin.setFoV(0.864); } catch (_) {} }, 1500);
+
       // HEAD-probe all three layer FITS so the fallback path can demote the
       // science frame to "absent" and make the diff the base layer. Also probe
-      // FITS_DIFF first: if Phase 4's pre-computed change-overlay (NaN-transparent,
-      // signed divergence for +/- changes) is missing, fall back to the raw tan.fits
-      // difference so the viewer always has *something* to show as the overlay.
-      // The probe is cheap (no body fetch) and lets the layer rows render correctly
-      // BEFORE the first displayFITS call picks a base layer name.
+      // FITS_DIFF first: if Phase 4's pre-computed change-overlay is missing,
+      // fall back to the raw tan.fits difference so the viewer always has
+      // *something* to show as the overlay. The probe is cheap (no body fetch)
+      // and lets the layer rows render correctly BEFORE the A.image() factory
+      // calls pick a base layer.
       Promise.all([
         fetch(FITS_DIFF,  { method: 'HEAD' }).then((r) => r.ok, () => false),
         fetch(FITS_SCI,   { method: 'HEAD' }).then((r) => r.ok, () => false),
@@ -504,38 +515,38 @@
           editTarget = 'diff';
         }
 
-        // Assign layer names so the BASE is whichever is present (sci > diff),
-        // and the OVERLAY is the other present image-layer. The template, when
-        // present, is always an overlay (its own unique layer name).
         const baseKey = LAYER_DEFS.sci.present ? 'sci' : 'diff';
         LAYER_DEFS[baseKey].layerName = 'base-image';
         const overlayKeys = ['diff','sci','templ'].filter((k) => LAYER_DEFS[k].present && k !== baseKey);
-        overlayKeys.forEach((k, i) => { LAYER_DEFS[k].layerName = 'overlay-' + k; });
+        overlayKeys.forEach((k) => { LAYER_DEFS[k].layerName = 'overlay-' + k; });
 
         buildLayerRows();
 
         const baseDef = LAYER_DEFS[baseKey];
         setStatus('Requesting FITS&hellip; (' + baseDef.url + ')');
 
-        // The FIRST displayFITS call must be the BASE — displayFITS internally
-        // lands on overlayLayers[0], which is the base. Successive calls with a
-        // UNIQUE layer name (5th arg) create additional stacked overlays.
-        let pendingOverlays = overlayKeys.slice();
-        aladin.displayFITS(
-          baseDef.url,
-          {
-            name: baseDef.name,
-            colormap: baseDef.colormap,
-            stretch: STRETCH_CYCLE[baseDef.stretchIdx],
-            minCut: baseDef.minCut,
-            maxCut: baseDef.maxCut,
-          },
-          (ra, dec, FOV) => {
-            if (origRA === null) {
-              origRA = ra; origDec = dec; origFoV = FOV || 0.5;
-            }
-            aladin.gotoRaDec(ra, dec);
-            aladin.setFoV(FOV || 0.5);
+        // --- Canonical 3-layer registration (v3.8.2) ---
+        // A.image(url, opts) builds a FITS image-layer object (createImageFITS).
+        //   setBaseImageLayer(layer) registers it as the base (replaces DSS2).
+        //   addImageLayer(layer, name) registers an additional overlay layer.
+        //   getImageLayer(name)         returns the layer object for live tuning.
+        // The diff overlay uses additive blending so NaN→0 pixels (Track β's
+        // swap) are truly transparent — additive means "0 == contributes nothing",
+        // unlike alpha-blend which forces black over the base.
+
+        // BASE layer (sci, or diff as fallback).
+        const baseLayer = A.image(baseDef.url, {
+          name: baseDef.name,
+          colormap: baseDef.colormap,
+          stretch: STRETCH_CYCLE[baseDef.stretchIdx],
+          minCut: baseDef.minCut,
+          maxCut: baseDef.maxCut,
+          successCallback: (ra, dec, fov) => {
+            // Called when the FITS is parsed + centered — the safe time to set
+            // FoV. Re-assert explicitly to beat the WASM-init race.
+            if (origRA === null) { origRA = ra; origDec = dec; origFoV = fov || 0.864; }
+            try { aladin.gotoRaDec(ra, dec); } catch (_) {}
+            try { aladin.setFoV(0.864); } catch (_) {}
             applyLayerVisibility(baseKey);
             applyPixelatedRendering();
             window.setTimeout(applyPixelatedRendering, 200);
@@ -543,57 +554,61 @@
               aladin.on('zoomChanged', applyPixelatedRendering);
               aladin.on('positionChanged', applyPixelatedRendering);
             } catch (_) {}
-            // Now stack every other present overlay layer. displayFITS with a
-            // unique 5th-arg layerName calls setOverlayImageLayer(img, name),
-            // which pushes a NEW layer onto overlayLayers (rendered above base).
-            const next = pendingOverlays.shift();
-            if (next) addOverlay(next, ra, dec, FOV);
-            else finishLoad(ra, dec, FOV);
           },
-          (msg) => {
-            setStatus('<span class="err">displayFITS failed:</span> ' + (msg || '(no message)'), 'err');
+          errorCallback: (msg) => {
+            setStatus('<span class="err">Base FITS failed:</span> ' + (msg || '(no message)'), 'err');
           },
-          baseDef.layerName
-        );
+        });
+        aladin.setBaseImageLayer(baseLayer);
+        // setBaseImageLayer uses view.overlayLayers[0] (or a fresh uuid) as the
+        // name — resolve the actual name and stash it back so getLayer(baseKey)
+        // finds the layer. Prefer overlayLayers[0] (the base slot); fall back to
+        // the optimistic 'base-image' we set above.
+        try {
+          const realName = (aladin.view && aladin.view.overlayLayers && aladin.view.overlayLayers[0]) || baseDef.layerName;
+          baseDef.layerName = realName;
+        } catch (_) {}
 
-        function addOverlay(key, raFallback, decFallback, fovFallback) {
+        // OVERLAY layers (diff + templ, except base).
+        overlayKeys.forEach((key) => {
           const ld = LAYER_DEFS[key];
-          aladin.displayFITS(
-            ld.url,
-            {
-              name: ld.name,
-              colormap: ld.colormap,
-              stretch: STRETCH_CYCLE[ld.stretchIdx],
-              minCut: ld.minCut,
-              maxCut: ld.maxCut,
-            },
-            (ra, dec, FOV) => {
-              applyLayerVisibility(key);
-              applyPixelatedRendering();
-              const next = pendingOverlays.shift();
-              if (next) addOverlay(next, ra, dec, FOV);
-              else finishLoad(raFallback, decFallback, fovFallback);
-            },
-            (msg) => {
-              setStatus('<span class="err">Overlay ' + ld.name + ' failed:</span> ' + (msg || '(no message)'), 'err');
-              const next = pendingOverlays.shift();
-              if (next) addOverlay(next, raFallback, decFallback, fovFallback);
-              else finishLoad(raFallback, decFallback, fovFallback);
-            },
-            ld.layerName
-          );
-        }
-
-        function finishLoad(ra, dec, FOV) {
-          // Re-apply tuning for whichever layer is the edit target (so the diff's
-          // magma + cuts land on first paint) and make sure both visible layers
-          // have their opacity applied.
-          ['sci','diff','templ'].forEach((k) => {
-            if (LAYER_DEFS[k].present) applyLayerVisibility(k);
+          const layer = A.image(ld.url, {
+            name: ld.name,
+            colormap: ld.colormap,
+            stretch: STRETCH_CYCLE[ld.stretchIdx],
+            minCut: ld.minCut,
+            maxCut: ld.maxCut,
           });
+          aladin.addImageLayer(layer, ld.layerName);
+        });
+
+        // Post-registration layer config (deferred one tick so getImageLayer
+        // can resolve the freshly-registered layers): set additive blending on
+        // the diff overlay (NaN→0 transparency), and hide the template (blink
+        // layer, off by default).
+        window.setTimeout(() => {
+          if (LAYER_DEFS.diff.present && LAYER_DEFS.diff.key !== baseKey) {
+            const dl = getLayer('diff');
+            if (dl && typeof dl.setBlendingConfig === 'function') {
+              try { dl.setBlendingConfig(true); } catch (_) {}
+            }
+          }
+          if (LAYER_DEFS.templ.present && LAYER_DEFS.templ.key !== baseKey) {
+            const tl = getLayer('templ');
+            if (tl && typeof tl.setOpacity === 'function') {
+              try { tl.setOpacity(0); } catch (_) {}
+            }
+          }
+          // Re-apply per-layer visibility + the edit-target tuning so the
+          // diff's magma + cuts land on first paint.
+          ['sci','diff','templ'].forEach((k) => { if (LAYER_DEFS[k].present) applyLayerVisibility(k); });
           liveTune();
-          setStatus('<span class="ok">Loaded.</span> RA ' + ra.toFixed(4) + '&deg;, Dec ' + dec.toFixed(4) + '&deg; &middot; FoV ' + ((FOV||0).toFixed(3)) + '&deg;.&nbsp; Drag to pan, scroll or +/&minus; to zoom. Use <b>layers</b> to toggle opacity.', 'ok');
-        }
+          if (origRA !== null) {
+            setStatus('<span class="ok">Loaded.</span> RA ' + origRA.toFixed(4) + '&deg;, Dec ' + origDec.toFixed(4) + '&deg; &middot; FoV ' + (origFoV ? origFoV.toFixed(3) : '0.864') + '&deg;.&nbsp; Drag to pan, scroll or +/&minus; to zoom. Use <b>layers</b> to toggle opacity.', 'ok');
+          } else {
+            setStatus('<span class="ok">Loaded.</span> Drag to pan, scroll or +/&minus; to zoom. Use <b>layers</b> to toggle opacity.', 'ok');
+          }
+        }, 200);
       });
     }).catch(err => {
       setStatus('<span class="err">Aladin init failed:</span> ' + err, 'err');
