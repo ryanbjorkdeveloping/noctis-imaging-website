@@ -282,6 +282,15 @@ else
   echo "  ui/build_tracks.py missing — skipping BE5 overlay build."
 fi
 
+# 6. Phase 6 — sky-context JSON: named deep-sky objects near the ZTF field
+#    (SIMBAD cone search, baked at build time — no live external calls at
+#    view time, stays under the strict CSP). Non-fatal: the viewer's sky-
+#    context panel silently no-ops + shows its empty-state on a failed bake.
+echo "→ Baking sky-context JSON..."
+if .venv/bin/python ui/build_sky_context.py 2>&1; then :; else
+  echo "  WARN: sky-context bake failed; viewer will show empty sky-context panel (graceful)."
+fi
+
 echo "OK. UI assets ready. Start a server:"
 echo "  python3 -m http.server 8765 --directory ui"
 echo "  open http://localhost:8765/"
