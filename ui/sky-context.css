@@ -1,0 +1,172 @@
+/* ztf-sky-context: named deep-sky objects near the current view.
+ *
+ * Prefix: every selector is `ztf-sky-*` so we never clobber Aladin's, panel's,
+ * sidebar's, nearby's, or tracks's CSS. Dark-glass theme to match nearby.css
+ * (this panel mirrors the nearby bottom-right convention but sits bottom-LEFT
+ * so the two never overlap).
+ */
+
+.ztf-sky-panel {
+  position: fixed;
+  bottom: 14px;
+  left: 14px;
+  width: 240px;
+  max-height: 240px;
+  display: flex;
+  flex-direction: column;
+  background: rgba(20, 20, 28, 0.85);
+  color: rgba(255, 255, 255, 0.88);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 6px;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  font-size: 12px;
+  line-height: 1.35;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
+  z-index: 1000;
+  overflow: hidden;
+}
+
+.ztf-sky-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 6px 8px;
+  cursor: pointer;
+  user-select: none;
+  background: rgba(255, 255, 255, 0.04);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+}
+.ztf-sky-header:hover {
+  background: rgba(255, 255, 255, 0.08);
+}
+.ztf-sky-header:focus {
+  outline: 1px solid rgba(120, 170, 220, 0.6);
+  outline-offset: -1px;
+}
+
+.ztf-sky-header-left {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+.ztf-sky-count {
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ztf-sky-count-title {
+  font-size: 10.5px;
+  color: rgba(255, 255, 255, 0.55);
+  white-space: nowrap;
+}
+
+.ztf-sky-chevron {
+  font-size: 10px;
+  color: rgba(255, 255, 255, 0.6);
+  flex: 0 0 auto;
+}
+
+.ztf-sky-body {
+  overflow-y: auto;
+  flex: 1 1 auto;
+  padding: 4px 6px 2px 6px;
+}
+.ztf-sky-body--hidden {
+  display: none;
+}
+
+.ztf-sky-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.ztf-sky-empty {
+  color: rgba(255, 255, 255, 0.5);
+  font-style: italic;
+  padding: 8px 4px;
+  text-align: center;
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+.ztf-sky-row {
+  display: grid;
+  grid-template-columns: 1fr auto auto auto;
+  gap: 6px;
+  align-items: baseline;
+  padding: 4px 6px;
+  border-radius: 4px;
+  cursor: pointer;
+  border: 1px solid transparent;
+}
+.ztf-sky-row:hover {
+  background: rgba(255, 209, 102, 0.10);
+  border-color: rgba(255, 209, 102, 0.30);
+}
+.ztf-sky-row:hover .ztf-sky-name {
+  color: #ffd166;
+}
+.ztf-sky-row:focus {
+  outline: 1px solid rgba(120, 170, 220, 0.6);
+  outline-offset: -1px;
+}
+
+.ztf-sky-name {
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.92);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ztf-sky-otype {
+  font-size: 10px;
+  color: rgba(255, 255, 255, 0.55);
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.10);
+  border-radius: 3px;
+  padding: 1px 4px;
+  white-space: nowrap;
+}
+
+.ztf-sky-mag {
+  font-size: 10.5px;
+  color: rgba(255, 255, 255, 0.65);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.ztf-sky-row-dist {
+  font-size: 10px;
+  color: rgba(255, 255, 255, 0.45);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.ztf-sky-honesty {
+  color: rgba(255, 255, 255, 0.42);
+  font-size: 10px;
+  line-height: 1.4;
+  padding: 6px 6px 4px 6px;
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+  margin-top: 4px;
+}
+
+/* Scrollbar styling — match nearby.css for consistency */
+.ztf-sky-body::-webkit-scrollbar {
+  width: 6px;
+}
+.ztf-sky-body::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.18);
+  border-radius: 3px;
+}
+.ztf-sky-body::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.30);
+}
+.ztf-sky-body::-webkit-scrollbar-track {
+  background: transparent;
+}
