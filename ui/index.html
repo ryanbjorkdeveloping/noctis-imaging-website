@@ -311,6 +311,11 @@
       ld.cmapIdx = COLORMAP_CYCLE.indexOf(ld.colormap);
       if (ld.cmapIdx < 0) ld.cmapIdx = 0;
       ld.curCut = ld.cutSym;
+      // Initialize live state from defaults — applyLayerVisibility reads ld.visible
+      // / ld.opacity (NOT defaultVisible / defaultOpacity). Without this init the
+      // first call setOpacity(undefined) → NaN → 0, making every layer invisible.
+      ld.visible = (ld.defaultVisible !== undefined) ? ld.defaultVisible : true;
+      ld.opacity = (ld.defaultOpacity !== undefined) ? ld.defaultOpacity : 100;
     });
 
     let editTarget = 'sci';          // which layer the tune-panel knobs target
@@ -318,16 +323,31 @@
     let blinkTimer = null;
 
     // Resolve the aladin image-layer object for a layer key. The canonical v3.8.2
-    // API: layers are registered via setBaseImageLayer(layer) / addImageLayer(layer, name)
-    // using A.image(url, opts) as the factory. getImageLayer(name) then returns the
-    // layer object, which carries setOpacity / setColormap / setCuts / setBlendingConfig.
-    // The base layer's name is whatever view.overlayLayers[0] resolved to at registration
-    // time (setBaseImageLayer uses overlayLayers[0] || a fresh uuid); we stash the real
-    // name back into LAYER_DEFS.sci.layerName immediately after the call so getLayer works.
+    // API exposes getBaseImageLayer() and getOverlayImageLayer(name) on the PUBLIC
+    // aladin object — getImageLayer(name) is INTERNAL on `view` and not exposed.
+    // We register the base via setBaseImageLayer (name = overlayLayers[0] || uuid)
+    // and overlays via setOverlayImageLayer(layer, ourName). The base is fetched
+    // by getBaseImageLayer(); overlays by getOverlayImageLayer(ourName).
     function getLayer(key) {
       const ld = LAYER_DEFS[key];
-      if (!ld || !ld.present) return null;
-      try { return aladin.getImageLayer(ld.layerName); } catch (_) { return null; }
+      if (!ld || !ld.present || !aladin) return null;
+      try {
+        // The base key is whatever we registered first (sci present unless it
+        // was missing and diff became base). Detect base via overlayLayers[0]
+        // matching ld.layerName, else treat as overlay.
+        const overlay0 = (aladin.view && aladin.view.overlayLayers && aladin.view.overlayLayers[0]) || null;
+        if (ld.layerName === overlay0 && typeof aladin.getBaseImageLayer === 'function') {
+          return aladin.getBaseImageLayer();
+        }
+        if (typeof aladin.getOverlayImageLayer === 'function') {
+          return aladin.getOverlayImageLayer(ld.layerName);
+        }
+        // Defensive fallback: try the view-internal method (some v3.x forks expose it)
+        if (aladin.view && typeof aladin.view.getImageLayer === 'function') {
+          return aladin.view.getImageLayer(ld.layerName);
+        }
+        return null;
+      } catch (_) { return null; }
     }
 
     function applyLayerVisibility(key) {
@@ -526,13 +546,17 @@
         setStatus('Requesting FITS&hellip; (' + baseDef.url + ')');
 
         // --- Canonical 3-layer registration (v3.8.2) ---
-        // A.image(url, opts) builds a FITS image-layer object (createImageFITS).
-        //   setBaseImageLayer(layer) registers it as the base (replaces DSS2).
-        //   addImageLayer(layer, name) registers an additional overlay layer.
-        //   getImageLayer(name)         returns the layer object for live tuning.
-        // The diff overlay uses additive blending so NaN→0 pixels (Track β's
-        // swap) are truly transparent — additive means "0 == contributes nothing",
-        // unlike alpha-blend which forces black over the base.
+        // Public API (verified by live introspection on the B prototype):
+        //   A.image(url, opts)                    builds a FITS image-layer object
+        //   aladin.setBaseImageLayer(layer)       registers it as the base (replaces DSS2)
+        //   aladin.setOverlayImageLayer(layer,n)  registers an ADDITIONAL overlay layer
+        //   aladin.getBaseImageLayer()            fetch the base layer for live tuning
+        //   aladin.getOverlayImageLayer(name)     fetch an overlay layer for live tuning
+        // NOTE: there is NO public `addImageLayer` or `getImageLayer(name)` on the
+        //   live aladin instance — setOverlayImageLayer / getOverlayImageLayer are
+        //   the correct pair. The diff overlay uses additive blending so NaN→0
+        //   pixels (Track β's swap) are truly transparent — additive means
+        //   "0 == contributes nothing", unlike alpha-blend which forces black over the base.
 
         // BASE layer (sci, or diff as fallback).
         const baseLayer = A.image(baseDef.url, {
@@ -579,7 +603,22 @@
             minCut: ld.minCut,
             maxCut: ld.maxCut,
           });
-          aladin.addImageLayer(layer, ld.layerName);
+          aladin.setOverlayImageLayer(layer, ld.layerName);
+          // Additive blend so 0-pixels add nothing (transparent). The diff overlay
+          // is NaN/0-floored to sky level via build_change_overlay.py; here we make
+          // the rendering honor that — setBlendingConfig(true) on the actual layer.
+          try {
+            const real = aladin.getOverlayImageLayer(ld.layerName);
+            if (real && typeof real.setBlendingConfig === 'function') {
+              real.setBlendingConfig(true);
+              real.additiveBlending = true;
+            }
+          } catch (_) {}
+          // Opacity: clamp to layer-defined value once registered.
+          try {
+            const real = aladin.getOverlayImageLayer(ld.layerName);
+            if (real && typeof real.setOpacity === 'function') real.setOpacity(ld.opacity);
+          } catch (_) {}
         });
 
         // Post-registration layer config (deferred one tick so getImageLayer
