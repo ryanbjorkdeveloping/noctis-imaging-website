@@ -240,19 +240,51 @@
   <script src="tracks.js" charset="utf-8"></script>
   <!-- Phase 5 — Worker B: nearby-detections panel with zoom-dependent density reveal. -->
   <script src="nearby.js" charset="utf-8"></script>
+  <!-- Phase 6 — Worker A: HiPS survey picker (cycles Mellenger <-> DSS2color <-> 2MASScolor
+       via aladin.newImageSurvey at runtime). Loads AFTER aladin boots; waits for
+       __aladin via a poll. -->
+  <script src="hips-picker.js" charset="utf-8"></script>
+  <!-- Phase 6 — Worker B: sky-context panel (named deep-sky objects near the ZTF field,
+       from a baked JSON cache — no live external calls per the CSP). Click row flies
+       aladin there via the ztf:detection-navigate event. -->
+  <script src="sky-context.js" charset="utf-8"></script>
   <script>
-    // Phase 4 — 3-layer architecture.
-    //   BASE       = science frame (clean sky + real stars + honest noise)
-    //   OVERLAY    = official diff (colorized changes: bright = appeared, dark = faded)
-    //   BLINK      = deep template (multi-year co-add; off by default; blink comparator)
-    // All three are aladin image layers (the catalog overlay renders above them
-    // automatically — aladin's imageLayers and catalogLayers are separate stacks).
-    // Each layer has its own per-layer stretch/cmap/cut state, so tuning the diff
-    // (cuts ~5 sigma) does not corrupt the science frame's much wider dynamic range.
+    // Phase 6 — "looks like space" architecture.
+    //   BASE       = a real all-sky HiPS survey (P/Mellenger/color default — true
+    //                deep-color photographic sky, smooth WebGL2 pan/zoom through
+    //                tiled HEALPix: this is the YouTube-Short visual). The user can
+    //                pan anywhere on real sky; outside the ZTF field footprint,
+    //                only the HiPS shows.
+    //   OVERLAYS   = our 3 ZTF FITS frames (sci / diff / templ), registered as
+    //                overlays on top of the HiPS base. Each is restricted to its
+    //                own sky footprint (the WASM fitsrs core projects the FITS
+    //                WCS onto the HiPS grid) — so when the user zooms INTO the
+    //                ZTF field, our FITS slides in on top; elsewhere, real space.
+    //   BLINK      = deep template (multi-year co-add; off by default; blink
+    //                comparator swaps it with the science overlay).
+    // All three FITS are aladin image LAYERS; the catalog overlay renders above
+    // them automatically. Each FITS layer keeps its own stretch/cmap/cut state.
     const FITS_DIFF  = 'data/fits/change_overlay.fits';  // Phase 4: NaN-transparent + signed changes (built by build_change_overlay.py), falls back to tan.fits
     const FITS_DIFF_FALLBACK = 'data/fits/tan.fits';
     const FITS_SCI   = 'data/fits/sci_2018_tan.fits';
     const FITS_TEMPL = 'data/fits/template_tan.fits';
+
+    // HiPS survey base — the actual sky. Worker A (ui/hips-picker.js) cycles
+    // this at runtime via aladin.newImageSurvey(id); we just seed the default.
+    // P/Mellenger/color = all-sky color astrophotography mosaic (closest to the
+    // "smooth deep-color space zoom" visual). P/DSS2/color = the canonical
+    // digitized-Poss-plate false-color sky (Aladin's own default). P/2MASS/color
+    // = near-IR (dust-piercing, warm). All served from the CDS Alasky CDN — no
+    // local HiPS needed. Persisted choice lives in localStorage['ztf-hips-id'].
+    const HIPS_DEFS = {
+      'P/Mellenger/color': { name: 'Mellenger (color all-sky)',   bestFor: 'cinematic' },
+      'P/DSS2/color':      { name: 'DSS2 (color POSS plates)',    bestFor: 'canonical' },
+      'P/2MASS/color':      { name: '2MASS (near-IR all-sky)',     bestFor: 'dust-piercing' },
+    };
+    const HIPS_DEFAULT_ID = 'P/Mellenger/color';
+    const HIPS_FALLBACK_ID = 'P/DSS2/color';   // canonical; guaranteed available on every CDS node
+    window.__HIPS_DEFS = HIPS_DEFS;
+    window.__HIPS_DEFAULT_ID = HIPS_DEFAULT_ID;
     const status = document.getElementById('status');
     let aladin = null;             // assigned inside A.init; null until then
 
@@ -279,27 +311,37 @@
     // it renders pure black; sources spread from ~15 (faint, ~Q90) → ~1750
     // (Q99) → ~60k (saturated). Cut [0..1500] makes Q99+ sources saturate to
     // white; faint sources land in gradient; sky stays pure black.
+    //
+    // Phase 6: under the HiPS-base architecture, ALL three FITS are OVERLAYS
+    // (restricted to the ZTF footprint). isBase=false for every one — the
+    // base is the HiPS survey (registered first in A.init below). The "base
+    // layer" fallback (when both sci AND diff FITS are missing) is handled by
+    // leaving Aladin's default HiPS loaded; we never demote a FITS to base.
     const LAYER_DEFS = {
       sci: {
-        key: 'sci', layerName: 'base-sci', name: 'ZTF science 2018-03-22',
+        key: 'sci', layerName: 'overlay-sci', name: 'ZTF science 2018-03-22',
         url: FITS_SCI, defaultVisible: true, defaultOpacity: 100,
         colormap: 'grayscale', stretch: 'linear',
         minCut: 0, maxCut: 1500, cutSym: 0, noiseSigma: 8,
-        present: true,
+        isBase: false, present: true,
       },
       diff: {
-        key: 'diff', layerName: 'base-diff', name: 'ZTF diff 2020-05-18 (changes)',
-        url: FITS_DIFF, defaultVisible: true, defaultOpacity: 65,
+        key: 'diff', layerName: 'overlay-diff', name: 'ZTF diff 2020-05-18 (changes)',
+        url: FITS_DIFF, defaultVisible: true, defaultOpacity: 55,
+        // Lower opacity than the Phase-4 single-FITS-base era: the diff is now
+        // a HIGHLIGHT layer over a real photographic sky, so the underlying HiPS
+        // sky must remain visible — 55 (not 65) keeps the changes readable while
+        // letting real-space stars show through at the noise band.
         colormap: 'magma', stretch: 'linear',
         minCut: -30, maxCut: 30, cutSym: 30, noiseSigma: 6,
-        present: true,
+        isBase: false, present: true,
       },
       templ: {
-        key: 'templ', layerName: 'blink-templ', name: 'ZTF template (deep co-add)',
+        key: 'templ', layerName: 'overlay-templ', name: 'ZTF template (deep co-add)',
         url: FITS_TEMPL, defaultVisible: false, defaultOpacity: 100,
         colormap: 'grayscale', stretch: 'linear',
         minCut: 0, maxCut: 2500, cutSym: 0, noiseSigma: 4,
-        present: true,
+        isBase: false, present: true,
       },
     };
     // Live per-layer tuning state (mutated by the toolbar buttons + the tune panel).
@@ -322,23 +364,16 @@
     let origRA = null, origDec = null, origFoV = null;
     let blinkTimer = null;
 
-    // Resolve the aladin image-layer object for a layer key. The canonical v3.8.2
-    // API exposes getBaseImageLayer() and getOverlayImageLayer(name) on the PUBLIC
-    // aladin object — getImageLayer(name) is INTERNAL on `view` and not exposed.
-    // We register the base via setBaseImageLayer (name = overlayLayers[0] || uuid)
-    // and overlays via setOverlayImageLayer(layer, ourName). The base is fetched
-    // by getBaseImageLayer(); overlays by getOverlayImageLayer(ourName).
+    // Resolve the aladin image-layer object for a layer key. Phase 6: under the
+    // HiPS-base architecture, EVERY FITS layer is an overlay — call
+    // aladin.getOverlayImageLayer(name). The base is the HiPS survey itself
+    // (aladin.getBaseImageLayer), but we never need to tune the HiPS base's
+    // cuts/colormap (it's a tiled survey, not a single FITS) — so getLayer
+    // always returns the overlay handle.
     function getLayer(key) {
       const ld = LAYER_DEFS[key];
       if (!ld || !ld.present || !aladin) return null;
       try {
-        // The base key is whatever we registered first (sci present unless it
-        // was missing and diff became base). Detect base via overlayLayers[0]
-        // matching ld.layerName, else treat as overlay.
-        const overlay0 = (aladin.view && aladin.view.overlayLayers && aladin.view.overlayLayers[0]) || null;
-        if (ld.layerName === overlay0 && typeof aladin.getBaseImageLayer === 'function') {
-          return aladin.getBaseImageLayer();
-        }
         if (typeof aladin.getOverlayImageLayer === 'function') {
           return aladin.getOverlayImageLayer(ld.layerName);
         }
@@ -474,17 +509,31 @@
     }
 
     A.init.then(() => {
-      // Canonical v3.8.2 init. We deliberately do NOT pass `survey:` — there is
-      // no `survey:'none'` support, so Aladin auto-loads its `P/DSS2/color`
-      // default. We IMMEDIATELY replace it with setBaseImageLayer(sciLayer) in
-      // the init callback (a frame or two of DSS2 grey is acceptable; our FITS
-      // then takes over the base slot). The FoV set races WASM init, so we set
-      // it via the init option AND retry inside the sci layer's successCallback
-      // AND again on two setTimeout fallbacks (defensive against the race).
+      // Phase 6 canonical init: HiPS survey as the BASE (real all-sky sky —
+      // smooth tiled WebGL2 pan/zoom anywhere, the YouTube-Short visual),
+      // then our 3 ZTF FITS frames as OVERLAYS restricted to the ZTF footprint.
+      //
+      // Boot opts: we name the default HiPS survey up front (Aladin's `survey:`
+      // opt) so the user sees real space the instant the viewer loads. Then we
+      // add the FITS overlays on top. The FoV set races WASM init, so we set it
+      // via the init option AND retry inside the sci layer's successCallback AND
+      // on two setTimeout fallbacks (defensive against the race).
+      const persistedHipsId = (function () {
+        try { return localStorage.getItem('ztf-hips-id') || HIPS_DEFAULT_ID; }
+        catch (_) { return HIPS_DEFAULT_ID; }
+      })();
+      // Hard guard: if the persisted ID isn't in HIPS_DEFS, the picker's keys
+      // wouldn't match the actual loaded survey — fall back to the canonical.
+      const bootHipsId = HIPS_DEFS[persistedHipsId] ? persistedHipsId : HIPS_DEFAULT_ID;
+
       aladin = A.aladin('#aladin-lite-container', {
-        projection: 'TAN',       // RA---TAN/DEC--TAN — matches the FITS WCS, flat undistorted chip
-        target: '149.834 2.133', // space-separated ra dec; gotoObject at init
-        fov: 0.864,              // ~the ZTF chip FoV; re-asserted in successCallback below
+        survey: bootHipsId,         // THE base — real sky, overridden at runtime by Worker A's hips-picker
+        projection: 'TAN',          // RA---TAN/DEC--TAN — matches the FITS WCS, flat undistorted chip
+        target: '149.834 2.133',    // space-separated ra dec; the ZTF field center
+        fov: 3.0,                   // Phase 6: start WIDE so the user sees real all-sky at boot,
+                                    // then we fly INTO the ZTF field once FITS layers land (see
+                                    // the sci successCallback: gotoRaDec + setFoV(0.864)). Lands on
+                                    // "real space" then a smooth zoom reveals our cutouts.
         cooFrame: 'ICRS',
         showReticle: true,
         showCooGrid: true,
@@ -494,19 +543,19 @@
       });
       window.__aladin = aladin;
       window.A = A;
+      window.__bootHipsId = bootHipsId;   // picker reads this for its initial radio state
 
-      // Defensive FoV retry — the init-time `fov: 0.864` can be reset by later
+      // Defensive FoV retry — the init-time `fov: 3.0` can be reset by later
       // WASM-init bookkeeping; re-assert it after the event loop + at 1.5 s.
-      window.setTimeout(() => { try { aladin.setFoV(0.864); } catch (_) {} }, 500);
-      window.setTimeout(() => { try { aladin.setFoV(0.864); } catch (_) {} }, 1500);
+      window.setTimeout(() => { try { aladin.setFoV(3.0); } catch (_) {} }, 500);
+      window.setTimeout(() => { try { aladin.setFoV(3.0); } catch (_) {} }, 1500);
 
-      // HEAD-probe all three layer FITS so the fallback path can demote the
-      // science frame to "absent" and make the diff the base layer. Also probe
-      // FITS_DIFF first: if Phase 4's pre-computed change-overlay is missing,
-      // fall back to the raw tan.fits difference so the viewer always has
-      // *something* to show as the overlay. The probe is cheap (no body fetch)
+      // HEAD-probe all three layer FITS so the fallback path can hide a missing
+      // layer row. Also probe FITS_DIFF first: if Phase 4's pre-computed
+      // change-overlay is missing, fall back to the raw tan.fits difference so
+      // the overlay layer still has content. The probe is cheap (no body fetch)
       // and lets the layer rows render correctly BEFORE the A.image() factory
-      // calls pick a base layer.
+      // calls list the overlays.
       Promise.all([
         fetch(FITS_DIFF,  { method: 'HEAD' }).then((r) => r.ok, () => false),
         fetch(FITS_SCI,   { method: 'HEAD' }).then((r) => r.ok, () => false),
@@ -522,79 +571,51 @@
             '<b>Change-overlay missing.</b> Falling back to the raw difference. ' +
             'Re-run <code>bash ui/bootstrap.sh</code> to build <code>change_overlay.fits</code>.';
         }
+        // Missing-FITS handling under the HiPS-base architecture: the BASE stays
+        // the HiPS sky (we never demote a FITS to base, because the HiPS IS the
+        // honest all-sky base). We just mark the overlay absent and let
+        // buildLayerRows hide its row. The viewer is still usable with only the
+        // HiPS sky + whichever FITS are present (e.g. only the diff overlay if
+        // sci+templ are absent).
         if (!sciOk)   LAYER_DEFS.sci.present   = false;
         if (!templOk) LAYER_DEFS.templ.present = false;
-
-        if (!LAYER_DEFS.sci.present) {
-          // Fallback: diff becomes the BASE layer. Surface the warning to the
-          // user so they know the science frame was never repro'ed by bootstrap.
+        if (!sciOk && !diffOk) {
+          // Both sci AND diff missing — the ZTF footprint is just empty real
+          // sky (HiPS). Surfaces the warning; user can rebuild.
           document.getElementById('layers-fallback-warn').style.display = 'block';
           document.getElementById('layers-fallback-warn').innerHTML =
-            '<b>Science frame missing.</b> Showing the diff as the base layer. ' +
-            'Re-run <code>bash ui/bootstrap.sh</code> to build <code>sci_2018_tan.fits</code>.';
-          editTarget = 'diff';
+            '<b>Both ZTF FITS layers missing.</b> Showing only the real-sky HiPS base. ' +
+            'Re-run <code>bash ui/bootstrap.sh</code> to build the cutout FITS.';
         }
 
-        const baseKey = LAYER_DEFS.sci.present ? 'sci' : 'diff';
-        LAYER_DEFS[baseKey].layerName = 'base-image';
-        const overlayKeys = ['diff','sci','templ'].filter((k) => LAYER_DEFS[k].present && k !== baseKey);
+        // Every present FITS is an overlay restricted to its footprint.
+        const overlayKeys = ['sci','diff','templ'].filter((k) => LAYER_DEFS[k].present);
         overlayKeys.forEach((k) => { LAYER_DEFS[k].layerName = 'overlay-' + k; });
 
         buildLayerRows();
 
-        const baseDef = LAYER_DEFS[baseKey];
-        setStatus('Requesting FITS&hellip; (' + baseDef.url + ')');
+        setStatus('Loading HiPS sky base (' + bootHipsId + ') + ZTF FITS overlays&hellip;');
 
-        // --- Canonical 3-layer registration (v3.8.2) ---
-        // Public API (verified by live introspection on the B prototype):
-        //   A.image(url, opts)                    builds a FITS image-layer object
-        //   aladin.setBaseImageLayer(layer)       registers it as the base (replaces DSS2)
-        //   aladin.setOverlayImageLayer(layer,n)  registers an ADDITIONAL overlay layer
-        //   aladin.getBaseImageLayer()            fetch the base layer for live tuning
-        //   aladin.getOverlayImageLayer(name)     fetch an overlay layer for live tuning
-        // NOTE: there is NO public `addImageLayer` or `getImageLayer(name)` on the
-        //   live aladin instance — setOverlayImageLayer / getOverlayImageLayer are
-        //   the correct pair. The diff overlay uses additive blending so NaN→0
-        //   pixels (Track β's swap) are truly transparent — additive means
-        //   "0 == contributes nothing", unlike alpha-blend which forces black over the base.
+        // --- Canonical Phase-6 registration (v3.8.2) ---
+        //   aladin already has the HiPS survey as its base from the boot
+        //   `survey:` opt above (Aladin fetches HiPS tiles lazily from the CDS
+        //   Alasky CDN as the FoV changes). We do NOT call setBaseImageLayer
+        //   for a FITS — the base stays HiPS. For every present ZTF FITS we
+        //   register an overlay via:
+        //     A.image(url, opts)                    builds a FITS image-layer object
+        //     aladin.setOverlayImageLayer(layer,n)  registers it as an ADDITIONAL overlay
+        //     aladin.getOverlayImageLayer(name)    fetch it for live tuning
+        //   Each overlay is automatically restricted to its FITS footprint by
+        //   the WASM fitsrs core (it projects the FITS WCS onto the HEALPix
+        //   grid; outside the footprint, the HiPS base shows through).
+        //   The diff overlay uses additive blending so NaN/0 pixels (Track β's
+        //   swap) are truly transparent — additive means "0 == contributes
+        //   nothing", unlike alpha-blend which would force black over the sky.
 
-        // BASE layer (sci, or diff as fallback).
-        const baseLayer = A.image(baseDef.url, {
-          name: baseDef.name,
-          colormap: baseDef.colormap,
-          stretch: STRETCH_CYCLE[baseDef.stretchIdx],
-          minCut: baseDef.minCut,
-          maxCut: baseDef.maxCut,
-          successCallback: (ra, dec, fov) => {
-            // Called when the FITS is parsed + centered — the safe time to set
-            // FoV. Re-assert explicitly to beat the WASM-init race.
-            if (origRA === null) { origRA = ra; origDec = dec; origFoV = fov || 0.864; }
-            try { aladin.gotoRaDec(ra, dec); } catch (_) {}
-            try { aladin.setFoV(0.864); } catch (_) {}
-            applyLayerVisibility(baseKey);
-            applyPixelatedRendering();
-            window.setTimeout(applyPixelatedRendering, 200);
-            try {
-              aladin.on('zoomChanged', applyPixelatedRendering);
-              aladin.on('positionChanged', applyPixelatedRendering);
-            } catch (_) {}
-          },
-          errorCallback: (msg) => {
-            setStatus('<span class="err">Base FITS failed:</span> ' + (msg || '(no message)'), 'err');
-          },
-        });
-        aladin.setBaseImageLayer(baseLayer);
-        // setBaseImageLayer uses view.overlayLayers[0] (or a fresh uuid) as the
-        // name — resolve the actual name and stash it back so getLayer(baseKey)
-        // finds the layer. Prefer overlayLayers[0] (the base slot); fall back to
-        // the optimistic 'base-image' we set above.
-        try {
-          const realName = (aladin.view && aladin.view.overlayLayers && aladin.view.overlayLayers[0]) || baseDef.layerName;
-          baseDef.layerName = realName;
-        } catch (_) {}
-
-        // OVERLAY layers (diff + templ, except base).
-        overlayKeys.forEach((key) => {
+        // OVERLAY layers (every present FITS — sci first so it lands just above
+        // the HiPS base, then diff on top of sci, then templ as the blink layer).
+        let sciDidLoad = false;   // for the boot-time fly-to-ZTF trigger
+        overlayKeys.forEach((key, idx) => {
           const ld = LAYER_DEFS[key];
           const layer = A.image(ld.url, {
             name: ld.name,
@@ -602,11 +623,35 @@
             stretch: STRETCH_CYCLE[ld.stretchIdx],
             minCut: ld.minCut,
             maxCut: ld.maxCut,
+            // successCallback fires when the FITS is parsed + centered. We use
+            // it on the SCI layer (the ZTF field reference) to fly the view from
+            // the wide boot FoV (3°) into the ZTF chip FoV (0.864°) — the
+            // "smooth zoom into the field" cinematic.
+            successCallback: (ra, dec, fov) => {
+              if (ld.key === 'sci' && !sciDidLoad) {
+                sciDidLoad = true;
+                if (origRA === null) { origRA = ra; origDec = dec; origFoV = 0.864; }
+                try { aladin.gotoRaDec(ra, dec); } catch (_) {}
+                try { aladin.setFoV(0.864); } catch (_) {}
+              }
+              applyLayerVisibility(ld.key);
+              applyPixelatedRendering();
+              window.setTimeout(applyPixelatedRendering, 200);
+              try {
+                aladin.on('zoomChanged', applyPixelatedRendering);
+                aladin.on('positionChanged', applyPixelatedRendering);
+              } catch (_) {}
+            },
+            errorCallback: (msg) => {
+              setStatus('<span class="err">FITS overlay ' + ld.key + ' failed:</span> ' + (msg || '(no message)'), 'err');
+            },
           });
           aladin.setOverlayImageLayer(layer, ld.layerName);
-          // Additive blend so 0-pixels add nothing (transparent). The diff overlay
-          // is NaN/0-floored to sky level via build_change_overlay.py; here we make
-          // the rendering honor that — setBlendingConfig(true) on the actual layer.
+          // Additive blend so 0-pixels add nothing (transparent). The diff
+          // overlay is NaN/0-floored via build_change_overlay.py; the sci/templ
+          // overlays map their [0..1500]+ sky to colormap(0)=black which under
+          // additive IS transparent — so the HiPS sky shows through the sci's
+          // noise band too (sources add on top of real-space stars).
           try {
             const real = aladin.getOverlayImageLayer(ld.layerName);
             if (real && typeof real.setBlendingConfig === 'function') {
@@ -621,31 +666,31 @@
           } catch (_) {}
         });
 
-        // Post-registration layer config (deferred one tick so getImageLayer
-        // can resolve the freshly-registered layers): set additive blending on
-        // the diff overlay (NaN→0 transparency), and hide the template (blink
-        // layer, off by default).
+        // If sci never loads (missing or slow), still fly into the ZTF field
+        // after a 2.5 s safety timer so the wide 3° boot FoV doesn't strand
+        // the user on "all sky" forever.
+        if (LAYER_DEFS.sci.present) {
+          window.setTimeout(() => {
+            if (!sciDidLoad) {
+              sciDidLoad = true;
+              if (origRA === null) { origRA = 149.834; origDec = 2.133; origFoV = 0.864; }
+              try { aladin.gotoRaDec(149.834, 2.133); } catch (_) {}
+              try { aladin.setFoV(0.864); } catch (_) {}
+            }
+          }, 2500);
+        }
+
+        // Post-registration layer config (deferred one tick so getOverlayImageLayer
+        // can resolve the freshly-registered overlays): re-apply per-layer
+        // visibility + the edit-target tuning so the diff's magma + cuts land
+        // on first paint.
         window.setTimeout(() => {
-          if (LAYER_DEFS.diff.present && LAYER_DEFS.diff.key !== baseKey) {
-            const dl = getLayer('diff');
-            if (dl && typeof dl.setBlendingConfig === 'function') {
-              try { dl.setBlendingConfig(true); } catch (_) {}
-            }
-          }
-          if (LAYER_DEFS.templ.present && LAYER_DEFS.templ.key !== baseKey) {
-            const tl = getLayer('templ');
-            if (tl && typeof tl.setOpacity === 'function') {
-              try { tl.setOpacity(0); } catch (_) {}
-            }
-          }
-          // Re-apply per-layer visibility + the edit-target tuning so the
-          // diff's magma + cuts land on first paint.
           ['sci','diff','templ'].forEach((k) => { if (LAYER_DEFS[k].present) applyLayerVisibility(k); });
           liveTune();
           if (origRA !== null) {
-            setStatus('<span class="ok">Loaded.</span> RA ' + origRA.toFixed(4) + '&deg;, Dec ' + origDec.toFixed(4) + '&deg; &middot; FoV ' + (origFoV ? origFoV.toFixed(3) : '0.864') + '&deg;.&nbsp; Drag to pan, scroll or +/&minus; to zoom. Use <b>layers</b> to toggle opacity.', 'ok');
+            setStatus('<span class="ok">Loaded.</span> RA ' + origRA.toFixed(4) + '&deg;, Dec ' + origDec.toFixed(4) + '&deg; &middot; FoV ' + (origFoV ? origFoV.toFixed(3) : '0.864') + '&deg;.&nbsp; Real-sky base: ' + bootHipsId + '. Drag to pan, scroll or +/&minus; to zoom OUT to see the whole sky. Use <b>layers</b> to toggle opacity.', 'ok');
           } else {
-            setStatus('<span class="ok">Loaded.</span> Drag to pan, scroll or +/&minus; to zoom. Use <b>layers</b> to toggle opacity.', 'ok');
+            setStatus('<span class="ok">Loaded.</span> Real-sky base: ' + bootHipsId + '. Drag to pan, scroll or +/&minus; to zoom OUT to see the whole sky. Use <b>layers</b> to toggle opacity.', 'ok');
           }
         }, 200);
       });
