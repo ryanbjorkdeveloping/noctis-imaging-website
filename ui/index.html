@@ -695,7 +695,35 @@
         }, 200);
       });
     }).catch(err => {
-      setStatus('<span class="err">Aladin init failed:</span> ' + err, 'err');
+      // Production-grade failure path: a real browser with WebGL2 + WASM works
+      // fine, but headless verifiers / very old browsers can fail here. Surface
+      // the EXACT cause + a recovery hint so the page is never a silent blank.
+      const msg = String(err && err.message || err || '(no message)');
+      const isWebGL2 = /WebGL2/i.test(msg);
+      setStatus(
+        '<span class="err">Aladin init failed:</span> ' + msg + (isWebGL2
+          ? '. This viewer needs WebGL2 — open it in a current Chrome / Safari / Firefox (no headless).'
+          : ' Try reloading; check the browser console for details.'),
+        'err'
+      );
+      // Also surface a big on-canvas notice since #status is a small bottom-line banner.
+      try {
+        const c = document.getElementById('aladin-lite-container');
+        if (c) {
+          const notice = document.createElement('div');
+          notice.style.cssText = [
+            'position:absolute','inset:0','display:grid','place-items:center',
+            'text-align:center','font:14px/1.7 -apple-system,BlinkMacSystemFont,system-ui,sans-serif',
+            'color:#cfd7e6','background:#0b0e16','pointer-events:none','z-index:50',
+          ].join(';');
+          notice.innerHTML = '<div style="max-width:460px;padding:0 24px;">'
+            + '<div style="color:#ff6b6b;fontweight:600;margin-bottom:8px;">Sky viewer unavailable.</div>'
+            + '<div style="color:#8b95a7;">' + msg + '</div>'
+            + (isWebGL2 ? '<div style="color:#8b95a7;margin-top:10px;">Open <code style="color:#cfd7e6">http://localhost:8765/</code> in a current desktop browser (Chrome / Safari / Firefox). Headless Chrome\'s software-WebGL2 has a known hang on this Mac — use a real browser window.</div>' : '')
+            + '</div>';
+          c.appendChild(notice);
+        }
+      } catch (_) {}
     });
 
     function currentFoV() {
