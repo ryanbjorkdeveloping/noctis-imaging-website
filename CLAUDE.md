@@ -2197,7 +2197,9 @@ A research agent ran primary-source lookups to decide FITS-in-the-browser method
 ui/
 ├── index.html               # the page: boots Aladin Lite + calls displayFITS() on the .fits.fz; <script>s catalog-overlay.js + panel.js
 ├── bootstrap.sh              # fetch vendored aladin.js + copy FITS/catalog into ui/data/ (gitignored assets)
-├── catalog-overlay.js        # Worker F2: parses 2 .ecsv, joins on row_id, builds 4 Aladin catalogs (sign × braai_pass), hover tooltip, click → emit CustomEvent
+├── build_color_layers.py     # Phase 7: deep per-band ZTF stacks (30 zr + 29 zg, common MAGZP, median, TAN grid) → deep_{r,g}_tan.fits; photometry PRESERVED (SKYMU/SKYSIG/SKYMODE), 128px NaN edge mask
+├── catalog-overlay.js        # parses 2 .ecsv, joins on row_id → ONE Aladin catalog with a custom per-source canvas draw (Phase 7; the old 4-catalog sign×braai_pass split is gone), hover tooltip, click → emit CustomEvent
+├── overlay-emphasis.css      # Phase 7: reticle + emphasis-pill styling (ztf-* prefixed)
 ├── panel.js                  # Worker F3: listens for `ztf:detection-click` event, slides in right drawer with 1x3 tinted triplet + verdict
 ├── panel.css                 # Worker F3: the drawer styling (ztf-panel-* prefixes to not clobber Aladin CSS)
 ├── vendor/aladin/aladin.js   # Aladin Lite v3 vendored locally (~1.8 MB, inlined WASM) — gitignored; fetched by bootstrap.sh
@@ -2231,9 +2233,14 @@ python3 -m http.server 8765 --directory ui      # serve (file:// won't work — 
 - **`ui/catalog-overlay.js`** (Worker F2, committed at `d8d4472`): single IIFE, ~388 lines:
   - Tiny ECSV parser (~30 lines, pure JS, no library); reads BOTH `stage3_catalog.ecsv` and `verdicts_2020_native.ecsv`,
     joins on `row_id` (= stamp basename sans `.npy`).
-  - Builds 4 Aladin catalogs keyed by `(sign × braai_pass)` since **the aladin v3 `A.catalog` constructor
-    does NOT support per-source color/size** (verified by source-reading `ui/vendor/aladin/aladin.js`); the
-    4-catalog split achieves the sign-color + braai_pass-size-double using only documented static knobs.
+  - ~~Builds 4 Aladin catalogs keyed by `(sign × braai_pass)` since the aladin v3 `A.catalog` constructor
+    does NOT support per-source color/size.~~ **CORRECTED 2026-08-03 — that claim was WRONG.** Aladin
+    v3.8.2 DOES support per-source styling: the catalog constructor ends in `updateShape()`, which promotes
+    a **function-valued `shape`** to `shapeFn` (setting `_shapeOperatesOnCtx` when arity > 1), and
+    `drawSource()` then routes every source through `shapeFn(source, ctx, viewParams)`. Phase 7 collapsed
+    the 4-catalog workaround into **ONE catalog with a custom canvas draw**. Hit-testing is a ±5px
+    `objLookup` box around the source centre, independent of `sourceSize` and of the draw fn, so custom
+    drawing cannot break hover/click.
   - `aladin.on('objectHovered', ...)` anchors tooltip content; a separate `pointermove` window listener
     positions the tooltip near the cursor (Aladin's `objectHovered` second arg is view-space coords, not
     DOM `MouseEvent`, so it lacks `clientX/Y`).
@@ -2408,10 +2415,14 @@ Single new `<script src="nearby.js" charset="utf-8"></script>` line below `track
 1. **The blind-hunt honesty panel** — field 518 hunt: 19 candidates → 16 flagged "novel" per-detection → 0 after linking. Shows the detector-correctly-finds-nothing story. Queued Phase 6.
 2. **Context layer** — recovered NEAs vs known NEA populations (rate, magnitude scatter).
 3. **A real row-thumbnail in the sidebar row itself** (currently row-click → drawer). The "Full table + thumb preview" sidebar choice is still on the shelf.
-4. **Headless render screenshot of the Phase-5 black-sky + nearby panel** — Chrome `--headless=new --screenshot`
-   hung the process open on this machine; static verification (asset 200s + `node --check` + contract greps +
-   served-HTML LAYER_DEFS inspection) was used instead. A future render probe could confirm the visual black-sky
-   effect and the nearby panel populating on zoom.
+4. ~~**Headless render screenshot** — Chrome `--headless=new --screenshot` hung the process open on this
+   machine, so static verification was used instead.~~ **RESOLVED 2026-08-03: headless Chrome WORKS here.**
+   The hang is specific to the one-shot `--screenshot` flag. Drive it over **CDP** instead: launch with
+   `--headless=new --remote-debugging-port=N --remote-allow-origins=*` (the allow-origins flag is REQUIRED
+   or the WebSocket handshake 403s) plus `--enable-unsafe-swiftshader --use-gl=angle` for software WebGL2,
+   then talk to it with `websocket-client` (already in `.venv`). This is how Phase 7 was verified — screenshots
+   + pixel statistics. **Prefer this to static verification for anything visual**; Phase 7 found three real
+   defects (grey sky floor, colour fog, panel overlap) that every static check passed clean.
 
 ## Results UI — Phase 5+ (WORKING — build-time strip of empty-sky noise, recalibrated display cuts)
 
@@ -2474,6 +2485,124 @@ percentiles in the non-zero distribution).
 - All JS bundles, contract greps, asset 200s verified unchanged.
 
 ---
+
+## Results UI — Phase 7 (WORKING — two-band colour composite, asinh, smooth zoom, black sky)
+
+**The user ask (2026-08-03):** make the displayed FITS look like the Vera Rubin Observatory SkyViewer —
+a deep, smooth, colourful sky you can browse — while still cleanly showing the detector working. Built by
+an agentic orchestration: 1 read-only research agent + 3 parallel build agents (2 in isolated worktrees) +
+main-thread integration, measurement and fixes.
+
+**User decisions (asked up front, they changed the fan-out):** (1) download a second ZTF band for REAL
+colour rather than polishing monochrome; (2) detections subtle by default with a toggleable emphasis, so
+the photographic sky is the hero.
+
+### The three gaps vs the reference, and what actually closed each
+1. **No colour** — we only had `zr` on disk. Fixed by downloading `zg` and compositing (Track D + V).
+2. **No faint structure** — Phase 5+ hard-clipped the ±2σ noise band to exactly 0 at build time, leaving
+   `sci_2018_tan.fits` **96.5% exactly-zero pixels**. That deletes the faint end an asinh stretch needs.
+   Fixed by stacking deep WITHOUT stripping and moving the black point to DISPLAY time.
+3. **Blocky zoom** — turned out NOT to be the CSS rule everyone assumed (see the trap below).
+
+### `ui/build_color_layers.py` (Track D) — deep per-band stacks
+Build-time script producing the colour channels on the SHARED TAN grid.
+- **r-band:** 30 sharpest clean local `zr` epochs (seeing 1.28–1.59"). **g-band:** 29 of the 30 sharpest
+  clean `zg` epochs (1.59–2.00"; one row IRSA never served — the script retries stragglers once and stacks
+  what arrived rather than failing on a dropout).
+- All frames rescaled to a common `MAGZP=26.0` BEFORE stacking, so `g−r` is physically meaningful; median
+  stack; reprojected onto the `sci_2018_tan.fits` grid; float32.
+- **Photometry PRESERVED — no noise strip.** Real sky stats recorded as `SKYMU`/`SKYSIG`/`SKYMODE='measured'`
+  (+`NFRAMES`, `FILTER`, `MAGZP`, `SEEMIN/MAX`) so the viewer sets an honest display black point instead of
+  destroying data at build time. Measured: r `SKYMU=255.52 SKYSIG=3.46`, g `SKYMU=141.59 SKYSIG=2.12` —
+  2–3.6× quieter than the single-epoch sky (7.685), which is what gives asinh something to work with.
+- `EDGE_MASK_PX=128` NaN border — stack coverage thins at the frame edge leaving a bright rim (**measured
+  97 bad columns right + 21 bad rows bottom** on r, median ~790 vs a 255 sky) that rendered as a glowing
+  orange band in the viewer. NaN not crop, so every band keeps the shared grid; Aladin draws NaN transparent.
+- Re-run: `.venv/bin/python ui/build_color_layers.py [--force] [--bands r,g] [-n 30]`. Idempotent; frames
+  cached, so `--force` re-stacks in ~12 min with no download.
+- **Colour is REAL, verified not a tint:** bands correlate at 0.874 (same sky) but carry **σ=0.192 dex of
+  per-source scatter in the r/g flux ratio** (~0.48 mag of genuine g−r spread) over 110k bright pixels. A
+  rescaled copy would give zero scatter.
+- **Honest caveat: NO PSF matching.** ZTF g is intrinsically blurrier than r (1.59–2.00" vs 1.28–1.59"),
+  so point sources are slightly broader in the blue channel.
+
+### `ui/index.html` (Track V) — the render pipeline
+- **Colour via ADDITIVE BLENDING, not an RGB cube.** A 3-plane `NAXIS3` FITS will NOT load (the Rust/WASM
+  `fitsrs` core parses 2D image HDUs only). Instead register ramps at runtime with
+  `aladin.addColormap(name, ['black', hue])` and set `imageLayer.setBlendingConfig(true)` (→
+  `gl.blendFunc(SRC_ALPHA, ONE)`). Ramps: `ztf-r-band` black→#ff7d3c, `ztf-g-band` black→#3c96ff,
+  `ztf-change` a 5-stop diverging ramp. The synthetic green is SPLIT across both ramps, so a source bright
+  in both bands sums toward white while a single-band source stays honestly orange or blue.
+- **Labelled in-UI as two-band synthetic colour, ZTF not Rubin, "not three real filters."**
+- **asinh** is the default stretch for all sky layers. Cuts settled: r `265.9…1293.8` (SKYMU+3σ…+300σ),
+  g `148.0…778.3`, diff `±30`. Same sigma multiples in both channels is what keeps colour neutral.
+- **Local HiPS is a DEAD END here** — Aladin can *load* one from a URL, but generating tiles needs Java
+  `hipsgen` and there is no Java runtime on this machine (no pure-Python generator exists). Do not retry it.
+
+### FOUR TRAPS — each cost real time, each was found only by MEASURING
+1. **`fitsrs` CLOBBERS your cuts.** It installs its own auto-cuts when FITS parsing completes, overwriting
+   whatever `A.image()`/`displayFITS` was given. This — not the black-point value — was the dominant cause
+   of the colour fog. **Apply cuts in each layer's `successCallback`.** With cuts genuinely applied, even
+   k=1.5σ measures black.
+2. **The CSS override does NOT fix blockiness.** `.aladin-container canvas{image-rendering:pixelated}` ships
+   inside Aladin's own bundled stylesheet, so everyone assumes overriding it is the fix. Overriding it
+   produced **byte-identical** magnified crops: that property only governs a CSS-*rescaled* canvas, and
+   Aladin sizes its canvas 1:1. The real cause is `GL_NEAREST` texture sampling in the WASM renderer; the
+   fix is a pre-load shim on `WebGL2RenderingContext.prototype.texParameteri` rewriting NEAREST→LINEAR
+   (plus `OES_texture_float_linear`). Measured on one star: mean |grad| 0.68→0.16, distinct levels 40→61.
+3. **Additive blending over a HiPS base can never reach black.** Additive never hides what is underneath,
+   so an all-sky survey base sets a permanent grey floor — measured (60,60,60) with every ZTF layer OFF.
+   Black sky is the defining Rubin quality. Base is now muted (`setBackgroundColor('#000000')` + base
+   opacity 0) as a **standing invariant** (1 s interval while off, plus zoom/pan), because
+   `getBaseImageLayer()` is undefined until the survey's properties arrive and the survey can finish
+   loading AFTER any boot-time schedule — with only a 9 s schedule the floor jumped back to (62,74,108).
+   The HiPS picker still works as a deliberate `sky ctx` toggle.
+4. **`change_overlay.fits` is mostly NOISE FIELD.** It keeps every |diff| ≥ 1σ ≈ 32% of a Gaussian frame
+   (measured 30.5% non-NaN), so no finite pixel lands on the ramp midpoint and blackening the midpoint alone
+   did NOTHING. `ztf-change` now holds pure black across the middle half of the ±30 window — a display-side
+   noise floor; the data is untouched.
+
+### `ui/catalog-overlay.js` + `ui/overlay-emphasis.css` (Track O) — detections as instrument, not heat map
+- **ONE catalog with a custom per-source canvas draw**, replacing the obsolete 4-catalog split (see the
+  corrected note in the Phase-1 section — per-source styling IS supported in v3.8.2).
+- Thin unfilled reticles with an EMPTY CENTRE so the source pixel stays visible. Both semantic splits kept
+  but encoded REDUNDANTLY so they survive colour-blindness: sign → hue (positive amber / negative cyan),
+  braai_pass → SHAPE (corner brackets vs broken ring). A dark under-stroke keeps them legible against a
+  saturated star.
+- Hover reads `source.isHovered` → grows + glows. **`E`** (or a top-centre pill) flips subtle ⇄ bold;
+  persisted in `localStorage['ztf-overlay-emphasis']`. Measured reticle ink 14,571px subtle → 52,903px bold.
+- All nine `ztf:detection-click` detail fields verified intact.
+
+### The pixel-scale bug this uncovered (`ui/bootstrap.sh`)
+`reproject_tpv_to_tan` whitelisted `CD1_1..CD2_2`, but the aligned source frames store scale as
+`PC*`/`CDELT*` — so **nothing was copied and readers fell back to the 1 deg/px default**. Measured:
+`sci_2018_tan.fits` and `template_tan.fits` reported **3600"/px instead of ZTF's 1.0125"/px**, meaning the
+blink comparator's template layer had been rendering meaninglessly since Phase 4. Nothing ever threw. Now
+derives CD from the source WCS (`WCS(hdr).pixel_scale_matrix`) instead of whitelisting one convention;
+existing baked files patched in place. **GOTCHA: those Python blocks are DOUBLE-QUOTED bash strings — a
+literal `"` (e.g. an inch mark for arcsec) terminates the string early. `bash -n` catches it.**
+
+### Measured result (CDP, integrated page)
+| | before | after |
+|---|---|---|
+| sky median RGB, all layers | (103, 81, 73) brown fog | **(6, 3, 1)** |
+| sky median RGB, ZTF layers off | (60, 60, 60) grey floor | **(0, 0, 0)** |
+| bright-pixel mean saturation | — | **0.365** (real colour) |
+| bright edge columns | 97 | **0** |
+| panel overlaps | 254×78 + 79×35 | **0** |
+| coordinate grid | on by default | off (toggle in tune panel) |
+Faint sources survive the raised black point: **508 → 483 sources (95%)**, **202 → 187 faint 4–12px blobs
+(93%)**. FoV stable at 0.86°×0.49° centred on the field.
+
+**Status: WORKING — verified by driving the live page over CDP, not statically.** Run it exactly as before:
+`bash ui/bootstrap.sh` → `.venv/bin/python ui/build_color_layers.py` → `python3 -m http.server 8765
+--directory ui`.
+
+**Honest limits:** (1) two-band synthetic colour, not three real filters — labelled as such in the UI;
+(2) no PSF matching between bands; (3) this is ZTF data, NOT Rubin data — the UI says so explicitly;
+(4) our field is a sparse equatorial star field, so it will never be as dense as a Rubin deep-field
+showcase — that is data reality, not a rendering defect.
+
 
 ## PLANNED — Results UI (a future task, spec'd 2026-07-27; NOT yet built)
 
