@@ -59,6 +59,9 @@
     #viewer-controls .stretch-btn:hover { background: rgba(255,209,102,0.18); border-color: #ffd166; color: #ffd166; }
     #viewer-controls button:active,
     #viewer-controls .stretch-btn:active { background: rgba(255,209,102,0.30); }
+    #viewer-controls button.on {
+      background: rgba(255,209,102,0.25); border-color: #ffd166; color: #ffd166;
+    }
     #viewer-controls .label { color: #8b95a7; font-size: 11px; align-self: center; padding: 0 4px; }
     #viewer-controls input[type=range] {
       width: 90px; accent-color: #ffd166; vertical-align: middle;
@@ -160,11 +163,138 @@
       color: #ff9f43; font-size: 11px; margin: 4px 0; line-height: 1.4;
     }
     #layers-panel .fallback-warn b { color: #ffd166; }
+    #layers-panel .layer-note {
+      color: #8b95a7; font-size: 10px; margin: 2px 0 6px 0; line-height: 1.45;
+    }
+    #layers-panel .layer-note b { color: #cfd7e6; }
   </style>
+  <style>
+    /* Phase 7 — SMOOTH RENDERING OVERRIDE (load-bearing).
+       Aladin Lite v3 injects its OWN stylesheet at script-execution time
+       containing:
+           .aladin-container canvas { image-rendering: optimizeSpeed;
+             -moz-crisp-edges; -webkit-optimize-contrast; -o-crisp-edges;
+             pixelated; -ms-interpolation-mode: nearest-neighbor }
+       That nearest-neighbour rule is what makes deep zoom look blocky. There
+       is NO JS API for GPU texture filtering, so the ONLY lever is CSS.
+       We win by SPECIFICITY (not by source order — Aladin's <style> is
+       injected after ours): `html body #aladin-lite-container canvas` carries
+       an id, Aladin's selector does not, so ours wins whenever it is applied.
+       `applyRenderingMode()` additionally stamps the inline style on every
+       canvas (inline beats everything) for canvases Aladin creates later. */
+    html body #aladin-lite-container canvas,
+    html body #aladin-lite-container .aladin-container canvas {
+      image-rendering: auto;
+      -ms-interpolation-mode: bicubic;
+    }
+    /* Pixel-exact mode: opt-in via body.ztf-pixel-exact (one extra class in
+       the selector → beats the smooth rule above). Genuinely useful for
+       inspecting an individual detection's pixels; NOT the default. */
+    html body.ztf-pixel-exact #aladin-lite-container canvas,
+    html body.ztf-pixel-exact #aladin-lite-container .aladin-container canvas {
+      image-rendering: pixelated;
+      -ms-interpolation-mode: nearest-neighbor;
+    }
+  </style>
+  <script>
+    /* Phase 7 — GL TEXTURE FILTER SHIM. MUST run before vendor/aladin/aladin.js.
+     *
+     * MEASURED, not assumed: overriding Aladin's `image-rendering: pixelated`
+     * CSS rule (above) changes NOTHING on its own. That property only governs
+     * how the browser rescales a canvas' backing store to its CSS box, and
+     * Aladin sizes its canvas 1:1 with the viewport — so it never rescales.
+     * Magnified before/after crops of the same star came out byte-identical.
+     *
+     * The blockiness is GL_NEAREST texture sampling inside the Rust/WASM
+     * renderer. `texParameteri` reaches the GL context only through a
+     * wasm-bindgen shim, so there is no Aladin API for it — but the call still
+     * lands on the standard WebGL2RenderingContext prototype, which we CAN
+     * intercept. We rewrite NEAREST → LINEAR for the 2D min/mag filters and
+     * remember each texture so the mode can be flipped back at runtime
+     * (texParameteri applies to whatever is bound, so retro-filtering needs a
+     * re-bind, hence the registry).
+     *
+     * Everything is wrapped so that any failure leaves the original behaviour
+     * untouched: worst case the viewer looks exactly as it did before.
+     */
+    (function () {
+      var TEX_2D = 0x0DE1, MAG = 0x2800, MIN = 0x2801,
+          NEAREST = 0x2600, LINEAR = 0x2601;
+      var registry = [];        // [{gl, tex}] — every texture whose filter we set
+      var state = { smooth: true, ok: false };
+      window.__ztfTextureFilter = state;
+
+      state.apply = function () {
+        var want = state.smooth ? LINEAR : NEAREST;
+        // Aladin recycles tile textures, so the registry accumulates handles
+        // that have since been deleted. Binding one is an INVALID_OPERATION
+        // that spams the console — prune with isTexture() on every pass.
+        registry = registry.filter(function (e) {
+          try { return e.gl.isTexture(e.tex); } catch (_) { return false; }
+        });
+        registry.forEach(function (e) {
+          try {
+            var prev = e.gl.getParameter(e.gl.TEXTURE_BINDING_2D);
+            e.gl.bindTexture(TEX_2D, e.tex);
+            e.gl.__ztfRaw.call(e.gl, TEX_2D, MIN, want);
+            e.gl.__ztfRaw.call(e.gl, TEX_2D, MAG, want);
+            e.gl.bindTexture(TEX_2D, prev);
+          } catch (_) {}
+        });
+        return registry.length;
+      };
+
+      try {
+        var protos = [];
+        if (window.WebGL2RenderingContext) protos.push(WebGL2RenderingContext.prototype);
+        if (window.WebGLRenderingContext) protos.push(WebGLRenderingContext.prototype);
+        protos.forEach(function (p) {
+          if (!p || p.__ztfFilterPatched) return;
+          var orig = p.texParameteri;
+          p.__ztfRaw = orig;
+          p.texParameteri = function (target, pname, param) {
+            if (target === TEX_2D && (pname === MIN || pname === MAG) &&
+                (param === NEAREST || param === LINEAR)) {
+              try {
+                var tex = this.getParameter(this.TEXTURE_BINDING_2D);
+                if (tex) {
+                  var known = false;
+                  for (var i = 0; i < registry.length; i++) {
+                    if (registry[i].tex === tex) { known = true; break; }
+                  }
+                  if (!known) registry.push({ gl: this, tex: tex });
+                }
+              } catch (_) {}
+              return orig.call(this, target, pname, state.smooth ? LINEAR : NEAREST);
+            }
+            return orig.call(this, target, pname, param);
+          };
+          p.__ztfFilterPatched = true;
+        });
+
+        // Float/half-float textures are only LINEAR-filterable when these
+        // extensions are present; without them a LINEAR sampler reads black.
+        // Request them the moment a context is created.
+        var gc = HTMLCanvasElement.prototype.getContext;
+        HTMLCanvasElement.prototype.getContext = function (type) {
+          var ctx = gc.apply(this, arguments);
+          if (ctx && /webgl/i.test(String(type)) && ctx.getExtension) {
+            try { ctx.getExtension('OES_texture_float_linear'); } catch (_) {}
+            try { ctx.getExtension('OES_texture_half_float_linear'); } catch (_) {}
+          }
+          return ctx;
+        };
+        state.ok = true;
+      } catch (e) {
+        state.ok = false;   // leave GL_NEAREST in place; the viewer still works
+      }
+    })();
+  </script>
 </head>
 <body>
   <div id="header">
-    <div><b>ZTF difference image viewer</b> &middot; field 468/c03/q2 &middot; 20200518187454</div>
+    <div><b>ZTF sky viewer</b> &middot; field 468/c03/q2 &middot; 20200518187454</div>
+    <div class="honest">Imagery is <b>ZTF</b> data in up to two bands (g, r). Any colour is <b>two-band synthetic colour</b> &mdash; the green channel is a blend of the two real filters, not a third filter. Not Rubin/LSST data.</div>
     <div class="honest">Detections and classifications from our ZTF pipeline. NOT a discovery feed &mdash; objects shown are detections, recoveries, or known-source classifications.</div>
   </div>
   <div id="aladin-lite-container"></div>
@@ -176,6 +306,8 @@
     <button id="stretch-btn" class="stretch-btn" type="button" title="Cycle FITS stretch">stretch: linear</button>
     <button id="colormap-btn" class="stretch-btn" type="button" title="Cycle colormap">cmap: grayscale</button>
     <button id="tune-btn" class="stretch-btn" type="button" title="Image tuning (cuts, stretch)">tune &middot;&middot;&middot;</button>
+    <button id="render-btn" class="stretch-btn" type="button" title="Smooth (interpolated) vs pixel-exact rendering">render: smooth</button>
+    <button id="emph-btn" class="stretch-btn" type="button" title="Flood the change/detection overlay back on">changes: subtle</button>
     <span class="label">rotation &deg;</span>
     <input id="rot-slider" type="range" min="0" max="360" step="5" value="0" aria-label="View rotation degrees" />
     <span id="rot-value">0</span>
@@ -204,8 +336,9 @@
       <input id="max-cut-input" type="number" step="1" value="30" />
     </div>
     <div class="hint">
-      <div>Diff-image noise sigma ~6 counts. Default cut &plusmn;30 (~5&sigma;) keeps sources crisp.</div>
-      <div><code>sqrt</code>/<code>log</code> stretch reveal faint sources; <code>magma</code> emphasizes low-SNR halos.</div>
+      <div><code>asinh</code> is the default sky stretch &mdash; the deep stacks span ~4 decades, which linear cannot show.</div>
+      <div>Sky layers: black point comes from each FITS' own <code>SKYMU</code>/<code>SKYSIG</code> header cards when present.</div>
+      <div>Change overlay noise sigma ~6 counts; default cut &plusmn;30 (~5&sigma;).</div>
     </div>
   </div>
 
@@ -215,6 +348,7 @@
   <div id="layers-panel">
     <h4>Image layers</h4>
     <div id="layers-rows"></div>
+    <div id="layers-colour-note" class="layer-note" style="display:none;"></div>
     <div id="layers-fallback-warn" class="fallback-warn" style="display:none;"></div>
     <div class="blink-row">
       <button id="blink-btn" type="button" title="Blink between sci and template (blink comparator)">blink</button>
@@ -268,6 +402,16 @@
     const FITS_DIFF_FALLBACK = 'data/fits/tan.fits';
     const FITS_SCI   = 'data/fits/sci_2018_tan.fits';
     const FITS_TEMPL = 'data/fits/template_tan.fits';
+    // Phase 7 — DEEP PER-BAND STACKS (built by ui/build_color_layers.py).
+    // These are the un-mutilated, multi-frame co-adds on the SAME TAN grid as
+    // everything else, with real sky statistics recorded in their headers
+    // (SKYMU / SKYSIG / NFRAMES / FILTER). They are the photographic hero when
+    // present. deep_g depends on an IRSA service that intermittently fails, so
+    // its ABSENCE IS A LEGITIMATE OUTCOME and must degrade gracefully (see the
+    // HEAD-probe block below): r+g → two-band synthetic colour; r only → deep
+    // monochrome; neither → the old single-epoch sci frame.
+    const FITS_DEEP_R = 'data/fits/deep_r_tan.fits';
+    const FITS_DEEP_G = 'data/fits/deep_g_tan.fits';
 
     // HiPS survey base — the actual sky. Worker A (ui/hips-picker.js) cycles
     // this at runtime via aladin.newImageSurvey(id); we just seed the default.
@@ -293,13 +437,31 @@
       status.className = cls || '';
     }
 
-    // Apply CSS-pixelated rendering to EVERY aladin canvas so deep zoom shows
-    // crisp square pixels (DS9-style). Aladin v3 uses one canvas per image
-    // layer, so we hit them all (querySelectorAll) — a single-canvas build is a
-    // no-cost superset of the old single-querySelector path.
-    function applyPixelatedRendering() {
-      const cs = document.querySelectorAll('#aladin-lite-container canvas');
-      cs.forEach((c) => { c.style.imageRendering = 'pixelated'; });
+    // Phase 7 — RENDERING MODE. Default is SMOOTH (interpolated), the Rubin-
+    // SkyViewer look: deep zoom stays continuous instead of exposing hard
+    // square pixels. Previously this function unconditionally forced
+    // `imageRendering = 'pixelated'` inline on every canvas, which beat any
+    // stylesheet — that inline forcing is exactly what we must NOT do now.
+    // Instead we stamp the CURRENT mode inline (inline still wins, and Aladin
+    // creates canvases lazily, so re-stamping on zoom/pan is what keeps new
+    // canvases consistent) and mirror it as a body class so the CSS rules at
+    // the top of this file cover anything we miss.
+    let renderSmooth = true;   // toggled by #render-btn; smooth is the default
+    function applyRenderingMode() {
+      const mode = renderSmooth ? 'auto' : 'pixelated';
+      document.body.classList.toggle('ztf-pixel-exact', !renderSmooth);
+      document.querySelectorAll('#aladin-lite-container canvas')
+        .forEach((c) => { c.style.imageRendering = mode; });
+      // The CSS above only covers a CSS-rescaled canvas; the real interpolation
+      // lever is the GL texture filter shim installed in <head>. Flip it AND
+      // re-filter every texture already uploaded (texParameteri only affects
+      // whatever is bound, so live textures need an explicit re-bind).
+      const tf = window.__ztfTextureFilter;
+      if (tf && tf.ok) {
+        tf.smooth = renderSmooth;
+        try { tf.apply(); } catch (_) {}
+        try { if (aladin && aladin.view && aladin.view.requestRedraw) aladin.view.requestRedraw(); } catch (_) {}
+      }
     }
 
     // Per-layer defaults. noiseSigma is informational only (shown in the status
@@ -317,40 +479,104 @@
     // base is the HiPS survey (registered first in A.init below). The "base
     // layer" fallback (when both sci AND diff FITS are missing) is handled by
     // leaving Aladin's default HiPS loaded; we never demote a FITS to base.
+    // Phase 7 — CUSTOM COLORMAPS. Only grayscale / magma / native / rdbu /
+    // rdylbu / redtemperature are confirmed built into this exact aladin.js
+    // build, and none of them is a clean single-hue ramp. `aladin.addColormap
+    // (name, [cssColor, ...])` registers an N-stop ramp at runtime (the CDS
+    // documented pattern) — so we DEFINE the ramps we need rather than guessing
+    // at built-in names. Registered inside A.init, before any layer uses them.
+    const CUSTOM_CMAPS = {
+      // Two-band synthetic colour. R = ZTF r-band, B = ZTF g-band, and the
+      // GREEN channel is split across BOTH ramps (125 in the warm ramp + 150
+      // in the cool ramp) so that under ADDITIVE blending a source bright in
+      // both bands sums to ~white while a source bright in only one stays
+      // honestly orange or blue. That green is a SYNTHETIC blend of the two
+      // real filters — ZTF has no third public band — and is labelled as such
+      // in the UI. It is NOT a claim of a third filter.
+      //
+      // The 125/150 split was MEASURED, not guessed: at 110/140 the rendered
+      // star cores came out G 191 against R 249 / B 232, a visible magenta
+      // cast, because R saturates before the two green contributions add up.
+      'ztf-r-band': ['#000000', '#ff7d3c'],   // r-band → warm (255,125,60)
+      'ztf-g-band': ['#000000', '#3c96ff'],   // g-band → cool (60,150,255)
+      // Signed change overlay, diverging through near-black. Under additive
+      // blending "near-black" contributes ~nothing, so unchanged/zero pixels
+      // stay invisible while faded (negative) glows blue and brightened
+      // (positive) glows orange — legible over a colour sky without the muddy
+      // purple wash `magma` leaves at its low end.
+      'ztf-change': ['#5a96ff', '#0a0e1a', '#ff783c'],
+    };
+
     const LAYER_DEFS = {
-      sci: {
-        key: 'sci', layerName: 'overlay-sci', name: 'ZTF science 2018-03-22',
-        url: FITS_SCI, defaultVisible: true, defaultOpacity: 100,
-        colormap: 'grayscale', stretch: 'linear',
-        minCut: 0, maxCut: 1500, cutSym: 0, noiseSigma: 8,
-        isBase: false, present: true,
+      // --- The photographic sky (deep per-band stacks; Phase 7) -------------
+      // Two additive layers ARE the colour composite. Cuts here are only
+      // placeholders: readSkyStats() below overrides them from each file's own
+      // SKYMU/SKYSIG cards when those exist.
+      deepG: {
+        key: 'deepG', layerName: 'overlay-deep-g', name: 'ZTF deep stack — g band (blue ch.)',
+        url: FITS_DEEP_G, defaultVisible: true, defaultOpacity: 100,
+        colormap: 'ztf-g-band', stretch: 'asinh',
+        cmapCycle: ['ztf-g-band', 'grayscale', 'magma'],
+        minCut: 0, maxCut: 2500, cutSym: 0, noiseSigma: 4,
+        additive: true, isBase: false, present: true,
       },
-      diff: {
-        key: 'diff', layerName: 'overlay-diff', name: 'ZTF diff 2020-05-18 (changes)',
-        url: FITS_DIFF, defaultVisible: true, defaultOpacity: 55,
-        // Lower opacity than the Phase-4 single-FITS-base era: the diff is now
-        // a HIGHLIGHT layer over a real photographic sky, so the underlying HiPS
-        // sky must remain visible — 55 (not 65) keeps the changes readable while
-        // letting real-space stars show through at the noise band.
-        colormap: 'magma', stretch: 'linear',
-        minCut: -30, maxCut: 30, cutSym: 30, noiseSigma: 6,
-        isBase: false, present: true,
+      deepR: {
+        key: 'deepR', layerName: 'overlay-deep-r', name: 'ZTF deep stack — r band (red ch.)',
+        url: FITS_DEEP_R, defaultVisible: true, defaultOpacity: 100,
+        colormap: 'ztf-r-band', stretch: 'asinh',
+        cmapCycle: ['ztf-r-band', 'grayscale', 'magma'],
+        minCut: 0, maxCut: 2500, cutSym: 0, noiseSigma: 4,
+        additive: true, isBase: false, present: true,
+      },
+      // --- The single-epoch science frame (pre-Phase-7 fallback) ------------
+      // 96.5% of this file is EXACTLY zero: an earlier build hard-clipped its
+      // ±2σ noise band away, which deleted the faint end asinh needs. Kept as
+      // the last-resort sky when no deep stack exists, and off by default when
+      // one does.
+      sci: {
+        key: 'sci', layerName: 'overlay-sci', name: 'ZTF science 2018-03-22 (single epoch)',
+        url: FITS_SCI, defaultVisible: true, defaultOpacity: 100,
+        colormap: 'grayscale', stretch: 'asinh',
+        minCut: 0, maxCut: 1500, cutSym: 0, noiseSigma: 8,
+        additive: true, isBase: false, present: true,
       },
       templ: {
         key: 'templ', layerName: 'overlay-templ', name: 'ZTF template (deep co-add)',
         url: FITS_TEMPL, defaultVisible: false, defaultOpacity: 100,
-        colormap: 'grayscale', stretch: 'linear',
+        colormap: 'grayscale', stretch: 'asinh',
         minCut: 0, maxCut: 2500, cutSym: 0, noiseSigma: 4,
-        isBase: false, present: true,
+        additive: true, isBase: false, present: true,
+      },
+      // --- Detections / changes: SUBTLE BY DEFAULT --------------------------
+      // Explicit user decision: the photographic sky is the hero, detections
+      // sit quietly on top. #emph-btn floods this layer back on when the
+      // detector output should be unmistakable.
+      diff: {
+        key: 'diff', layerName: 'overlay-diff', name: 'ZTF change overlay 2020-05-18',
+        url: FITS_DIFF, defaultVisible: true, defaultOpacity: 30,
+        colormap: 'ztf-change', stretch: 'asinh',
+        cmapCycle: ['ztf-change', 'magma', 'rdbu', 'grayscale'],
+        minCut: -30, maxCut: 30, cutSym: 30, noiseSigma: 6,
+        emphasisOpacity: 90, emphasisCut: 15,
+        additive: true, isBase: false, present: true,
       },
     };
+    // Bottom-to-top registration order (later = drawn on top). The two additive
+    // band layers are order-independent by construction; diff goes last so the
+    // change highlights sit above the sky.
+    const LAYER_ORDER = ['deepG', 'deepR', 'sci', 'templ', 'diff'];
+
     // Live per-layer tuning state (mutated by the toolbar buttons + the tune panel).
-    const STRETCH_CYCLE = ['linear', 'sqrt', 'log'];
-    const COLORMAP_CYCLE = ['grayscale', 'magma'];
+    // asinh leads the cycle: it is the default for every sky layer because the
+    // deep stacks span ~4 decades, which a linear ramp renders as a black field
+    // with a few white dots.
+    const STRETCH_CYCLE = ['asinh', 'linear', 'sqrt', 'log'];
+    const COLORMAP_CYCLE = ['grayscale', 'magma'];   // default cycle; per-layer cmapCycle overrides
+    function cmapsFor(ld) { return (ld && ld.cmapCycle) ? ld.cmapCycle : COLORMAP_CYCLE; }
     Object.values(LAYER_DEFS).forEach((ld) => {
       ld.stretchIdx = STRETCH_CYCLE.indexOf(ld.stretch);
       if (ld.stretchIdx < 0) ld.stretchIdx = 0;
-      ld.cmapIdx = COLORMAP_CYCLE.indexOf(ld.colormap);
+      ld.cmapIdx = cmapsFor(ld).indexOf(ld.colormap);
       if (ld.cmapIdx < 0) ld.cmapIdx = 0;
       ld.curCut = ld.cutSym;
       // Initialize live state from defaults — applyLayerVisibility reads ld.visible
@@ -360,7 +586,62 @@
       ld.opacity = (ld.defaultOpacity !== undefined) ? ld.defaultOpacity : 100;
     });
 
-    let editTarget = 'sci';          // which layer the tune-panel knobs target
+    // --- FITS header sniff: SKYMU / SKYSIG for honest per-channel cuts ------
+    // A FITS header is plain 80-char ASCII cards in the first block(s) of the
+    // file, so the first few KB are enough. We deliberately do NOT use a Range
+    // request (python -m http.server ignores Range and returns 200 + the whole
+    // 38 MB body); instead we read ONE chunk off the response stream and cancel
+    // it, which works on any server. Returns {} on any failure — every caller
+    // treats missing cards as "keep the placeholder cuts".
+    async function readSkyStats(url) {
+      try {
+        const resp = await fetch(url);
+        if (!resp.ok || !resp.body) return {};
+        const reader = resp.body.getReader();
+        const { value } = await reader.read();
+        try { await reader.cancel(); } catch (_) {}
+        if (!value) return {};
+        const text = new TextDecoder('ascii').decode(value.subarray(0, Math.min(value.length, 23040)));
+        const out = {};
+        ['SKYMU', 'SKYSIG', 'NFRAMES', 'FILTER', 'SKYMODE'].forEach((k) => {
+          const m = text.match(new RegExp(k + "\\s*=\\s*'?\\s*([-+0-9.eE]+|[A-Za-z][A-Za-z0-9_]*)"));
+          if (m) { const n = parseFloat(m[1]); out[k] = Number.isFinite(n) ? n : m[1].trim(); }
+        });
+        return out;
+      } catch (_) { return {}; }
+    }
+
+    // Turn a layer's own sky statistics into display cuts.
+    //   black point = SKYMU + BLACK_SIGMA·SKYSIG   (sky falls to true black)
+    //   white point = SKYMU + WHITE_SIGMA·SKYSIG   (bright stars saturate)
+    // The window is deliberately WIDE because asinh — not the cut — is what
+    // carries the faint end; a narrow window would blow the whole star field
+    // out to white. Star colour comes out natural because BOTH bands use the
+    // SAME sigma multiples, so a colour-neutral source lands at the same
+    // normalized level in each channel.
+    // SKYMODE GATE (load-bearing — measured, not guessed). SKYMU/SKYSIG describe
+    // the sky in the file's ORIGINAL counts. A deep stack written by
+    // build_color_layers.py records SKYMODE='measured', i.e. photometry is
+    // preserved and the sky really does sit at SKYMU — so SKYMU is the right
+    // black point. But sci_2018_tan.fits / template_tan.fits carry
+    // SKYMODE='strip_n2sig': an earlier build already SUBTRACTED the sky, so
+    // their pixels are centred at 0 while the card still reports 383.84. Using
+    // that as a black point would clip away every source under ~395 counts.
+    // So: header-derived cuts ONLY when the photometry was preserved.
+    const BLACK_SIGMA = 1.5, WHITE_SIGMA = 300;
+    function cutsFromSky(stats) {
+      const mu = stats && Number.isFinite(stats.SKYMU) ? stats.SKYMU : null;
+      const sg = stats && Number.isFinite(stats.SKYSIG) ? stats.SKYSIG : null;
+      const mode = stats && stats.SKYMODE;
+      if (mode && String(mode).toLowerCase() !== 'measured') return null;
+      if (mu === null || sg === null || !(sg > 0)) return null;
+      return { lo: mu + BLACK_SIGMA * sg, hi: mu + WHITE_SIGMA * sg };
+    }
+
+    // Which layer the tune-panel knobs target. Re-pointed at the first PRESENT
+    // sky layer once the HEAD probe resolves (so it never targets a layer that
+    // does not exist).
+    let editTarget = 'sci';
     let origRA = null, origDec = null, origFoV = null;
     let blinkTimer = null;
 
@@ -392,22 +673,40 @@
       try { il.setOpacity(ld.visible ? (ld.opacity / 100) : 0); } catch (_) {}
     }
 
+    // Push ONE layer's stretch/cmap/cut state onto its own image-layer object
+    // (setColormap/setCuts are per-layer). Returns the applied values so the
+    // caller can label the UI. Safe to call for any key, present or not.
+    function tuneLayer(key) {
+      const ld = LAYER_DEFS[key];
+      if (!ld || !ld.present) return { stretch: null, cmap: null };
+      const stretch = STRETCH_CYCLE[ld.stretchIdx];
+      const cmaps = cmapsFor(ld);
+      const cmap = cmaps[ld.cmapIdx % cmaps.length];
+      const il = getLayer(key);
+      if (il) {
+        try { il.setColormap(cmap, { stretch: stretch }); } catch (_) {}
+        try {
+          if (ld.cutSym > 0) il.setCuts(-ld.curCut, ld.curCut);
+          else il.setCuts(ld.minCut, ld.maxCut);
+        } catch (_) {}
+      }
+      return { stretch, cmap };
+    }
+
     // Apply the current edit-target layer's stretch/cmap/cut state to ITS layer
-    // object only (setColormap/setCuts live on each image layer independently).
-    function liveTune() {
+    // object only, then sync every readout in the tune panel to it.
+    function liveTune(quiet) {
       const ld = LAYER_DEFS[editTarget];
       if (!ld || !ld.present) return;
-      const il = getLayer(editTarget);
-      if (!il) return;
-      const stretch = STRETCH_CYCLE[ld.stretchIdx];
-      const cmap = COLORMAP_CYCLE[ld.cmapIdx];
-      try { il.setColormap(cmap, { stretch: stretch }); } catch (_) {}
-      if (ld.cutSym > 0) {
-        try { il.setCuts(-ld.curCut, ld.curCut); } catch (_) {}
-      } else {
-        try { il.setCuts(ld.minCut, ld.maxCut); } catch (_) {}
-      }
-      window.setTimeout(applyPixelatedRendering, 0);
+      // NOTE: deliberately NO `if (!getLayer(...)) return;` guard here. Aladin
+      // resolves a freshly-registered overlay handle asynchronously, so at boot
+      // that guard bailed BEFORE the panel readouts were synced and left the
+      // pills showing the raw HTML defaults ("linear", cut "30") while the
+      // layers were actually running asinh. tuneLayer() already no-ops safely
+      // when the handle is not ready, and the deferred re-apply below re-pushes
+      // the values once it is.
+      const { stretch, cmap } = tuneLayer(editTarget);
+      window.setTimeout(applyRenderingMode, 0);
       document.getElementById('stretch-pill').textContent = stretch;
       document.getElementById('colormap-pill').textContent = cmap;
       if (ld.cutSym > 0) {
@@ -416,16 +715,30 @@
         document.getElementById('min-cut-input').value = String(-ld.curCut);
         document.getElementById('max-cut-input').value = String(ld.curCut);
       } else {
-        document.getElementById('cut-value').textContent = ld.minCut + '..' + ld.maxCut;
-        document.getElementById('contrast-slider').value = String(ld.maxCut - ld.minCut > 0 ? Math.round((ld.maxCut - ld.minCut)/2) : 30);
-        document.getElementById('min-cut-input').value = String(ld.minCut);
-        document.getElementById('max-cut-input').value = String(ld.maxCut);
+        // Asymmetric (sky) layers: the slider is a PERCENT of the layer's own
+        // baseline span, not a raw count — a deep stack's span runs to
+        // thousands of counts, far past the slider's 3..200 range.
+        const span = ld.maxCut - ld.minCut;
+        const base = (ld.baseMaxCut - ld.baseMinCut) || span || 1;
+        document.getElementById('cut-value').textContent = Math.round(ld.minCut) + '..' + Math.round(ld.maxCut);
+        document.getElementById('contrast-slider').value =
+          String(Math.min(200, Math.max(3, Math.round(100 * span / base))));
+        document.getElementById('min-cut-input').value = String(Math.round(ld.minCut));
+        document.getElementById('max-cut-input').value = String(Math.round(ld.maxCut));
       }
+      // Keep the toolbar buttons in step with the tune panel — they used to
+      // show their raw HTML defaults ("stretch: linear") until first clicked,
+      // which misreported every layer's actual asinh stretch.
+      const sb = document.getElementById('stretch-btn');
+      const cb = document.getElementById('colormap-btn');
+      if (sb) sb.textContent = 'stretch: ' + stretch;
+      if (cb) cb.textContent = 'cmap: ' + cmap;
       highlightEditTargetRow();
       const tag = ld.cutSym > 0
         ? 'cut &plusmn;' + ld.curCut.toFixed(1) + ' (~' + (ld.curCut/ld.noiseSigma).toFixed(1) + '&sigma;)'
         : 'cut [' + ld.minCut + ' .. ' + ld.maxCut + ']';
-      setStatus('<span class="ok">Tuned ' + ld.name + '.</span> stretch: ' + stretch + ' &middot; colormap: ' + cmap + ' &middot; ' + tag + '.', 'ok');
+      // `quiet` = a boot-time re-apply; do not stomp the "Loaded." banner.
+      if (!quiet) setStatus('<span class="ok">Tuned ' + ld.name + '.</span> stretch: ' + stretch + ' &middot; colormap: ' + cmap + ' &middot; ' + tag + '.', 'ok');
     }
 
     function highlightEditTargetRow() {
@@ -438,7 +751,8 @@
     function buildLayerRows() {
       const host = document.getElementById('layers-rows');
       host.innerHTML = '';
-      const order = ['sci', 'diff', 'templ'].filter((k) => LAYER_DEFS[k].present);
+      // Panel order = visual stack top-first (diff on top, then the sky layers).
+      const order = LAYER_ORDER.slice().reverse().filter((k) => LAYER_DEFS[k].present);
       order.forEach((key) => {
         const ld = LAYER_DEFS[key];
         const card = document.createElement('div');
@@ -456,11 +770,11 @@
           ld.visible = vis.checked;
           if (!ld.visible && editTarget === key) {
             // pick another visible layer as the edit target
-            const alt = ['sci','diff','templ'].find((k2) => LAYER_DEFS[k2].present && LAYER_DEFS[k2].visible && k2 !== key);
+            const alt = LAYER_ORDER.find((k2) => LAYER_DEFS[k2].present && LAYER_DEFS[k2].visible && k2 !== key);
             if (alt) { editTarget = alt; liveTune(); }
           }
           applyLayerVisibility(key);
-          if (blinkTimer && (key === 'sci' || key === 'templ')) {
+          if (blinkTimer && blinkKeys().indexOf(key) !== -1) {
             stopBlink();
           }
         });
@@ -498,13 +812,26 @@
       highlightEditTargetRow();
     }
 
+    // Blink comparator pairs "the current sky" against the deep template. Under
+    // the Phase-7 colour architecture "the current sky" may be the TWO additive
+    // band layers rather than the single sci frame, so blinkSkyKeys() resolves
+    // whichever sky layers are actually present.
+    function blinkSkyKeys() {
+      if (LAYER_DEFS.deepR.present || LAYER_DEFS.deepG.present) {
+        return ['deepR', 'deepG'].filter((k) => LAYER_DEFS[k].present);
+      }
+      return LAYER_DEFS.sci.present ? ['sci'] : [];
+    }
+    function blinkKeys() {
+      return blinkSkyKeys().concat(LAYER_DEFS.templ.present ? ['templ'] : []);
+    }
+
     function stopBlink() {
       if (blinkTimer) {
         clearInterval(blinkTimer); blinkTimer = null;
         document.getElementById('blink-btn').classList.remove('on');
-        // Restore checkbox-driven visibility for sci + templ.
-        applyLayerVisibility('sci');
-        applyLayerVisibility('templ');
+        // Restore checkbox-driven visibility for every layer blink touched.
+        blinkKeys().forEach(applyLayerVisibility);
       }
     }
 
@@ -545,52 +872,134 @@
       window.A = A;
       window.__bootHipsId = bootHipsId;   // picker reads this for its initial radio state
 
+      // Register the custom colour ramps BEFORE any layer names one. addColormap
+      // pushes straight into the WASM colormap table, so the names are usable by
+      // the very next setColormap/A.image call.
+      try {
+        Object.keys(CUSTOM_CMAPS).forEach((n) => aladin.addColormap(n, CUSTOM_CMAPS[n]));
+      } catch (e) {
+        // Non-fatal: the per-layer cmapCycle always carries a built-in fallback
+        // ('grayscale'/'magma'), so a failed registration degrades to mono.
+        console.warn('addColormap failed; falling back to built-in colormaps', e);
+        Object.values(LAYER_DEFS).forEach((ld) => {
+          if (ld.cmapCycle) {
+            ld.cmapCycle = ld.cmapCycle.filter((c) => !CUSTOM_CMAPS[c]);
+            if (!ld.cmapCycle.length) ld.cmapCycle = ['grayscale'];
+            ld.colormap = ld.cmapCycle[0];
+            ld.cmapIdx = 0;
+          }
+        });
+      }
+
       // Defensive FoV retry — the init-time `fov: 3.0` can be reset by later
       // WASM-init bookkeeping; re-assert it after the event loop + at 1.5 s.
       window.setTimeout(() => { try { aladin.setFoV(3.0); } catch (_) {} }, 500);
       window.setTimeout(() => { try { aladin.setFoV(3.0); } catch (_) {} }, 1500);
 
-      // HEAD-probe all three layer FITS so the fallback path can hide a missing
-      // layer row. Also probe FITS_DIFF first: if Phase 4's pre-computed
-      // change-overlay is missing, fall back to the raw tan.fits difference so
-      // the overlay layer still has content. The probe is cheap (no body fetch)
-      // and lets the layer rows render correctly BEFORE the A.image() factory
-      // calls list the overlays.
+      // HEAD-probe EVERY layer FITS so the fallback path can hide a missing
+      // layer row. The probe is cheap (no body fetch) and lets the layer rows
+      // render correctly BEFORE the A.image() factory calls list the overlays.
+      //
+      // Phase 7 adds the two deep per-band stacks. deep_g depends on an IRSA
+      // service that intermittently returns error pages, so its absence is a
+      // LEGITIMATE outcome, not a bug — the three branches below are all
+      // supported, and we NEVER fabricate a missing band by duplicating the
+      // other one and calling the result colour.
       Promise.all([
-        fetch(FITS_DIFF,  { method: 'HEAD' }).then((r) => r.ok, () => false),
-        fetch(FITS_SCI,   { method: 'HEAD' }).then((r) => r.ok, () => false),
-        fetch(FITS_TEMPL, { method: 'HEAD' }).then((r) => r.ok, () => false),
-      ]).then(([diffOk, sciOk, templOk]) => {
+        fetch(FITS_DIFF,   { method: 'HEAD' }).then((r) => r.ok, () => false),
+        fetch(FITS_SCI,    { method: 'HEAD' }).then((r) => r.ok, () => false),
+        fetch(FITS_TEMPL,  { method: 'HEAD' }).then((r) => r.ok, () => false),
+        fetch(FITS_DEEP_R, { method: 'HEAD' }).then((r) => r.ok, () => false),
+        fetch(FITS_DEEP_G, { method: 'HEAD' }).then((r) => r.ok, () => false),
+      ]).then(async ([diffOk, sciOk, templOk, deepROk, deepGOk]) => {
+        const warnEl = document.getElementById('layers-fallback-warn');
+        const noteEl = document.getElementById('layers-colour-note');
         if (!diffOk) {
           // Phase 4 change-overlay missing — fall back to the raw diff so the
           // overlay layer still has content (it'll just look noisier; the user
           // can rebuild via bootstrap.sh).
           LAYER_DEFS.diff.url = FITS_DIFF_FALLBACK;
-          document.getElementById('layers-fallback-warn').style.display = 'block';
-          document.getElementById('layers-fallback-warn').innerHTML =
+          warnEl.style.display = 'block';
+          warnEl.innerHTML =
             '<b>Change-overlay missing.</b> Falling back to the raw difference. ' +
             'Re-run <code>bash ui/bootstrap.sh</code> to build <code>change_overlay.fits</code>.';
         }
         // Missing-FITS handling under the HiPS-base architecture: the BASE stays
         // the HiPS sky (we never demote a FITS to base, because the HiPS IS the
         // honest all-sky base). We just mark the overlay absent and let
-        // buildLayerRows hide its row. The viewer is still usable with only the
-        // HiPS sky + whichever FITS are present (e.g. only the diff overlay if
-        // sci+templ are absent).
+        // buildLayerRows hide its row.
         if (!sciOk)   LAYER_DEFS.sci.present   = false;
         if (!templOk) LAYER_DEFS.templ.present = false;
-        if (!sciOk && !diffOk) {
-          // Both sci AND diff missing — the ZTF footprint is just empty real
-          // sky (HiPS). Surfaces the warning; user can rebuild.
-          document.getElementById('layers-fallback-warn').style.display = 'block';
-          document.getElementById('layers-fallback-warn').innerHTML =
-            '<b>Both ZTF FITS layers missing.</b> Showing only the real-sky HiPS base. ' +
-            'Re-run <code>bash ui/bootstrap.sh</code> to build the cutout FITS.';
+        if (!deepROk) LAYER_DEFS.deepR.present = false;
+        if (!deepGOk) LAYER_DEFS.deepG.present = false;
+
+        // --- The three Phase-7 degradation branches -------------------------
+        if (deepROk && deepGOk) {
+          // FULL two-band synthetic colour. The single-epoch sci frame is
+          // demoted (still listed, just off) — the deep stacks replace it.
+          LAYER_DEFS.sci.defaultVisible = false;
+          LAYER_DEFS.sci.visible = false;
+          noteEl.style.display = 'block';
+          noteEl.innerHTML =
+            '<b>Two-band synthetic colour.</b> Red = ZTF r-band, blue = ZTF g-band, ' +
+            'green = a synthetic blend of the two. ZTF has two public bands, so this ' +
+            'is <b>not</b> three real filters &mdash; and it is ZTF, not Rubin, data.';
+        } else if (deepROk) {
+          // r only — deep MONOCHROME. Keep the layer, but drop the red ramp
+          // (a lone red channel would read as "colour" it has not earned).
+          LAYER_DEFS.deepR.colormap = 'grayscale';
+          LAYER_DEFS.deepR.cmapCycle = ['grayscale', 'magma', 'ztf-r-band'];
+          LAYER_DEFS.deepR.cmapIdx = 0;
+          LAYER_DEFS.deepR.name = 'ZTF deep stack — r band (mono)';
+          LAYER_DEFS.sci.defaultVisible = false;
+          LAYER_DEFS.sci.visible = false;
+          noteEl.style.display = 'block';
+          noteEl.innerHTML =
+            'Deep <b>monochrome</b> (r band). Colour needs the g-band stack ' +
+            '(<code>deep_g_tan.fits</code>), which is not present.';
+        } else if (!sciOk && !diffOk) {
+          // Nothing at all — the ZTF footprint is just empty real sky (HiPS).
+          warnEl.style.display = 'block';
+          warnEl.innerHTML =
+            '<b>No ZTF image layers found.</b> Showing only the real-sky HiPS base. ' +
+            'Re-run <code>bash ui/bootstrap.sh</code> to build the display FITS.';
+        } else {
+          // Neither deep stack — the pre-Phase-7 single-epoch science frame,
+          // still with asinh + smooth rendering.
+          noteEl.style.display = 'block';
+          noteEl.innerHTML =
+            'Single-epoch science frame (no deep stacks built). Run ' +
+            '<code>ui/build_color_layers.py</code> for the deep per-band stacks.';
         }
 
-        // Every present FITS is an overlay restricted to its footprint.
-        const overlayKeys = ['sci','diff','templ'].filter((k) => LAYER_DEFS[k].present);
-        overlayKeys.forEach((k) => { LAYER_DEFS[k].layerName = 'overlay-' + k; });
+        // Point the tune panel at a layer that actually exists AND is visible —
+        // otherwise the toolbar reports the hidden single-epoch frame's
+        // settings while the colour composite is what the user is looking at.
+        // Prefer a visible sky layer; fall back to any present layer.
+        if (!LAYER_DEFS[editTarget] || !LAYER_DEFS[editTarget].present || !LAYER_DEFS[editTarget].visible) {
+          editTarget = LAYER_ORDER.find((k) => LAYER_DEFS[k].present && LAYER_DEFS[k].visible && k !== 'diff')
+                    || LAYER_ORDER.find((k) => LAYER_DEFS[k].present && LAYER_DEFS[k].visible)
+                    || LAYER_ORDER.find((k) => LAYER_DEFS[k].present)
+                    || editTarget;
+        }
+
+        // --- Per-channel cuts from each file's OWN sky statistics ------------
+        // SKYMU/SKYSIG are written by build_color_layers.py. Using the same
+        // sigma multiples in both bands is what keeps star colours natural
+        // rather than lurid: a colour-neutral source lands at the same
+        // normalized level in each channel.
+        const overlayKeys = LAYER_ORDER.filter((k) => LAYER_DEFS[k].present);
+        await Promise.all(overlayKeys.map(async (k) => {
+          const ld = LAYER_DEFS[k];
+          if (ld.cutSym > 0) return;                 // the signed diff keeps its ±5σ window
+          const stats = await readSkyStats(ld.url);
+          const c = cutsFromSky(stats);
+          if (c && c.hi > c.lo) { ld.minCut = c.lo; ld.maxCut = c.hi; ld.skyStats = stats; }
+          ld.baseMinCut = ld.minCut; ld.baseMaxCut = ld.maxCut;
+        }));
+        Object.values(LAYER_DEFS).forEach((ld) => {
+          if (ld.baseMinCut === undefined) { ld.baseMinCut = ld.minCut; ld.baseMaxCut = ld.maxCut; }
+        });
 
         buildLayerRows();
 
@@ -612,10 +1021,18 @@
         //   swap) are truly transparent — additive means "0 == contributes
         //   nothing", unlike alpha-blend which would force black over the sky.
 
-        // OVERLAY layers (every present FITS — sci first so it lands just above
-        // the HiPS base, then diff on top of sci, then templ as the blink layer).
-        let sciDidLoad = false;   // for the boot-time fly-to-ZTF trigger
-        overlayKeys.forEach((key, idx) => {
+        // OVERLAY layers, registered bottom-to-top per LAYER_ORDER: the additive
+        // band layers first (they ARE the colour composite), then the optional
+        // single-epoch/template frames, then the change overlay on top.
+        //
+        // ADDITIVE BLENDING is what makes the composite work: setBlendingConfig
+        // (true) switches the GL blend from (SRC_ALPHA, ONE_MINUS_SRC_ALPHA) to
+        // (SRC_ALPHA, ONE), so the red and blue channels SUM instead of the
+        // later layer painting over the earlier one. It also makes colormap(0)
+        // = black contribute nothing, i.e. genuinely transparent sky.
+        const anchorKey = overlayKeys.find((k) => k !== 'diff') || overlayKeys[0];
+        let didFlyIn = false;     // boot-time fly-to-ZTF trigger
+        overlayKeys.forEach((key) => {
           const ld = LAYER_DEFS[key];
           const layer = A.image(ld.url, {
             name: ld.name,
@@ -623,23 +1040,25 @@
             stretch: STRETCH_CYCLE[ld.stretchIdx],
             minCut: ld.minCut,
             maxCut: ld.maxCut,
+            additive: !!ld.additive,   // spread into the layer's ColorCfg at creation
             // successCallback fires when the FITS is parsed + centered. We use
-            // it on the SCI layer (the ZTF field reference) to fly the view from
-            // the wide boot FoV (3°) into the ZTF chip FoV (0.864°) — the
-            // "smooth zoom into the field" cinematic.
+            // it on the ANCHOR sky layer to fly the view from the wide boot FoV
+            // (3°) into the ZTF chip FoV (0.864°) — the "smooth zoom into the
+            // field" cinematic. The anchor is whichever sky layer is present,
+            // so this still works when there is no sci frame at all.
             successCallback: (ra, dec, fov) => {
-              if (ld.key === 'sci' && !sciDidLoad) {
-                sciDidLoad = true;
+              if (ld.key === anchorKey && !didFlyIn) {
+                didFlyIn = true;
                 if (origRA === null) { origRA = ra; origDec = dec; origFoV = 0.864; }
                 try { aladin.gotoRaDec(ra, dec); } catch (_) {}
                 try { aladin.setFoV(0.864); } catch (_) {}
               }
               applyLayerVisibility(ld.key);
-              applyPixelatedRendering();
-              window.setTimeout(applyPixelatedRendering, 200);
+              applyRenderingMode();
+              window.setTimeout(applyRenderingMode, 200);
               try {
-                aladin.on('zoomChanged', applyPixelatedRendering);
-                aladin.on('positionChanged', applyPixelatedRendering);
+                aladin.on('zoomChanged', applyRenderingMode);
+                aladin.on('positionChanged', applyRenderingMode);
               } catch (_) {}
             },
             errorCallback: (msg) => {
@@ -647,32 +1066,25 @@
             },
           });
           aladin.setOverlayImageLayer(layer, ld.layerName);
-          // Additive blend so 0-pixels add nothing (transparent). The diff
-          // overlay is NaN/0-floored via build_change_overlay.py; the sci/templ
-          // overlays map their [0..1500]+ sky to colormap(0)=black which under
-          // additive IS transparent — so the HiPS sky shows through the sci's
-          // noise band too (sources add on top of real-space stars).
           try {
             const real = aladin.getOverlayImageLayer(ld.layerName);
-            if (real && typeof real.setBlendingConfig === 'function') {
+            if (real && ld.additive && typeof real.setBlendingConfig === 'function') {
               real.setBlendingConfig(true);
               real.additiveBlending = true;
             }
           } catch (_) {}
-          // Opacity: clamp to layer-defined value once registered.
-          try {
-            const real = aladin.getOverlayImageLayer(ld.layerName);
-            if (real && typeof real.setOpacity === 'function') real.setOpacity(ld.opacity);
-          } catch (_) {}
+          // Opacity via the shared helper — it divides by 100. Setting the raw
+          // 0..100 value here would clamp every layer to fully opaque.
+          applyLayerVisibility(key);
         });
 
-        // If sci never loads (missing or slow), still fly into the ZTF field
-        // after a 2.5 s safety timer so the wide 3° boot FoV doesn't strand
-        // the user on "all sky" forever.
-        if (LAYER_DEFS.sci.present) {
+        // If the anchor never loads (missing or slow), still fly into the ZTF
+        // field after a 2.5 s safety timer so the wide 3° boot FoV doesn't
+        // strand the user on "all sky" forever.
+        if (overlayKeys.length) {
           window.setTimeout(() => {
-            if (!sciDidLoad) {
-              sciDidLoad = true;
+            if (!didFlyIn) {
+              didFlyIn = true;
               if (origRA === null) { origRA = 149.834; origDec = 2.133; origFoV = 0.864; }
               try { aladin.gotoRaDec(149.834, 2.133); } catch (_) {}
               try { aladin.setFoV(0.864); } catch (_) {}
@@ -681,11 +1093,22 @@
         }
 
         // Post-registration layer config (deferred one tick so getOverlayImageLayer
-        // can resolve the freshly-registered overlays): re-apply per-layer
-        // visibility + the edit-target tuning so the diff's magma + cuts land
-        // on first paint.
+        // can resolve the freshly-registered overlays): re-apply EVERY present
+        // layer's visibility AND its own stretch/cmap/cuts, so the composite's
+        // per-channel ramps and the diff's subtle ztf-change ramp both land on
+        // first paint (not just the current tune target).
+        // Overlay handles resolve asynchronously, so re-push at 1.2 s and 3 s
+        // as well — a no-op once the first pass has already landed, and the
+        // difference between "asinh + per-channel ramp" and "whatever the
+        // constructor happened to keep" if it has not.
+        [1200, 3000].forEach((ms) => window.setTimeout(() => {
+          overlayKeys.forEach((k) => { applyLayerVisibility(k); tuneLayer(k); });
+          applyRenderingMode();
+          liveTune(true);
+        }, ms));
         window.setTimeout(() => {
-          ['sci','diff','templ'].forEach((k) => { if (LAYER_DEFS[k].present) applyLayerVisibility(k); });
+          overlayKeys.forEach((k) => { applyLayerVisibility(k); tuneLayer(k); });
+          applyRenderingMode();
           liveTune();
           if (origRA !== null) {
             setStatus('<span class="ok">Loaded.</span> RA ' + origRA.toFixed(4) + '&deg;, Dec ' + origDec.toFixed(4) + '&deg; &middot; FoV ' + (origFoV ? origFoV.toFixed(3) : '0.864') + '&deg;.&nbsp; Real-sky base: ' + bootHipsId + '. Drag to pan, scroll or +/&minus; to zoom OUT to see the whole sky. Use <b>layers</b> to toggle opacity.', 'ok');
@@ -758,9 +1181,49 @@
     cmapBtn.addEventListener('click', () => {
       const ld = LAYER_DEFS[editTarget];
       if (!ld || !ld.present) return;
-      ld.cmapIdx = (ld.cmapIdx + 1) % COLORMAP_CYCLE.length;
-      cmapBtn.textContent = 'cmap: ' + COLORMAP_CYCLE[ld.cmapIdx];
+      const cmaps = cmapsFor(ld);
+      ld.cmapIdx = (ld.cmapIdx + 1) % cmaps.length;
+      cmapBtn.textContent = 'cmap: ' + cmaps[ld.cmapIdx];
       liveTune();
+    });
+
+    // Rendering-mode toggle: SMOOTH (default, Rubin-SkyViewer-style continuous
+    // zoom) vs PIXEL-EXACT (nearest-neighbour — genuinely useful for inspecting
+    // an individual detection's pixels, so it stays one click away).
+    const renderBtn = document.getElementById('render-btn');
+    renderBtn.addEventListener('click', () => {
+      renderSmooth = !renderSmooth;
+      renderBtn.textContent = 'render: ' + (renderSmooth ? 'smooth' : 'pixels');
+      applyRenderingMode();
+      setStatus('<span class="ok">Rendering: ' + (renderSmooth
+        ? 'smooth (interpolated) — continuous deep zoom.'
+        : 'pixel-exact (nearest neighbour) — inspect individual pixels.') + '</span>', 'ok');
+    });
+
+    // Change-overlay emphasis: the photographic sky is the hero and detections
+    // are subtle by default; this floods the change overlay back on so the
+    // detector output is unmistakable. Second press restores the subtle state.
+    let changesEmphasized = false;
+    const emphBtn = document.getElementById('emph-btn');
+    emphBtn.addEventListener('click', () => {
+      const ld = LAYER_DEFS.diff;
+      if (!ld || !ld.present) {
+        setStatus('<span class="err">No change overlay loaded.</span>', 'err');
+        return;
+      }
+      changesEmphasized = !changesEmphasized;
+      emphBtn.textContent = 'changes: ' + (changesEmphasized ? 'EMPHASIZED' : 'subtle');
+      emphBtn.classList.toggle('on', changesEmphasized);
+      ld.visible = true;
+      ld.opacity = changesEmphasized ? (ld.emphasisOpacity || 90) : ld.defaultOpacity;
+      ld.curCut = changesEmphasized ? (ld.emphasisCut || 15) : ld.cutSym;
+      applyLayerVisibility('diff');
+      tuneLayer('diff');
+      buildLayerRows();
+      if (editTarget === 'diff') liveTune();
+      setStatus('<span class="ok">Change overlay ' + (changesEmphasized
+        ? 'emphasized (opacity ' + ld.opacity + '%, cut ±' + ld.curCut + ').'
+        : 'back to subtle (opacity ' + ld.opacity + '%).') + '</span>', 'ok');
     });
 
     // Image-tuning panel toggle.
@@ -770,9 +1233,11 @@
       tunePanel.classList.toggle('open');
     });
 
-    // Contrast slider (symmetric cut). Applies to the edit target layer when
-    // that layer uses a symmetric cut (diff layer only); for sci/templ layers
-    // (asymmetric min/max cuts) the slider adjusts the maxCut around the min.
+    // Contrast slider. For the signed change overlay it is the symmetric cut in
+    // raw counts (±v). For the SKY layers it is a PERCENT of that layer's own
+    // baseline span — a deep stack's white point sits thousands of counts above
+    // its black point, far outside the slider's 3..200 raw range, so a raw
+    // reading would make the slider useless on exactly the layers that matter.
     const contrastSlider = document.getElementById('contrast-slider');
     contrastSlider.addEventListener('input', () => {
       const ld = LAYER_DEFS[editTarget];
@@ -781,8 +1246,9 @@
       if (ld.cutSym > 0) {
         ld.curCut = v;
       } else {
-        const span = v * 2;
-        ld.maxCut = ld.minCut + span;
+        const base = (ld.baseMaxCut - ld.baseMinCut) || 1;
+        ld.minCut = ld.baseMinCut;
+        ld.maxCut = ld.baseMinCut + base * (v / 100);
       }
       liveTune();
     });
@@ -803,7 +1269,7 @@
         ld.curCut = Math.max(Math.abs(lo), Math.abs(hi));
       }
       try { il.setCuts(lo, hi); } catch (_) {}
-      window.setTimeout(applyPixelatedRendering, 0);
+      window.setTimeout(applyRenderingMode, 0);
       setStatus('<span class="ok">Cuts set (' + ld.name + ').</span> [' + lo + ' .. ' + hi + '].', 'ok');
     }
     minCutInput.addEventListener('change', applyManualCuts);
@@ -831,53 +1297,70 @@
       rotSlider.value = 0;
       rotValue.textContent = '0';
       stopBlink();
+      // Reset to the layer's OWN declared defaults (including the Phase-7 asinh
+      // stretch, per-channel colour ramps, header-derived cuts, and the subtle
+      // 30% change overlay) — never to hardcoded numbers, which is how the old
+      // reset silently reintroduced a 65% diff and forced every layer visible.
       Object.values(LAYER_DEFS).forEach((ld) => {
         if (!ld.present) return;
         ld.stretchIdx = STRETCH_CYCLE.indexOf(ld.stretch);
         if (ld.stretchIdx < 0) ld.stretchIdx = 0;
-        ld.cmapIdx = COLORMAP_CYCLE.indexOf(ld.colormap);
+        ld.cmapIdx = cmapsFor(ld).indexOf(ld.colormap);
         if (ld.cmapIdx < 0) ld.cmapIdx = 0;
         ld.curCut = ld.cutSym;
-        ld.opacity = (ld.key === 'diff') ? 65 : 100;
-        ld.visible = (ld.key !== 'templ');
+        ld.minCut = ld.baseMinCut !== undefined ? ld.baseMinCut : ld.minCut;
+        ld.maxCut = ld.baseMaxCut !== undefined ? ld.baseMaxCut : ld.maxCut;
+        ld.opacity = ld.defaultOpacity;
+        ld.visible = ld.defaultVisible;
         applyLayerVisibility(ld.key);
+        tuneLayer(ld.key);
       });
+      changesEmphasized = false;
+      emphBtn.textContent = 'changes: subtle';
+      emphBtn.classList.remove('on');
+      renderSmooth = true;
+      renderBtn.textContent = 'render: smooth';
+      applyRenderingMode();
       // Refresh the layer rows (opacity sliders + checkboxes) to the reset state.
       buildLayerRows();
       const ld = LAYER_DEFS[editTarget];
       if (ld && ld.present) {
         stretchBtn.textContent = 'stretch: ' + STRETCH_CYCLE[ld.stretchIdx];
-        cmapBtn.textContent = 'cmap: ' + COLORMAP_CYCLE[ld.cmapIdx];
+        cmapBtn.textContent = 'cmap: ' + cmapsFor(ld)[ld.cmapIdx];
       }
       liveTune();
     });
 
-    // Blink comparator button: toggle every 700 ms between sci-only and
-    // template-only. If either layer is absent, flash a one-shot status hint
-    // and bail (no animation). Stop blinking on second press.
+    // Blink comparator button: toggle every 700 ms between "the current sky"
+    // and the deep template. Under the Phase-7 colour architecture the sky side
+    // may be the TWO additive band layers, so we blink SETS, not single layers.
+    // If either side is absent, flash a one-shot status hint and bail.
     const blinkBtn = document.getElementById('blink-btn');
     blinkBtn.addEventListener('click', () => {
       if (blinkTimer) { stopBlink(); setStatus('<span class="ok">Blink stopped.</span>', 'ok'); return; }
-      const sOk = LAYER_DEFS.sci.present;
+      const skyKeys = blinkSkyKeys();
       const tOk = LAYER_DEFS.templ.present;
-      if (!sOk || !tOk) {
-        const missing = !sOk ? 'science frame (run bootstrap.sh)' : 'deep template (run bootstrap.sh)';
-        setStatus('<span class="err">Blink needs both layers.</span> Missing: ' + missing + '.', 'err');
+      if (!skyKeys.length || !tOk) {
+        const missing = !skyKeys.length ? 'a sky layer (run bootstrap.sh / build_color_layers.py)'
+                                        : 'deep template (run bootstrap.sh)';
+        setStatus('<span class="err">Blink needs both sides.</span> Missing: ' + missing + '.', 'err');
         return;
       }
       let phase = 0;
       blinkBtn.classList.add('on');
       function step() {
         phase = (phase + 1) & 1;
-        const sciIl = getLayer('sci');
+        skyKeys.forEach((k) => {
+          const il = getLayer(k);
+          if (il) { try { il.setOpacity(phase === 0 ? (LAYER_DEFS[k].opacity / 100) : 0); } catch (_) {} }
+        });
         const templIl = getLayer('templ');
-        if (sciIl) { try { sciIl.setOpacity(phase === 0 ? 1 : 0); } catch (_) {} }
-        if (templIl) { try { templIl.setOpacity(phase === 0 ? 0 : 1); } catch (_) {} }
-        applyPixelatedRendering();
+        if (templIl) { try { templIl.setOpacity(phase === 0 ? 0 : (LAYER_DEFS.templ.opacity / 100)); } catch (_) {} }
+        applyRenderingMode();
       }
       step(); // run once immediately so the user sees the swap
       blinkTimer = setInterval(step, 700);
-      setStatus('<span class="ok">Blinking sci &harr; template every 0.7s.</span> Press blink again to stop.', 'ok');
+      setStatus('<span class="ok">Blinking ' + skyKeys.join('+') + ' &harr; template every 0.7s.</span> Press blink again to stop.', 'ok');
     });
   </script>
 </body>
