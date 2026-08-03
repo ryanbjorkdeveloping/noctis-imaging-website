@@ -13,27 +13,39 @@
     /* layout: full-bleed aladin map, no app chrome in the foundation */
     html, body { margin: 0; padding: 0; height: 100%; background: #0b0e16; overflow: hidden; }
     #header {
-      position: absolute; top: 12px; left: 12px; z-index: 1000;
+      /* left:56 — Aladin draws its own stack/layer icon buttons at the very
+         top-left corner and they render over this block, clipping the first
+         word of both lines (including the start of the honesty banner). */
+      position: absolute; top: 12px; left: 56px; z-index: 1000;
       background: rgba(11,14,22,0.85); color: #cfd7e6;
-      padding: 10px 14px; border-radius: 8px;
-      font: 13px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
-      max-width: 420px; pointer-events: auto;
+      padding: 7px 12px; border-radius: 8px;
+      font: 12px/1.35 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+      /* Wide + short, NOT narrow + tall: the survey picker below is pinned at
+         top:70px, so the header's height is the load-bearing dimension. */
+      max-width: 640px; pointer-events: auto;
+      max-height: 40px; overflow: hidden;
       border: 1px solid rgba(255,255,255,0.08);
     }
     #header b { color: #ffd166; }
-    #header .honest { color: #8b95a7; font-size: 11px; margin-top: 6px; }
+    #header .honest { color: #8b95a7; font-size: 11px; margin-top: 3px; }
     #aladin-lite-container {
       width: 100vw; height: 100vh;
       background: #0b0e16;
     }
+    /* FAULT 4: at bottom-left this collided with the BE5 banner (measured
+       79x35). Moved up the left edge, narrowed, and faded out when idle — it is
+       a transient status line, not furniture. */
     #status {
-      position: absolute; bottom: 14px; left: 14px; z-index: 1000;
+      position: absolute; bottom: 150px; left: 14px; z-index: 999;
       background: rgba(11,14,22,0.85); color: #cfd7e6;
-      padding: 8px 12px; border-radius: 6px;
-      font: 12px/1.5 -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+      padding: 6px 10px; border-radius: 6px;
+      font: 11px/1.45 -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
       border: 1px solid rgba(255,255,255,0.08);
-      max-width: 420px;
+      max-width: 300px; max-height: 84px; overflow: hidden;
+      pointer-events: none;
+      opacity: 1; transition: opacity 0.6s ease;
     }
+    #status.idle { opacity: 0; }
     #status .err { color: #ff6b6b; }
     #status .ok  { color: #8ce99a; }
 
@@ -97,6 +109,9 @@
       padding: 3px 8px; font-size: 11px; cursor: pointer;
     }
     #image-tuning .row .pill:hover { border-color: #ffd166; color: #ffd166; }
+    #image-tuning .row .pill.on {
+      background: rgba(255,209,102,0.22); border-color: #ffd166; color: #ffd166;
+    }
     #image-tuning .hint { color: #6b7585; font-size: 10px; margin-top: 4px; line-height: 1.4; }
     #image-tuning .hint code { color: #8b95a7; }
 
@@ -105,14 +120,22 @@
        checkbox, an opacity slider, and an edit-target radio (so stretch/cmap/
        cuts knobs from #image-tuning apply to the chosen layer). The "blink"
        button toggles an animation between sci-only and template-only. */
+    /* FAULT 4: 545px tall and permanently open, this panel dominated the right
+       third of the frame. The picture is the product — collapsed by default,
+       opened by #layers-btn. */
     #layers-panel {
-      position: absolute; top: 300px; right: 14px; z-index: 1000;
+      position: absolute; top: 60px; right: 14px; z-index: 1000;
       background: rgba(11,14,22,0.92); color: #cfd7e6;
       padding: 10px 12px; border-radius: 8px;
       border: 1px solid rgba(255,255,255,0.12);
       font: 12px/1.55 -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
       width: 240px;
+      max-height: calc(100vh - 200px); overflow-y: auto;
+      display: none;
     }
+    #layers-panel.open { display: block; }
+    /* When both right-hand panels are open, stack rather than overlap. */
+    #image-tuning.open ~ #layers-panel.open { top: 300px; }
     #layers-panel h4 {
       margin: 0 0 8px 0; font-size: 12px; font-weight: 600; color: #ffd166;
       letter-spacing: 0.02em;
@@ -292,26 +315,31 @@
   </script>
 </head>
 <body>
-  <div id="header">
+  <!-- FAULT 4: this block MUST stay under 58px tall. ui/hips-picker.css pins the
+       survey picker at top:70px with the comment "just below the honesty
+       #header" — a taller header silently slides underneath it (measured
+       overlap was 254x78). Keep it to two lines; the fuller wording lives in
+       the layers-panel colour note and the title attribute. -->
+  <div id="header" title="Imagery is ZTF data in up to two bands (g, r). Any colour is two-band synthetic colour — the green channel is a blend of the two real filters, not a third filter. Not Rubin/LSST data. Objects shown are detections, recoveries, or known-source classifications.">
     <div><b>ZTF sky viewer</b> &middot; field 468/c03/q2 &middot; 20200518187454</div>
-    <div class="honest">Imagery is <b>ZTF</b> data in up to two bands (g, r). Any colour is <b>two-band synthetic colour</b> &mdash; the green channel is a blend of the two real filters, not a third filter. Not Rubin/LSST data.</div>
-    <div class="honest">Detections and classifications from our ZTF pipeline. NOT a discovery feed &mdash; objects shown are detections, recoveries, or known-source classifications.</div>
+    <div class="honest">Two-band synthetic colour (ZTF g+r, <b>not</b> Rubin) &middot; NOT a discovery feed</div>
   </div>
   <div id="aladin-lite-container"></div>
   <div id="status">Loading Aladin Lite&hellip;</div>
+  <!-- FAULT 4: this row used to be 1119px wide starting at x=467, so it ran
+       straight through the top-centre where the markers pill lives and buried
+       its own buttons. Everything that is an IMAGE-TUNING knob (stretch,
+       colormap, sky context, grid, rotation) now lives in #image-tuning; only
+       view-level actions stay out here. Keep this row narrow. -->
   <div id="viewer-controls">
     <span class="label">zoom</span>
     <button id="zoom-out" class="zoom-btn" type="button" aria-label="Zoom out">&minus;</button>
     <button id="zoom-in"  class="zoom-btn" type="button" aria-label="Zoom in">+</button>
-    <button id="stretch-btn" class="stretch-btn" type="button" title="Cycle FITS stretch">stretch: linear</button>
-    <button id="colormap-btn" class="stretch-btn" type="button" title="Cycle colormap">cmap: grayscale</button>
-    <button id="tune-btn" class="stretch-btn" type="button" title="Image tuning (cuts, stretch)">tune &middot;&middot;&middot;</button>
     <button id="render-btn" class="stretch-btn" type="button" title="Smooth (interpolated) vs pixel-exact rendering">render: smooth</button>
     <button id="emph-btn" class="stretch-btn" type="button" title="Flood the change/detection overlay back on">changes: subtle</button>
-    <span class="label">rotation &deg;</span>
-    <input id="rot-slider" type="range" min="0" max="360" step="5" value="0" aria-label="View rotation degrees" />
-    <span id="rot-value">0</span>
-    <button id="reset-btn" class="stretch-btn" type="button" title="Reset to FITS center + FoV + rotation">reset</button>
+    <button id="tune-btn" class="stretch-btn" type="button" title="Image tuning (stretch, colormap, cuts, sky context, grid, rotation)">tune &middot;&middot;&middot;</button>
+    <button id="layers-btn" class="stretch-btn" type="button" title="Show / hide the image-layer panel">layers &middot;&middot;&middot;</button>
+    <button id="reset-btn" class="stretch-btn" type="button" title="Reset view + all image tuning to defaults">reset</button>
   </div>
 
   <!-- Phase 3 — image tuning panel (collapsed by default; popped by #tune-btn). -->
@@ -334,6 +362,20 @@
       <input id="min-cut-input" type="number" step="1" value="-30" />
       <label>max</label>
       <input id="max-cut-input" type="number" step="1" value="30" />
+    </div>
+    <!-- Moved out of the toolbar (FAULT 4). Same handlers, same ids. -->
+    <div class="row">
+      <label>sky ctx</label>
+      <span id="skybase-btn" class="pill" title="Show the all-sky HiPS survey behind the ZTF composite (sky stops being black)">off</span>
+    </div>
+    <div class="row">
+      <label>grid</label>
+      <span id="grid-btn" class="pill" title="Coordinate grid">off</span>
+    </div>
+    <div class="row">
+      <label>rotation</label>
+      <input id="rot-slider" type="range" min="0" max="360" step="5" value="0" aria-label="View rotation degrees" />
+      <span id="rot-value">0</span>
     </div>
     <div class="hint">
       <div><code>asinh</code> is the default sky stretch &mdash; the deep stacks span ~4 decades, which linear cannot show.</div>
@@ -432,9 +474,13 @@
     const status = document.getElementById('status');
     let aladin = null;             // assigned inside A.init; null until then
 
+    let statusIdleTimer = null;
     function setStatus(html, cls) {
       status.innerHTML = html;
       status.className = cls || '';
+      // Fade out when idle so the imagery, not the chrome, is what you look at.
+      if (statusIdleTimer) window.clearTimeout(statusIdleTimer);
+      statusIdleTimer = window.setTimeout(() => status.classList.add('idle'), 6000);
     }
 
     // Phase 7 — RENDERING MODE. Default is SMOOTH (interpolated), the Rubin-
@@ -499,12 +545,18 @@
       // cast, because R saturates before the two green contributions add up.
       'ztf-r-band': ['#000000', '#ff7d3c'],   // r-band → warm (255,125,60)
       'ztf-g-band': ['#000000', '#3c96ff'],   // g-band → cool (60,150,255)
-      // Signed change overlay, diverging through near-black. Under additive
-      // blending "near-black" contributes ~nothing, so unchanged/zero pixels
-      // stay invisible while faded (negative) glows blue and brightened
-      // (positive) glows orange — legible over a colour sky without the muddy
-      // purple wash `magma` leaves at its low end.
-      'ztf-change': ['#5a96ff', '#0a0e1a', '#ff783c'],
+      // Signed change overlay, diverging through a WIDE TRUE-BLACK dead zone.
+      // MEASURED, and not what it first looked like: change_overlay.fits keeps
+      // every pixel with |diff| >= 1 sigma, which for Gaussian noise is ~32% of
+      // the frame — and it measures 30.5% non-NaN, i.e. the overlay is mostly
+      // the NOISE field, not changes. Because that build applies a 1 sigma
+      // floor, no finite pixel ever lands ON the ramp midpoint, so simply
+      // making the midpoint black did nothing (measured: wash unchanged at
+      // (27,45,76)). Five stops instead of three hold pure black across the
+      // middle HALF of the +-30 window, i.e. |diff| < 15 (~2.5 sigma) renders
+      // as nothing at all. That is a display-side noise floor — the underlying
+      // data is untouched and the build-time floor stays where it is.
+      'ztf-change': ['#5a96ff', '#000000', '#000000', '#000000', '#ff783c'],
     };
 
     const LAYER_DEFS = {
@@ -628,7 +680,25 @@
     // their pixels are centred at 0 while the card still reports 383.84. Using
     // that as a black point would clip away every source under ~395 counts.
     // So: header-derived cuts ONLY when the photometry was preserved.
-    const BLACK_SIGMA = 1.5, WHITE_SIGMA = 300;
+    // Low cut = SKYMU + BLACK_SIGMA*SKYSIG.
+    //
+    // HONEST CAUSAL NOTE: the orange (29,14,7) fog this was raised to fix was
+    // mostly NOT caused by BLACK_SIGMA being 1.5. It was caused by the cuts
+    // never reaching the layer — fitsrs installs its own auto-computed cuts
+    // when the FITS finishes parsing, clobbering whatever we set earlier (see
+    // the tuneLayer call in successCallback). With the cuts genuinely applied,
+    // even k=1.5 measures a (0,0,0) sky at this FoV.
+    //
+    // MEASURED sweep with cuts genuinely applied (sky median RGB / on-screen
+    // sources at lum>20, >=4px, both bands, change overlay hidden):
+    //     k=1.5 → (0,0,0) 508 sources (202 faint 4-12px)
+    //     k=3.0 → (0,0,0) 483 sources (187 faint)      [chosen]
+    // r-band only, same method: k=2 → 492, k=4 → 473, k=6 → 458, k=9 → 428.
+    // So k=3 buys margin (a wider pan/zoom averages more sky pixels per screen
+    // pixel) for 5% of sources / 7% of faint sources. It is a margin choice,
+    // not a necessity — lower it toward 2 if faint-source recall matters more.
+    // Do NOT raise it past 3: beyond that you delete sources for no darkening.
+    const BLACK_SIGMA = 3.0, WHITE_SIGMA = 300;
     function cutsFromSky(stats) {
       const mu = stats && Number.isFinite(stats.SKYMU) ? stats.SKYMU : null;
       const sg = stats && Number.isFinite(stats.SKYSIG) ? stats.SKYSIG : null;
@@ -671,6 +741,47 @@
       const il = getLayer(key);
       if (!il) return;
       try { il.setOpacity(ld.visible ? (ld.opacity / 100) : 0); } catch (_) {}
+    }
+
+    // --- FAULT 1: the HiPS base survey as an OPT-IN context layer -----------
+    // Default OFF so the sky floor is true black. The HiPS picker is untouched
+    // and still swaps surveys; turning the base on is a deliberate "show me the
+    // all-sky context" action, not the default state under the composite.
+    let skyContextOn = false;
+    // Resolve the base image layer. aladin.getBaseImageLayer() is
+    // view.getImageLayer(view.overlayLayers[0]) — and overlayLayers[0] is the
+    // base survey's uuid, which is NOT in the imageLayers map until its HiPS
+    // properties have been fetched. So this returns undefined for a while after
+    // boot, and can start returning a live handle at any later moment.
+    function baseLayer() {
+      if (!aladin) return null;
+      try {
+        const b = aladin.getBaseImageLayer && aladin.getBaseImageLayer();
+        if (b && typeof b.setOpacity === 'function') return b;
+      } catch (_) {}
+      try {
+        const v = aladin.view;
+        const id = v && v.overlayLayers && v.overlayLayers[0];
+        const b = id && v.getImageLayer && v.getImageLayer(id);
+        if (b && typeof b.setOpacity === 'function') return b;
+      } catch (_) {}
+      return null;
+    }
+    function applySkyBase() {
+      const base = baseLayer();
+      if (!base) return false;
+      try { base.setOpacity(skyContextOn ? 1 : 0); return true; } catch (_) { return false; }
+    }
+    // Because the base can resolve at ANY later time, a one-shot mute is not
+    // enough. MEASURED: with only a boot schedule (last tick 9 s) the survey
+    // finished loading afterwards and the sky floor jumped back to a (62,74,108)
+    // haze — and only pressing "reset" (which re-mutes) cleared it. So the mute
+    // is a standing invariant, re-asserted once a second while sky context is
+    // off, plus on every zoom/pan redraw. setOpacity to the value it already
+    // has is a no-op, so this costs nothing.
+    function assertSkyBase() {
+      [0, 200, 600, 1200, 2500].forEach((ms) => window.setTimeout(applySkyBase, ms));
+      window.setInterval(() => { if (!skyContextOn) applySkyBase(); }, 1000);
     }
 
     // Push ONE layer's stretch/cmap/cut state onto its own image-layer object
@@ -726,13 +837,8 @@
         document.getElementById('min-cut-input').value = String(Math.round(ld.minCut));
         document.getElementById('max-cut-input').value = String(Math.round(ld.maxCut));
       }
-      // Keep the toolbar buttons in step with the tune panel — they used to
-      // show their raw HTML defaults ("stretch: linear") until first clicked,
-      // which misreported every layer's actual asinh stretch.
-      const sb = document.getElementById('stretch-btn');
-      const cb = document.getElementById('colormap-btn');
-      if (sb) sb.textContent = 'stretch: ' + stretch;
-      if (cb) cb.textContent = 'cmap: ' + cmap;
+      // The stretch/colormap readouts ARE the clickable pills above; they were
+      // already synced a few lines up, so there is nothing else to mirror.
       highlightEditTargetRow();
       const tag = ld.cutSym > 0
         ? 'cut &plusmn;' + ld.curCut.toFixed(1) + ' (~' + (ld.curCut/ld.noiseSigma).toFixed(1) + '&sigma;)'
@@ -863,7 +969,10 @@
                                     // "real space" then a smooth zoom reveals our cutouts.
         cooFrame: 'ICRS',
         showReticle: true,
-        showCooGrid: true,
+        // FAULT 3 — the coordinate grid rendered bright magenta lines across the
+        // whole frame by default. No showcase sky viewer does that; it is a
+        // measuring tool, not scenery. OFF by default, one click away (#grid-btn).
+        showCooGrid: false,
         showSimbadPointerControl: false,
         showShareControl: false,
         fullScreen: false,
@@ -871,6 +980,18 @@
       window.__aladin = aladin;
       window.A = A;
       window.__bootHipsId = bootHipsId;   // picker reads this for its initial radio state
+
+      // FAULT 1 — BLACK SKY FLOOR (load-bearing, MEASURED).
+      // With an all-sky HiPS survey as the base, additive blending can never
+      // get BELOW what is underneath: measured sky floor was a flat grey
+      // (60,60,60) with every ZTF layer unchecked, and black sky is the single
+      // most defining property of the look we are after. So the base survey
+      // starts at opacity 0 over a pure-black background, and the composite
+      // sits on black. The HiPS picker still works and #skybase-btn brings the
+      // all-sky context back deliberately — it is a real feature, just not the
+      // default under the deep composite.
+      try { aladin.setBackgroundColor('#000000'); } catch (_) {}
+      assertSkyBase();
 
       // Register the custom colour ramps BEFORE any layer names one. addColormap
       // pushes straight into the WASM colormap table, so the names are usable by
@@ -1054,11 +1175,23 @@
                 try { aladin.setFoV(0.864); } catch (_) {}
               }
               applyLayerVisibility(ld.key);
+              // RE-APPLY THE TUNING HERE (load-bearing, measured). The cuts
+              // passed to A.image() are overwritten once fitsrs finishes
+              // parsing the 38 MB file and installs its own auto-computed
+              // cuts — so at boot the r-band ran with the OLD 1.5-sigma black
+              // point and painted a (29,14,7) fog, while pressing "reset"
+              // (which re-applies) dropped the sky to (6,3,1). successCallback
+              // is the exact moment the data is in, so tune it now.
+              tuneLayer(ld.key);
               applyRenderingMode();
+              window.setTimeout(() => tuneLayer(ld.key), 200);
               window.setTimeout(applyRenderingMode, 200);
               try {
                 aladin.on('zoomChanged', applyRenderingMode);
                 aladin.on('positionChanged', applyRenderingMode);
+                // Keep the base survey muted even if it resolves late.
+                aladin.on('zoomChanged', applySkyBase);
+                aladin.on('positionChanged', applySkyBase);
               } catch (_) {}
             },
             errorCallback: (msg) => {
@@ -1101,7 +1234,7 @@
         // as well — a no-op once the first pass has already landed, and the
         // difference between "asinh + per-channel ramp" and "whatever the
         // constructor happened to keep" if it has not.
-        [1200, 3000].forEach((ms) => window.setTimeout(() => {
+        [1200, 3000, 6000, 10000].forEach((ms) => window.setTimeout(() => {
           overlayKeys.forEach((k) => { applyLayerVisibility(k); tuneLayer(k); });
           applyRenderingMode();
           liveTune(true);
@@ -1166,24 +1299,25 @@
     document.getElementById('zoom-in').addEventListener('click', () => { if (aladin) aladin.increaseZoom(); });
     document.getElementById('zoom-out').addEventListener('click', () => { if (aladin) aladin.decreaseZoom(); });
 
-    // Stretch-cycle button (top-right toolbar) — applies to the edit target.
-    const stretchBtn = document.getElementById('stretch-btn');
+    // Stretch + colormap cycles. These moved OUT of the toolbar (FAULT 4) and
+    // are now the pills inside #image-tuning: the pills were already the
+    // readouts, so making them clickable removes two wide buttons from the top
+    // row without losing a control. `stretchBtn`/`cmapBtn` still name the live
+    // readout elements, which is all the rest of the code needs.
+    const stretchBtn = document.getElementById('stretch-pill');
     stretchBtn.addEventListener('click', () => {
       const ld = LAYER_DEFS[editTarget];
       if (!ld || !ld.present) return;
       ld.stretchIdx = (ld.stretchIdx + 1) % STRETCH_CYCLE.length;
-      stretchBtn.textContent = 'stretch: ' + STRETCH_CYCLE[ld.stretchIdx];
       liveTune();
     });
 
-    // Colormap-cycle button (top-right toolbar) — applies to the edit target.
-    const cmapBtn = document.getElementById('colormap-btn');
+    const cmapBtn = document.getElementById('colormap-pill');
     cmapBtn.addEventListener('click', () => {
       const ld = LAYER_DEFS[editTarget];
       if (!ld || !ld.present) return;
       const cmaps = cmapsFor(ld);
       ld.cmapIdx = (ld.cmapIdx + 1) % cmaps.length;
-      cmapBtn.textContent = 'cmap: ' + cmaps[ld.cmapIdx];
       liveTune();
     });
 
@@ -1198,6 +1332,33 @@
       setStatus('<span class="ok">Rendering: ' + (renderSmooth
         ? 'smooth (interpolated) — continuous deep zoom.'
         : 'pixel-exact (nearest neighbour) — inspect individual pixels.') + '</span>', 'ok');
+    });
+
+    // All-sky context toggle (FAULT 1). OFF keeps the sky floor at true black;
+    // ON brings the HiPS survey back as a deliberate context layer.
+    const skyBaseBtn = document.getElementById('skybase-btn');
+    skyBaseBtn.addEventListener('click', () => {
+      skyContextOn = !skyContextOn;
+      skyBaseBtn.textContent = skyContextOn ? 'ON' : 'off';
+      skyBaseBtn.classList.toggle('on', skyContextOn);
+      const ok = applySkyBase();
+      setStatus(ok
+        ? '<span class="ok">All-sky survey context ' + (skyContextOn
+            ? 'ON — the HiPS survey now shows behind the ZTF composite (sky is no longer black).'
+            : 'off — sky floor is black; the ZTF composite stands alone.') + '</span>'
+        : '<span class="err">Sky-context base layer not ready yet.</span>', ok ? 'ok' : 'err');
+    });
+
+    // Coordinate-grid toggle (FAULT 3). Off by default — it is a measuring
+    // tool, and the bright grid lines dominated the picture.
+    let gridOn = false;
+    const gridBtn = document.getElementById('grid-btn');
+    gridBtn.addEventListener('click', () => {
+      if (!aladin) return;
+      gridOn = !gridOn;
+      gridBtn.textContent = gridOn ? 'ON' : 'off';
+      gridBtn.classList.toggle('on', gridOn);
+      try { aladin.setCooGrid({ enabled: gridOn }); } catch (_) {}
     });
 
     // Change-overlay emphasis: the photographic sky is the hero and detections
@@ -1231,6 +1392,15 @@
     const tunePanel = document.getElementById('image-tuning');
     tuneBtn.addEventListener('click', () => {
       tunePanel.classList.toggle('open');
+      tuneBtn.classList.toggle('on', tunePanel.classList.contains('open'));
+    });
+
+    // Layers panel toggle (FAULT 4) — collapsed by default.
+    const layersBtn = document.getElementById('layers-btn');
+    const layersPanel = document.getElementById('layers-panel');
+    layersBtn.addEventListener('click', () => {
+      layersPanel.classList.toggle('open');
+      layersBtn.classList.toggle('on', layersPanel.classList.contains('open'));
     });
 
     // Contrast slider. For the signed change overlay it is the symmetric cut in
@@ -1321,13 +1491,17 @@
       renderSmooth = true;
       renderBtn.textContent = 'render: smooth';
       applyRenderingMode();
+      skyContextOn = false;
+      skyBaseBtn.textContent = 'off';
+      skyBaseBtn.classList.remove('on');
+      applySkyBase();
+      gridOn = false;
+      gridBtn.textContent = 'off';
+      gridBtn.classList.remove('on');
+      try { aladin.setCooGrid({ enabled: false }); } catch (_) {}
       // Refresh the layer rows (opacity sliders + checkboxes) to the reset state.
       buildLayerRows();
-      const ld = LAYER_DEFS[editTarget];
-      if (ld && ld.present) {
-        stretchBtn.textContent = 'stretch: ' + STRETCH_CYCLE[ld.stretchIdx];
-        cmapBtn.textContent = 'cmap: ' + cmapsFor(ld)[ld.cmapIdx];
-      }
+      // liveTune() repaints the stretch/colormap pills from the reset state.
       liveTune();
     });
 
