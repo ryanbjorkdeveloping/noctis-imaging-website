@@ -1,17 +1,47 @@
 /*
  * catalog-overlay.js — Worker F2 (Catalog Overlay)
  *
- * Boots a catalog overlay on top of the Aladin Lite v3 FITS image loaded by
+ * Boots a catalog overlay on top of the Aladin Lite v3 image layers loaded by
  * ui/index.html. Reads two .ecsv files (browsers can't parse ECSV natively, so
  * a tiny whitespace-split parser is included), joins them on row_id (stamp
- * basename sans ".npy"), builds 4 catalog layers (grouped by sign × braai_pass
- * so color and size vary per group using only Aladin's documented catalog
- * constructor knobs), then wires Aladin's own objectHovered / objectHoveredStop
- * / objectClicked callbacks to a custom floating tooltip + an inviolable click
- * CustomEvent an independent worker's drawer panel will listen for.
+ * basename sans ".npy"), builds ONE catalog layer whose markers are drawn by a
+ * custom canvas routine (thin open reticles), then wires Aladin's own
+ * objectHovered / objectHoveredStop / objectClicked callbacks to a custom
+ * floating tooltip + an inviolable click CustomEvent an independent worker's
+ * drawer panel will listen for.
  *
- * NO new dependencies: just this file + the edits to index.html that expose
- * `window.__aladin` and add this <script>.
+ * NO new dependencies: just this file, its self-injected overlay-emphasis.css,
+ * and the edits to index.html that expose `window.__aladin` + add this <script>.
+ *
+ * ---------------------------------------------------------------------------
+ * RETICLE RENDERING — verified against the vendored Aladin Lite v3.8.2 source
+ * ---------------------------------------------------------------------------
+ * An older note in CLAUDE.md said "A.catalog does NOT support per-source
+ * color/size". That is OUT OF DATE for the vendored v3.8.2 build. Source-read
+ * of ui/vendor/aladin/aladin.js confirms:
+ *
+ *   - the catalog constructor ends with `this.updateShape(I)`, and updateShape
+ *     does: `typeof this.shape=="function" && (this.shapeFn=this.shape, ...)`
+ *     then `this._shapeOperatesOnCtx = this.shapeFn.length > 1`.
+ *   - `Catalog.prototype.drawSource` then short-circuits to
+ *     `this.shapeFn(source, ctx, this.view.getViewParams())` for EVERY source.
+ *
+ * So a `shape` option that is a function of (source, ctx, viewParams) gives us
+ * full per-source canvas drawing — thin unfilled reticles, per-source color,
+ * per-source size, and hover-aware styling — from a SINGLE catalog. That is
+ * what this file now does; the old 4-catalog (sign × braai_pass) split existed
+ * only to work around the styling limit that no longer applies.
+ *
+ * Two more facts that this design leans on (both source-verified):
+ *   - `Source.prototype.hover()/unhover()` set `source.isHovered` and call
+ *     `catalog.reportChange()` → the view redraws, so reading `src.isHovered`
+ *     inside the draw fn is enough to implement hover brightening.
+ *   - hit-testing is `View.closestObjects()`, a ±5px box lookup around
+ *     `Math.round(source.x/y)` in `objLookup`. It is INDEPENDENT of sourceSize
+ *     and of the draw fn, so custom drawing cannot break hover/click. It DOES
+ *     skip catalogs with `readOnly === true`, so readOnly must stay false.
+ *   - the catalog 2d context is pre-scaled by devicePixelRatio, so source.x/y
+ *     and lineWidth are in CSS pixels and hairlines stay crisp on retina.
  *
  * Event contract (FX consumers MUST NOT change):
  *   window.dispatchEvent(new CustomEvent('ztf:detection-click', {
@@ -26,20 +56,61 @@
 (function () {
   'use strict';
 
-  // --- colors + sizes per (sign, braai_pass) group ---------------------------
-  // Positive sign = appeared/brightened → green. Negative sign = faded /
-  // dipole-lobe → red. braai_pass=true doubles the marker radius
-  // (SNR-scale default 4-8px → 8-16px). Aladin's `sourceSize` is a diameter so
-  // we double the requested radius value.
-  const COLOR_POS = '#8ce99a'; // green
-  const COLOR_NEG = '#ff6b6b'; // red
-  // Aladin's `sourceSize` is a px DIAMETER. Spec: radius 4-8px norm (→ dia
-  // 8-16) and 8-16px pass (→ dia 16-32); "double the marker radius" on pass.
-  // We pick the simple doubled pair: norm dia 8 (radius 4), pass dia 16
-  // (radius 8) — both at the floor of their spec range, so they read clearly
-  // without crowding the diff image.
-  const SIZE_NORM = 8;
-  const SIZE_PASS = 16;
+  if (window.__ztfOverlayBooted) return;
+  window.__ztfOverlayBooted = true;
+
+  // --- semantic palette ------------------------------------------------------
+  // The sky beneath these markers is a deep, colorful astronomical image, so
+  // the overlay reads as an instrument annotation rather than as content: thin
+  // unfilled strokes, restrained opacity, a clear gap at the marker centre so
+  // the actual source pixels are never covered.
+  //
+  // The two semantic splits from the original 4-catalog design are preserved,
+  // but expressed quietly and REDUNDANTLY (colour AND shape), so they survive
+  // both colour-blindness and a busy background:
+  //   sign      → hue.   positive (appeared/brightened) = warm amber,
+  //                      negative (faded / dipole lobe) = cool cyan.
+  //   braai_pass → shape. passed = corner brackets (a "locked on" reticle),
+  //                       not passed = a broken open ring. Passed markers are
+  //                       also slightly larger and slightly brighter.
+  //
+  // Amber and cyan were chosen over the previous green/red because both keep
+  // high chroma against BOTH black sky and a bright white star field, and are
+  // distinguishable under the common red-green colour deficiencies.
+  //
+  // Legibility over any background is carried by a dark under-stroke drawn
+  // beneath every reticle (the standard observatory-overlay trick): a thin
+  // black halo means the coloured stroke never dissolves into a saturated star.
+  const PALETTE = {
+    pos: { base: '#ffc76b', hot: '#fff3d6' }, // positive sign — warm amber
+    neg: { base: '#6fd3ff', hot: '#e4f7ff' }  // negative sign — cool cyan
+  };
+  const HALO = 'rgba(0,0,0,0.55)';
+
+  // Per-state reticle geometry. `r` is the reticle RADIUS in CSS px (the marker
+  // centre stays empty out to this radius), `lw` the stroke width, `alpha` the
+  // stroke opacity. "subtle" is the default reading; "bold" is the emphasis
+  // toggle, for when the detector output should be unmistakable at a glance.
+  const GEOM = {
+    subtle: {
+      norm: { r: 7,  lw: 1.0, alpha: 0.50 },
+      pass: { r: 9,  lw: 1.3, alpha: 0.78 },
+      glow: 0
+    },
+    bold: {
+      norm: { r: 9,  lw: 1.7, alpha: 0.88 },
+      pass: { r: 12, lw: 2.2, alpha: 1.00 },
+      glow: 6
+    }
+  };
+  // Hover is a delta on top of whichever state is active.
+  const HOVER = { dr: 3, dlw: 0.9, alpha: 1.0, glow: 10 };
+
+  const LS_KEY = 'ztf-overlay-emphasis';
+  const CSS_HREF = 'overlay-emphasis.css';
+
+  // Mutable overlay state, read by the draw fn on every frame.
+  const STATE = { emphasis: false };
 
   // --- tiny ECSV parser ------------------------------------------------------
   // ECSV is plain text: a `#`-comment header block (starting with `# %ECSV
@@ -147,8 +218,171 @@
     return tip;
   }
 
+  // --- reticle drawing -------------------------------------------------------
+  // Two paths, both leaving the centre completely clear.
+
+  // braai_pass === true → four L-shaped corner brackets: the "instrument has
+  // locked on to this" reading. Corners sit on a square of half-width r.
+  function pathBrackets(ctx, r) {
+    const t = r * 0.42; // tick length along each arm
+    for (let sx = -1; sx <= 1; sx += 2) {
+      for (let sy = -1; sy <= 1; sy += 2) {
+        const x = sx * r, y = sy * r;
+        ctx.moveTo(x - sx * t, y);
+        ctx.lineTo(x, y);
+        ctx.lineTo(x, y - sy * t);
+      }
+    }
+  }
+
+  // braai_pass === false → a broken open ring: four arcs with gaps on the
+  // diagonals. Quieter than a solid circle and never reads as a filled blob.
+  function pathBrokenRing(ctx, r) {
+    const gap = 0.30; // radians trimmed from each end of each quadrant arc
+    for (let k = 0; k < 4; k++) {
+      const a0 = k * Math.PI / 2 + gap;
+      const a1 = (k + 1) * Math.PI / 2 - gap;
+      ctx.moveTo(r * Math.cos(a0), r * Math.sin(a0));
+      ctx.arc(0, 0, r, a0, a1, false);
+    }
+  }
+
+  // The custom Aladin catalog `shape` function. Arity is 3 (>1), which is what
+  // makes Aladin set `_shapeOperatesOnCtx` and hand us the raw 2d context.
+  // Signature is fixed by Aladin: (source, ctx, viewParams).
+  function drawReticle(src, ctx /*, viewParams */) {
+    const d = src && src.data;
+    if (!d || typeof d.row_id !== 'string') return;
+
+    const g = STATE.emphasis ? GEOM.bold : GEOM.subtle;
+    const pass = !!d.braai_pass;
+    const spec = pass ? g.pass : g.norm;
+    const hovered = !!src.isHovered;
+    const tone = (d.sign > 0) ? PALETTE.pos : PALETTE.neg;
+
+    const r = spec.r + (hovered ? HOVER.dr : 0);
+    const lw = spec.lw + (hovered ? HOVER.dlw : 0);
+    const alpha = hovered ? HOVER.alpha : spec.alpha;
+    const glow = hovered ? HOVER.glow : g.glow;
+    const color = hovered ? tone.hot : tone.base;
+
+    ctx.save();
+    ctx.translate(src.x, src.y);
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+
+    // Trace the path once, stroke it twice: a dark halo underneath keeps the
+    // reticle legible over a saturated star, then the semantic colour on top.
+    ctx.beginPath();
+    if (pass) pathBrackets(ctx, r); else pathBrokenRing(ctx, r);
+
+    ctx.globalAlpha = alpha * 0.7;
+    ctx.strokeStyle = HALO;
+    ctx.lineWidth = lw + 1.6;
+    ctx.stroke();
+
+    ctx.globalAlpha = alpha;
+    ctx.strokeStyle = color;
+    ctx.lineWidth = lw;
+    if (glow > 0) { ctx.shadowColor = color; ctx.shadowBlur = glow; }
+    ctx.stroke();
+
+    ctx.restore();
+  }
+
+  // --- emphasis toggle (subtle ⇄ bold) --------------------------------------
+  // Keyboard: "E" (grepped ui/*.js first — panel.js/sidebar.js own Escape,
+  // sidebar.js owns "L"; nearby.js and sky-context.js bind only element-scoped
+  // handlers. "E" is free.) Plus a small on-screen pill appended to <body>, so
+  // this file needs no edit to index.html.
+  function injectCSS() {
+    const link = document.createElement('link');
+    link.rel = 'stylesheet';
+    link.href = CSS_HREF; // fallback: relative to the document base
+    // Prefer resolving relative to THIS script's own src, so the stylesheet is
+    // found regardless of where the page sets its base URL.
+    const scripts = document.getElementsByTagName('script');
+    for (let i = scripts.length - 1; i >= 0; i--) {
+      const s = scripts[i];
+      if (s.src && /catalog-overlay\.js(\?|$)/.test(s.src)) {
+        link.href = s.src.replace(/catalog-overlay\.js(\?.*)?$/, CSS_HREF);
+        break;
+      }
+    }
+    document.head.appendChild(link);
+  }
+
+  // Set once the catalog exists; used to request a redraw after a toggle.
+  let overlayCatalog = null;
+  let emphasisBtn = null;
+
+  function readStoredEmphasis() {
+    try { return localStorage.getItem(LS_KEY) === '1'; } catch (_) { return false; }
+  }
+
+  function setEmphasis(on, persist) {
+    STATE.emphasis = !!on;
+    if (emphasisBtn) {
+      emphasisBtn.classList.toggle('ztf-emph-on', STATE.emphasis);
+      emphasisBtn.setAttribute('aria-pressed', STATE.emphasis ? 'true' : 'false');
+      const label = emphasisBtn.querySelector('.ztf-emph-label');
+      // textContent, never innerHTML — these are static strings, but keeping
+      // the DOM-text path means no escaping question can ever arise here.
+      if (label) label.textContent = STATE.emphasis ? 'markers: bold' : 'markers: subtle';
+      emphasisBtn.title = STATE.emphasis
+        ? 'Detection markers emphasised — press E for the subtle overlay'
+        : 'Detection markers subtle — press E to emphasise them';
+    }
+    if (persist) { try { localStorage.setItem(LS_KEY, STATE.emphasis ? '1' : '0'); } catch (_) {} }
+    // Ask Aladin to repaint the catalog layer with the new geometry.
+    if (overlayCatalog && typeof overlayCatalog.reportChange === 'function') {
+      try { overlayCatalog.reportChange(); } catch (_) {}
+    }
+  }
+
+  function buildEmphasisControl() {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.id = 'ztf-emph-toggle';
+    btn.className = 'ztf-emph-btn';
+    btn.setAttribute('aria-pressed', 'false');
+
+    const dot = document.createElement('span');
+    dot.className = 'ztf-emph-dot';
+    dot.setAttribute('aria-hidden', 'true');
+
+    const label = document.createElement('span');
+    label.className = 'ztf-emph-label';
+    label.textContent = 'markers: subtle';
+
+    const kbd = document.createElement('kbd');
+    kbd.className = 'ztf-emph-kbd';
+    kbd.textContent = 'E';
+
+    btn.appendChild(dot);
+    btn.appendChild(label);
+    btn.appendChild(kbd);
+    btn.addEventListener('click', function () { setEmphasis(!STATE.emphasis, true); });
+    document.body.appendChild(btn);
+    emphasisBtn = btn;
+
+    document.addEventListener('keydown', function (e) {
+      if (e.key !== 'e' && e.key !== 'E') return;
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      const t = e.target;
+      if (t && (t.tagName === 'INPUT' || t.tagName === 'SELECT' ||
+                t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
+      setEmphasis(!STATE.emphasis, true);
+    });
+  }
+
   // --- main ------------------------------------------------------------------
   function main() {
+    injectCSS();
+    buildEmphasisControl();
+    // Restore the persisted choice (no persist-write, nothing to redraw yet).
+    setEmphasis(readStoredEmphasis(), false);
+
     const tooltip = makeTooltip();
     let lastClientX = 0, lastClientY = 0;
     // Track the latest cursor position (page-relative) for tooltip anchoring.
@@ -180,7 +414,7 @@
       const sign = d.sign > 0 ? '+' : (d.sign < 0 ? '−' : '·');
       tipHTML([
         '<b style="color:#ffd166">' + esc(d.row_id) + '</b> · ' +
-        '<b style="color:' + (d.sign > 0 ? COLOR_POS : COLOR_NEG) + '">' + sign + '</b> · ' +
+        '<b style="color:' + (d.sign > 0 ? PALETTE.pos.base : PALETTE.neg.base) + '">' + sign + '</b> · ' +
         esc(d.final_verdict || '(unclassified)') + ' · ' +
         'P(real)=' + pReal + ' · SNR=' + esc(fmt(d.snr)),
         '<span style="color:#8b95a7;font-size:11px">RA ' + esc(fmt(d.ra, 5)) + '° · Dec ' + esc(fmt(d.dec, 5)) + '°' +
@@ -254,35 +488,39 @@
           console.warn('catalog-overlay: catalog empty'); return;
         }
 
-        // --- 4 catalogs by (sign, braai_pass) -----------------------------------
-        // Use only documented Aladin catalog constructor knobs ({name, color,
-        // sourceSize, shape}). Per-source size/color is not a documented knob,
-        // so we group into 4 catalogs. The hover/click callbacks fire for any
-        // of them (Aladin's objectHovered/objectHoveredStop/objectClicked are
-        // global on the aladin view).
-        function makeCat(name, color, size) {
-          return A.catalog({
-            name: name,
-            color: color,
-            sourceSize: size, // px diameter
-            shape: 'circle',
-            // Aladin uses popup-on-click unless onClick is overridden. We do
-            // NOT override — we drive click via aladin.on('objectClicked', ...)
-            // so the event is identical regardless of which catalog the
-            // source belongs to. readOnly prevents edge-cases where Aladin
-            // alters the source on selection.
-            readOnly: false
-          });
+        // --- ONE catalog, custom per-source reticle drawing ------------------
+        // `shape` is a 3-arg function, which is what makes Aladin v3 set
+        // `_shapeOperatesOnCtx` and route every source through drawReticle
+        // with the live 2d context (see the header note). `readOnly` MUST stay
+        // false: View.updateObjectsLookup() skips read-only catalogs, which
+        // would silently kill hover + click.
+        //
+        // We do NOT override `onClick`; click is driven by
+        // aladin.on('objectClicked', ...) below so the emitted CustomEvent is
+        // identical no matter how the source was reached.
+        const cat = A.catalog({
+          name: 'ZTF detections',
+          shape: drawReticle,
+          color: PALETTE.pos.base, // only a fallback tint; drawReticle owns colour
+          sourceSize: 18,
+          readOnly: false
+        });
+
+        // Graceful degradation: if this Aladin build does not accept a custom
+        // draw fn, fall back to per-source colour/size on plain circles.
+        // drawSource reads `source.color` / `source.size` before the catalog
+        // defaults, so the semantic split survives even on the fallback path.
+        const customDraw = !!cat._shapeOperatesOnCtx;
+        if (!customDraw) {
+          console.warn('catalog-overlay: custom marker drawing unavailable in this ' +
+                       'Aladin build — falling back to per-source circles.');
+          try { cat.updateShape({ shape: 'circle', sourceSize: 12 }); } catch (_) {}
         }
-        const catPosNorm = makeCat('ZTF +sign',         COLOR_POS, SIZE_NORM);
-        const catPosPass = makeCat('ZTF +sign braai',   COLOR_POS, SIZE_PASS);
-        const catNegNorm = makeCat('ZTF −sign',         COLOR_NEG, SIZE_NORM);
-        const catNegPass = makeCat('ZTF −sign braai',   COLOR_NEG, SIZE_PASS);
 
         const sources = [];
         for (const r of catalogRows) {
           if (!Number.isFinite(r.ra) || !Number.isFinite(r.dec)) continue;
-          // The XA source stores the WHOLE data dict; Aladin's onClick/hover
+          // The source stores the WHOLE data dict; Aladin's onClick/hover
           // callbacks hand us this source back, so we include every field the
           // drawer panel will need for the click event + tooltip.
           const data = {
@@ -299,23 +537,19 @@
             on_edge: r.on_edge
           };
           const src = A.source(r.ra, r.dec, data);
-          src.catalogRef = null; // set below
-          // pick catalog by group
-          let cat;
-          if (r.sign > 0)          cat = r.braai_pass ? catPosPass : catPosNorm;
-          else                     cat = r.braai_pass ? catNegPass : catNegNorm;
+          if (!customDraw) {
+            src.color = (r.sign > 0 ? PALETTE.pos.base : PALETTE.neg.base);
+            src.size = r.braai_pass ? 16 : 9;
+          }
           cat.addSources(src);
-          src.catalogRef = cat;
           sources.push(src);
         }
 
-        // add all 4 to the view (the order determines layer stacking; pass
-        // catalogs last so they paint on top — but the difference is purely
-        // cosmetic, both have hover/click).
-        aladin.addCatalog(catPosNorm);
-        aladin.addCatalog(catNegNorm);
-        aladin.addCatalog(catPosPass);
-        aladin.addCatalog(catNegPass);
+        aladin.addCatalog(cat);
+        // Hand the catalog to the emphasis toggle so E / the pill can repaint,
+        // and apply the state restored from localStorage at boot.
+        overlayCatalog = cat;
+        setEmphasis(STATE.emphasis, false);
 
         // --- hover tooltip --------------------------------------------------
         // aladin.on('objectHovered', cb) registers a callback fn in the view's
@@ -360,11 +594,18 @@
           }));
         });
 
-        // Report count for debugging (visible in the console at page load).
+        // Report counts for debugging (visible in the console at page load).
+        let nPass = 0, nPos = 0;
+        for (const s of sources) {
+          if (s.data.braai_pass) nPass++;
+          if (s.data.sign > 0) nPos++;
+        }
         console.info(
-          'catalog-overlay: ' + sources.length + ' sources added across 4 catalogs ' +
-          '(+pass:' + countCat(catPosPass) + ' −pass:' + countCat(catNegPass) +
-          ' +norm:' + countCat(catPosNorm) + ' −norm:' + countCat(catNegNorm) + ')'
+          'catalog-overlay: ' + sources.length + ' detections in 1 catalog ' +
+          '(braai pass:' + nPass + '/' + sources.length + ', +sign:' + nPos +
+          ', −sign:' + (sources.length - nPos) + '); reticles=' +
+          (customDraw ? 'custom' : 'fallback-circles') +
+          '; emphasis=' + (STATE.emphasis ? 'bold' : 'subtle')
         );
       }).catch(err => {
         console.error('catalog-overlay: build failed:', err);
@@ -372,10 +613,6 @@
     }).catch(err => {
       console.error('catalog-overlay: aladin never became ready:', err);
     });
-  }
-
-  function countCat(cat) {
-    try { return cat.sources ? cat.sources.length : 0; } catch (_) { return '?'; }
   }
 
   // Boot once the DOM is ready (so the tooltip DIV can append), regardless of
