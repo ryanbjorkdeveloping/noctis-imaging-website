@@ -273,8 +273,25 @@ def stack_band(paths, grid_wcs, shape):
     return stack, (min(seeings), max(seeings))
 
 
+# Border to NaN-mask off every stacked band. Stack coverage thins toward the
+# frame edge (fewer contributing epochs after reprojection), leaving a bright
+# rim: MEASURED on the first build as 97 bad columns on the right and 21 bad
+# rows at the bottom of the r-band stack (median ~790 vs a 255 sky, i.e. ~3x
+# background), which rendered as a glowing orange band down the edge of the
+# viewer. 128 covers the worst measured case with margin. NaN, not a crop, so
+# every band keeps the shared pixel grid; Aladin renders NaN transparent.
+EDGE_MASK_PX = 128
+
+
 def write_fits(stack, cards, out_path, band, n_frames, seeing_range):
     """Write float32 + the grid WCS + measured sky stats. Temp file, then rename."""
+    b = EDGE_MASK_PX
+    if b:
+        stack = stack.copy()
+        stack[:b, :] = np.nan
+        stack[-b:, :] = np.nan
+        stack[:, :b] = np.nan
+        stack[:, -b:] = np.nan
     sky_mu, sky_sig, n_sky = sky_estimate(stack)
     log(f"    SKYMU={sky_mu:.3f}  SKYSIG={sky_sig:.3f}  ({n_sky:,} sky pixels)")
 
@@ -291,6 +308,7 @@ def write_fits(stack, cards, out_path, band, n_frames, seeing_range):
     hdr["SKYMU"] = (sky_mu, "robust sky level, NOT subtracted")
     hdr["SKYSIG"] = (sky_sig, "robust per-pixel sky noise (mad_std)")
     hdr["SKYMODE"] = ("measured", "photometry preserved, NOT stripped")
+    hdr["EDGEMASK"] = (EDGE_MASK_PX, "px border NaN-masked: thin stack coverage")
     hdr["MAGZP"] = (REF_ZP, "common zeropoint all frames were rescaled to")
     hdr["SEEMIN"] = (seeing_range[0], "best seeing in stack [arcsec]")
     hdr["SEEMAX"] = (seeing_range[1], "worst seeing in stack [arcsec]")
