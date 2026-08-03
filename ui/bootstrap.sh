@@ -63,6 +63,7 @@ if [[ ! -f "$DIFF_DST" ]] || [[ "$DIFF_SRC" -nt "$DIFF_DST" ]]; then
   echo "Decompressing + reprojection + noise-suppression $DIFF_SRC -> $DIFF_DST (via $PY) ..."
   "$PY" -c "
 from astropy.io import fits
+from astropy.wcs import WCS
 import numpy as np
 src = '$DIFF_SRC'
 out = '$DIFF_DST'
@@ -99,6 +100,16 @@ for k in ['CTYPE1','CTYPE2','CRVAL1','CRVAL2','CRPIX1','CRPIX2',
           'CD1_1','CD1_2','CD2_1','CD2_2','EQUINOX','RADESYS']:
     if k in full_hdr:
         clean[k] = full_hdr[k]
+# Pixel SCALE is load-bearing and used to be silently dropped: the aligned
+# frames store scale as PC*/CDELT*, NOT as a CD matrix, so the whitelist above
+# copied nothing and every reader fell back to the 1 deg/px default (measured
+# 3600 arcsec/px instead of ZTF true 1.0125 arcsec/px). Derive CD from the
+# source WCS so scale is written whatever convention the source header used.
+# NOTE: this block is a DOUBLE-QUOTED bash string - never use a literal double
+# quote in here (an inch mark for arcsec will terminate the string early).
+_cd = WCS(full_hdr).pixel_scale_matrix
+clean['CD1_1'], clean['CD1_2'] = float(_cd[0][0]), float(_cd[0][1])
+clean['CD2_1'], clean['CD2_2'] = float(_cd[1][0]), float(_cd[1][1])
 clean['CTYPE1'] = 'RA---TAN'
 clean['CTYPE2'] = 'DEC--TAN'
 plain = fits.PrimaryHDU(data=data, header=clean)
@@ -162,6 +173,7 @@ reproject_tpv_to_tan () {
   echo "Reprojecting$([[ "$MODE" == "strip" ]] && echo " + stripping empty-sky noise") $SRC -> $DST (via $PY) ..."
   "$PY" -c "
 from astropy.io import fits
+from astropy.wcs import WCS
 import numpy as np
 from astropy.stats import mad_std
 
@@ -226,6 +238,16 @@ for k in ['CTYPE1','CTYPE2','CRVAL1','CRVAL2','CRPIX1','CRPIX2',
           'CD1_1','CD1_2','CD2_1','CD2_2','EQUINOX','RADESYS']:
     if k in full_hdr:
         clean[k] = full_hdr[k]
+# Pixel SCALE is load-bearing and used to be silently dropped: the aligned
+# frames store scale as PC*/CDELT*, NOT as a CD matrix, so the whitelist above
+# copied nothing and every reader fell back to the 1 deg/px default (measured
+# 3600 arcsec/px instead of ZTF true 1.0125 arcsec/px). Derive CD from the
+# source WCS so scale is written whatever convention the source header used.
+# NOTE: this block is a DOUBLE-QUOTED bash string - never use a literal double
+# quote in here (an inch mark for arcsec will terminate the string early).
+_cd = WCS(full_hdr).pixel_scale_matrix
+clean['CD1_1'], clean['CD1_2'] = float(_cd[0][0]), float(_cd[0][1])
+clean['CD2_1'], clean['CD2_2'] = float(_cd[1][0]), float(_cd[1][1])
 clean['CTYPE1'] = 'RA---TAN'
 clean['CTYPE2'] = 'DEC--TAN'
 if mode == 'strip':
