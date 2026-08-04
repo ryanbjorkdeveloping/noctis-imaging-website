@@ -17,9 +17,14 @@
   width: 100vw;
   background: rgba(0, 0, 0, 0.0);   /* transparent: don't dim the sky map */
   transition: background 220ms ease-out;
+  /* Default OFF so a closed drawer can never swallow the map's wheel-zoom or
+     drag-pan. JS re-asserts this inline on build + close, and flips it to
+     `auto` on open; this rule makes the safe state the default either way. */
+  pointer-events: none;
 }
 .ztf-panel-overlay.ztf-panel-is-open {
   background: rgba(0, 0, 0, 0.0);   /* stay transparent even when open */
+  pointer-events: auto;
 }
 
 /* The drawer itself, sliding in from the right. */

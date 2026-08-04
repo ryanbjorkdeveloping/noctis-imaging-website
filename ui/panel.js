@@ -181,6 +181,12 @@
     overlay = el("div", "ztf-panel-overlay");
     // overlay never intercepts map clicks except to close on a direct hit;
     // we attach the click close on the overlay, and it sits BELOW the drawer.
+    // LOAD-BEARING: this full-screen div is z-index 1500 over the whole map, so
+    // it MUST start pointer-transparent. openPanel/closePanel toggle it, but the
+    // panel starts CLOSED — without this line the overlay defaulted to
+    // `pointer-events: auto` and swallowed every wheel-zoom and drag-pan on the
+    // Aladin canvas until the user happened to open and close the drawer once.
+    overlay.style.pointerEvents = "none";
     drawer = el("div", "ztf-panel-drawer");
 
     // banner row

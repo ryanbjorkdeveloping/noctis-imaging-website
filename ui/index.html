@@ -6,8 +6,16 @@
   <title>ZTF Difference Image Viewer</title>
   <!-- Aladin Lite v3 (WASM-bundled in aladin.js). CSS is optional & CDN-unstable; omitted. -->
   <style>
-    /* Make the aladin container behave before the JS fills it */
-    #aladin-lite-container > div { width:100%; height:100%; }
+    /* DO NOT re-add `#aladin-lite-container > div { width:100%; height:100% }`.
+       It was a pre-init placeholder, but Aladin builds its controls
+       (fullScreen-control, projection-control, aladin-fov, aladin-location,
+       cooFrame, widgets-toolbar) as direct child DIVs of this container — so
+       that rule stretched all six to the full 1400x813 viewer with
+       `pointer-events: auto`, stacking six invisible blankets over the canvas.
+       Wheel-zoom and drag-pan were dead: MEASURED, wheel events reached
+       `document` targeting a DIV and never reached the canvas at all.
+       The container below is already sized explicitly (100vw/100vh), and
+       Aladin's own bundled stylesheet lays out its interior. */
   </style>
   <style>
     /* layout: full-bleed aladin map, no app chrome in the foundation */
