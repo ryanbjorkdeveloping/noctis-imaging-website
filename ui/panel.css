@@ -1,0 +1,219 @@
+/* ztf-panel: detection drawer. Prefix `ztf-panel-` to avoid clobbering Aladin's CSS.
+   Loaded by panel.js injecting a <link> into <head> (does not depend on index.html wiring). */
+
+.ztf-panel-overlay,
+.ztf-panel-drawer {
+  position: fixed;
+  z-index: 1500;            /* above the foundation header (#header uses 1000) */
+  top: 0;
+  height: 100vh;
+}
+
+/* Invisible full-screen backdrop. Captures outside-clicks to close.
+   Drawer slides over it. Fade in; pointer-events toggle via JS (not the
+   .open class) so collapsed state never swallows map clicks. */
+.ztf-panel-overlay {
+  left: 0;
+  width: 100vw;
+  background: rgba(0, 0, 0, 0.0);   /* transparent: don't dim the sky map */
+  transition: background 220ms ease-out;
+  /* Default OFF so a closed drawer can never swallow the map's wheel-zoom or
+     drag-pan. JS re-asserts this inline on build + close, and flips it to
+     `auto` on open; this rule makes the safe state the default either way. */
+  pointer-events: none;
+}
+.ztf-panel-overlay.ztf-panel-is-open {
+  background: rgba(0, 0, 0, 0.0);   /* stay transparent even when open */
+  pointer-events: auto;
+}
+
+/* The drawer itself, sliding in from the right. */
+.ztf-panel-drawer {
+  right: 0;
+  width: 360px;
+  max-width: 92vw;                 /* don't overflow on tiny screens */
+  background: #0b0e16;             /* matches foundation #0b0e16 */
+  color: #cfd7e6;
+  font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  box-shadow: -4px 0 24px rgba(0, 0, 0, 0.5);
+  border-left: 1px solid rgba(255, 255, 255, 0.08);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  transform: translateX(100%);    /* hidden off-screen to the right */
+  transition: transform 240ms ease-out;
+}
+.ztf-panel-drawer.ztf-panel-is-open {
+  transform: translateX(0);
+}
+
+/* Header row: honesty banner + close button. */
+.ztf-panel-banner-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 14px 10px 14px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  flex: 0 0 auto;
+}
+.ztf-panel-banner {
+  flex: 1 1 auto;
+  font-size: 11px;
+  line-height: 1.45;
+  color: #8b95a7;                  /* muted, matches #header .honest */
+  margin: 0;
+}
+.ztf-panel-banner b {
+  color: #ffd166;                  /* accent, matches header */
+  font-weight: 600;
+}
+.ztf-panel-close {
+  flex: 0 0 auto;
+  appearance: none;
+  background: transparent;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  color: #cfd7e6;
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+  font: 16px/1 -apple-system, system-ui, sans-serif;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: background 120ms, border-color 120ms;
+}
+.ztf-panel-close:hover {
+  background: rgba(255, 209, 102, 0.12);
+  border-color: #ffd166;
+}
+
+/* Scrollable body. */
+.ztf-panel-body {
+  flex: 1 1 auto;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 14px;
+}
+
+/* Thumbnail image: full drawer width minus padding. Keeps pixel aspect. */
+.ztf-panel-thumb-wrap {
+  width: 100%;
+  margin-bottom: 12px;
+  background: #050709;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 6px;
+  overflow: hidden;
+  display: flex;
+  justify-content: center;
+}
+.ztf-panel-thumb-wrap img {
+  display: block;
+  width: 100%;
+  height: auto;
+  image-rendering: pixelated;       /* keep the NEAREST pixel feel */
+  image-rendering: crisp-edges;
+}
+.ztf-panel-channels {
+  display: flex;
+  font-size: 10px;
+  color: #8b95a7;
+  justify-content: space-around;
+  margin-top: -8px;
+  margin-bottom: 14px;
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+.ztf-panel-channels span b { font-weight: 600; }
+.ztf-panel-channels .ztf-panel-c-sci b    { color: #6b9bff; }  /* blue */
+.ztf-panel-channels .ztf-panel-c-ref b    { color: #7bd88f; }  /* green */
+.ztf-panel-channels .ztf-panel-c-diff b   { color: #ff6b6b; }  /* red */
+
+/* Section heading inside the drawer body. */
+.ztf-panel-section {
+  margin: 14px 0 6px 0;
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #6b7585;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+  padding-bottom: 4px;
+}
+
+/* Key/value list. dt = monospace label, dd = sans value. */
+.ztf-panel-dl {
+  margin: 0;
+  display: grid;
+  grid-template-columns: 96px 1fr;
+  gap: 2px 10px;
+}
+.ztf-panel-dl dt,
+.ztf-panel-dl dd {
+  margin: 0;
+  padding: 3px 0;
+  border-bottom: 1px dotted rgba(255, 255, 255, 0.04);
+  word-break: break-word;
+}
+.ztf-panel-dl dt {
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  font-size: 12px;
+  color: #8b95a7;
+}
+.ztf-panel-dl dd {
+  font-size: 13px;
+  color: #e6ebf5;
+}
+.ztf-panel-dl dd.ztf-panel-bool-true  { color: #8ce99a; }
+.ztf-panel-dl dd.ztf-panel-bool-false { color: #ff6b6b; }
+.ztf-panel-dl dd.ztf-panel-verdict-bogus     { color: #ff6b6b; }
+.ztf-panel-dl dd.ztf-panel-verdict-uncertain { color: #ffd166; }
+.ztf-panel-dl dd.ztf-panel-verdict-real     { color: #8ce99a; }
+.ztf-panel-dl dd.ztf-panel-na { color: #6b7585; font-style: italic; }
+
+/* Missing-thumbnail stub. */
+.ztf-panel-thumb-missing {
+  width: 100%;
+  height: 96px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #6b7585;
+  font-size: 12px;
+  background: #050709;
+  border: 1px dashed rgba(255, 255, 255, 0.10);
+  border-radius: 6px;
+  margin-bottom: 14px;
+}
+
+/* Empty state: no marker clicked yet. */
+.ztf-panel-empty {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  color: #6b7585;
+  padding: 24px;
+  gap: 10px;
+}
+.ztf-panel-empty .ztf-panel-empty-icon {
+  font-size: 28px;
+  color: #ffd166;
+}
+.ztf-panel-empty .ztf-panel-empty-text {
+  font-size: 13px;
+  line-height: 1.5;
+  max-width: 220px;
+}
+
+/* Error state: event fired but row_id not found in catalog. */
+.ztf-panel-error {
+  padding: 14px;
+  color: #ff6b6b;
+  font-size: 12px;
+  background: rgba(255, 107, 107, 0.08);
+  border: 1px solid rgba(255, 107, 107, 0.2);
+  border-radius: 6px;
+  margin-bottom: 14px;
+}
+.ztf-panel-hidden { display: none !important; }

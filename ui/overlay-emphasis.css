@@ -1,0 +1,108 @@
+/*
+ * overlay-emphasis.css — styling for the detection-overlay emphasis toggle.
+ *
+ * Owned by ui/catalog-overlay.js, which self-injects this file (href resolved
+ * relative to its own <script src>), so ui/index.html needs no edit.
+ *
+ * EVERY selector is prefixed `ztf-emph-` so it can never clobber Aladin Lite's
+ * own styles, nor the other ui/*.css panels (ztf-panel-*, ztf-sidebar-*,
+ * ztf-nearby-*, ztf-sky-*).
+ *
+ * Placement: top-centre. Source-checked against the other fixed panels so it
+ * cannot overlap them — #header + #hips-picker are top-LEFT, #image-tuning and
+ * #layers-panel are top-RIGHT, #ztf-nearby is bottom-right, #ztf-sky is
+ * bottom-left. Top-centre is the one free strip.
+ */
+
+.ztf-emph-btn {
+  position: fixed;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 1000;
+
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+
+  margin: 0;
+  padding: 5px 9px 5px 8px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 999px;
+  background: rgba(11, 14, 22, 0.82);
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.4);
+
+  color: #8b95a7;
+  font: 11px/1.2 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  letter-spacing: 0.2px;
+  white-space: nowrap;
+
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+  transition: color 120ms ease, border-color 120ms ease, background 120ms ease;
+}
+
+.ztf-emph-btn:hover {
+  color: #cfd7e6;
+  border-color: rgba(255, 255, 255, 0.26);
+  background: rgba(11, 14, 22, 0.92);
+}
+
+.ztf-emph-btn:focus-visible {
+  outline: 2px solid rgba(111, 211, 255, 0.75);
+  outline-offset: 2px;
+}
+
+/* The dot previews the overlay treatment: a thin ring when subtle, a filled
+   brighter ring when emphasised — so the button shows its own state. */
+.ztf-emph-dot {
+  width: 9px;
+  height: 9px;
+  flex: 0 0 auto;
+  border-radius: 50%;
+  border: 1px solid #ffc76b;
+  background: transparent;
+  opacity: 0.55;
+  transition: opacity 120ms ease, box-shadow 120ms ease, border-width 120ms ease;
+}
+
+.ztf-emph-label {
+  font-variant-numeric: tabular-nums;
+}
+
+.ztf-emph-kbd {
+  padding: 1px 5px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.06);
+  color: #8b95a7;
+  font: 10px/1.3 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+/* --- emphasised state ---------------------------------------------------- */
+.ztf-emph-btn.ztf-emph-on {
+  color: #ffd166;
+  border-color: rgba(255, 199, 107, 0.55);
+  background: rgba(30, 24, 12, 0.9);
+}
+
+.ztf-emph-btn.ztf-emph-on .ztf-emph-dot {
+  border-width: 2px;
+  opacity: 1;
+  box-shadow: 0 0 6px rgba(255, 199, 107, 0.8);
+}
+
+.ztf-emph-btn.ztf-emph-on .ztf-emph-kbd {
+  border-color: rgba(255, 199, 107, 0.4);
+  color: #ffd166;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ztf-emph-btn,
+  .ztf-emph-dot {
+    transition: none;
+  }
+}

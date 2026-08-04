@@ -45,3 +45,23 @@ output_images/
 
 # ZTF downloaded data (large FITS files)
 ztfdata/
+# Vendored dmitryduev/braai clone (has own .git; ~9MB model weights) — code committed under ztf_classification/
+braai/
+
+# Vendored ALeRCE 2021 stamp classifier (code + ~7MB TF1 checkpoint) — Path A local inference
+stamp_classifier_model/
+.venv_lc/
+
+# Vendored ALeRCE light-curve classifier clone (like braai/)
+lc_classifier/
+
+# Vendored dmitryduev/DeepStreaks clone (~280MB pretrained streak models) + its isolated venv
+DeepStreaks/
+.venv_streaks/
+
+# Results UI — vendored Aladin Lite + served FITS/catalog (regenerable via `ui/bootstrap.sh`)
+ui/vendor/
+ui/data/
+
+# Plans / local working notes
+.opencode/
