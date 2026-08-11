@@ -351,6 +351,227 @@ def link_pending_nights(con, dates=None, min_detections=3):
     return total
 
 
+def _ut_date_from_ffd(ffd):
+    """ZTF's filefracday starts with the UT calendar date: 20190208231343 -> 2019-02-08."""
+    s = str(int(ffd))
+    return f"{s[0:4]}-{s[4:6]}-{s[6:8]}"
+
+
+def _obsjd_from_ffd(ffd):
+    """Derive obsjd from the filename stamp. Accurate to ~1 s (measured against 4 real
+    headers: -1.04, -1.00, -0.02, +0.01 s).
+
+    Used ONLY as a last-resort fallback for the exposure index. Never good enough for
+    LINKING: 1 s at 6900"/hr is 1.9" of sky, and the linker's POS_TOL is 60". Runs that
+    can link have a real obsjd in their streak_candidates.ecsv, which is preferred.
+    The fracday follows MJD, not JD - obsjd % 1 is NOT the stamp (see epochs.py).
+    """
+    from astropy.time import Time
+    s = str(int(ffd))
+    mjd = Time(f"{s[0:4]}-{s[4:6]}-{s[6:8]}").mjd + float("0." + s[8:])
+    return mjd + 2400000.5
+
+
+def _legacy_footprint(run_dir, manifest, cat):
+    """(ra_center, dec_center, corners, source). Prefers the diff's real WCS.
+
+    Falls back to the detections' ra/dec extent when the diff has been evicted - close,
+    since a full-frame catalog spans the chip, but NOT the surveyed region outline. The
+    source is recorded so the map can render an approximate footprint honestly rather
+    than presenting it as measured coverage.
+    """
+    from ztf_data.detect import load_diff, central_cutout, full_frame_cutout, CUTOUT_SIZE
+    from ztf_data.fetch import resolve_local
+    from ztf_data.run_field import _footprint
+    try:
+        diff = resolve_local(int(manifest["science_filefracday"]), "scimrefdiffimg.fits.fz",
+                             field=int(manifest["field"]), ccdid=int(manifest["ccdid"]),
+                             qid=int(manifest["qid"]))
+        data, wcs = load_diff(diff)
+        cut = (full_frame_cutout(data, wcs=wcs) if manifest.get("full_frame")
+               else central_cutout(data, wcs=wcs, size=CUTOUT_SIZE))
+        ra_c, dec_c, corners = _footprint(cut.wcs, cut.data.shape)
+        return ra_c, dec_c, corners, "wcs"
+    except Exception:
+        pass
+    if not len(cat):
+        return None, None, None, None
+    ra, dec = np.asarray(cat["ra"], float), np.asarray(cat["dec"], float)
+    r0, r1, d0, d1 = ra.min(), ra.max(), dec.min(), dec.max()
+    return (round(float(ra.mean()), 6), round(float(dec.mean()), 6),
+            [[r1, d0], [r0, d0], [r0, d1], [r1, d1]], "catalog_bbox")
+
+
+def import_legacy(con, runs_root=None, limit=None):
+    """Adopt run dirs produced BEFORE the store existed, without re-running anything.
+
+    115 exposures across 18 grid cells are already on disk from the BE5 recovery, the
+    blind hunts and the 2020 fixture. Their catalogs and streak scores are finished
+    work; re-deriving them would cost hours of IRSA and CPU for identical numbers.
+
+    Their manifests predate the obsjd/corners/ref_key fields, so those are recovered:
+    obsjd from the run's own streak_candidates.ecsv (real, from the diff header) and
+    only otherwise from the filename stamp; the footprint from the diff WCS when the
+    file survives, else the catalog's extent, recorded as such.
+    """
+    import glob
+    root = runs_root or os.path.join(store.OWN_ROOT, "runs")
+    manifests = sorted(glob.glob(os.path.join(root, "*", "*", "manifest.json")))
+    if limit:
+        manifests = manifests[:limit]
+    stats = {"runs": 0, "imported": 0, "skipped": 0, "detections": 0, "bbox": 0,
+             "dup_dirs": 0, "ambiguous": 0}
+
+    canonical, dup_count = _dedupe_legacy(manifests)
+
+    for mpath in manifests:
+        stats["runs"] += 1
+        if canonical.get(mpath) is False:
+            stats["dup_dirs"] += 1        # another dir holds this identical catalog
+            continue
+        rdir = os.path.dirname(mpath)
+        try:
+            with open(mpath) as f:
+                m = json.load(f)
+            cat_path = os.path.join(rdir, "catalog.ecsv")
+            if not os.path.exists(cat_path):
+                stats["skipped"] += 1
+                continue
+            cat = Table.read(cat_path)
+        except (OSError, ValueError):
+            stats["skipped"] += 1
+            continue
+
+        ffd = int(m["science_filefracday"])
+        full_frame = bool(m.get("full_frame", False))
+        ut_date = _ut_date_from_ffd(ffd)
+
+        streaks = None
+        spath = os.path.join(rdir, "streak_candidates.ecsv")
+        if os.path.exists(spath):
+            try:
+                streaks = Table.read(spath)
+            except ValueError:
+                streaks = None
+
+        obsjd = None
+        if streaks is not None and "obsjd" in streaks.colnames and len(streaks):
+            obsjd = float(streaks["obsjd"][0])          # real, from the diff header
+        if obsjd is None:
+            obsjd = _obsjd_from_ffd(ffd)                # ~1 s, index only
+
+        tgt = {"field": int(m["field"]), "ccdid": int(m["ccdid"]), "qid": int(m["qid"]),
+               "fid": int(m["fid"]), "science_filefracday": ffd, "ut_date": ut_date,
+               "obsjd": obsjd, "infobits": m.get("science_infobits"),
+               "full_frame": int(full_frame)}
+
+        stage = STAGE_DETECT
+        if m.get("stamps_written"):
+            stage |= STAGE_STAMPS
+        if streaks is not None:
+            stage |= STAGE_STREAK
+
+        store.enqueue(con, [tgt], stage, full_frame=full_frame)
+        tkey = store.target_key(tgt["field"], tgt["ccdid"], tgt["qid"], tgt["fid"],
+                                ffd, full_frame)
+
+        fr = _LegacyResult(rdir, cat_path, os.path.join(rdir, "cutouts"))
+        rows = _rows_from_catalog(fr)
+        if streaks is not None:
+            _merge_by_row_id(rows, streaks, ["route", "rb_pass", "kd_pass",
+                                             "sl_short", "streak_pa"])
+            for d in rows:
+                d["streak_route"] = d.pop("route", None)
+
+        ra_c, dec_c, corners, src = _legacy_footprint(rdir, m, cat)
+        if src == "catalog_bbox":
+            stats["bbox"] += 1
+        claimed = dup_count.get(mpath, 1)
+        if claimed > 1:
+            stats["ambiguous"] += 1
+
+        store.ingest(con, {
+            "target_key": tkey, "stage_mask": stage, "run_dir": rdir, "obsjd": obsjd,
+            "ra_center": ra_c, "dec_center": dec_c, "corners": corners,
+            "footprint_source": src, "ref_key": None,
+            "quadrant_ambiguous": claimed > 1, "quadrant_claimed_by": claimed,
+            "n_reference": m.get("n_reference"), "gap_days": m.get("gap_days"),
+            "science_infobits": m.get("science_infobits"),
+            "region_shape": m.get("region_shape") or [None, None],
+            "seconds": None, "detections": rows,
+        }, code_version=m.get("git_sha"))
+        stats["imported"] += 1
+        stats["detections"] += len(rows)
+
+    return stats
+
+
+def _catalog_fingerprint(cat_path):
+    """Content hash of a catalog's centroids. Two runs sharing it ARE the same diff."""
+    import hashlib
+    try:
+        t = Table.read(cat_path)
+    except (OSError, ValueError):
+        return None
+    if not len(t) or "x_centroid" not in t.colnames:
+        return None
+    x = np.asarray(t["x_centroid"], dtype=np.float64)
+    y = np.asarray(t["y_centroid"], dtype=np.float64)
+    h = hashlib.sha1()
+    h.update(np.ascontiguousarray(x).tobytes())
+    h.update(np.ascontiguousarray(y).tobytes())
+    return f"{len(t)}:{h.hexdigest()[:16]}"
+
+
+def _dedupe_legacy(manifests):
+    """Find run dirs that are the SAME exposure recorded under different quadrants.
+
+    Runs made before the resolve_local ccd/qid fix (da4698f) globbed
+    `ztf_<ffd>_<field>_*<product>`, which pins filefracday and field but NOT the
+    quadrant - and one ZTF field readout is 64 quadrants sharing a filefracday. So a
+    night sweep resolved ONE diff for every quadrant target and wrote N identical
+    catalogs. Measured here: 63 of 115 run dirs on disk are such copies, one visit
+    appearing as 10 separate "exposures".
+
+    Importing them as independent would overstate surveyed sky by ~2x and double every
+    detection count. Their detections are still REAL - ra/dec come from the diff's own
+    WCS - so one dir per identical catalog is kept and flagged, rather than discarded.
+
+    Returns ({manifest_path: keep?}, {kept_manifest_path: how_many_dirs_claimed_it}).
+    """
+    groups = {}
+    for mpath in manifests:
+        cat = os.path.join(os.path.dirname(mpath), "catalog.ecsv")
+        try:
+            with open(mpath) as f:
+                m = json.load(f)
+        except (OSError, ValueError):
+            continue
+        fp = _catalog_fingerprint(cat)
+        if fp is None:
+            continue
+        key = (int(m["science_filefracday"]), bool(m.get("full_frame")), fp)
+        groups.setdefault(key, []).append(mpath)
+
+    keep, claimed = {}, {}
+    for key, paths in groups.items():
+        paths = sorted(paths)               # deterministic: lowest ccd/qid dir wins
+        keep[paths[0]] = True
+        claimed[paths[0]] = len(paths)
+        for p in paths[1:]:
+            keep[p] = False
+    return keep, claimed
+
+
+class _LegacyResult:
+    """The three attributes _rows_from_catalog needs, without faking a FieldResult."""
+
+    def __init__(self, run_dir, catalog_path, cutouts_dir):
+        self.run_dir = run_dir
+        self.catalog_path = catalog_path
+        self.cutouts_dir = cutouts_dir
+
+
 def acquire_lock():
     """One harvester at a time: reset_running() would otherwise steal a live claim."""
     LOCKFILE.parent.mkdir(parents=True, exist_ok=True)
@@ -415,6 +636,10 @@ def main(argv=None):
     rq = sub.add_parser("requeue")
     rq.add_argument("--failed", action="store_true")
 
+    il = sub.add_parser("import-legacy")
+    il.add_argument("--limit", type=int)
+    il.add_argument("--runs-root")
+
     a = p.parse_args(argv)
     con = store.init(store.connect())
 
@@ -428,6 +653,25 @@ def main(argv=None):
             for k, v in store.integrity(con).items():
                 flag = "" if (v == 0 or v == "ok") else "  <-- PROBLEM"
                 print(f"  {k}: {v}{flag}")
+        return
+
+    if a.cmd == "import-legacy":
+        lock = acquire_lock()
+        try:
+            s = import_legacy(con, runs_root=a.runs_root, limit=a.limit)
+            print(f"imported {s['imported']}/{s['runs']} run dirs, "
+                  f"{s['detections']} detections ({s['skipped']} skipped)")
+            if s["dup_dirs"]:
+                print(f"  {s['dup_dirs']} run dir(s) skipped as copies of an identical "
+                      f"catalog (pre-da4698f quadrant collision); {s['ambiguous']} kept "
+                      f"exposure(s) flagged quadrant_ambiguous - their detections are "
+                      f"real, their (ccdid,qid) label is not")
+            if s["bbox"]:
+                print(f"  {s['bbox']} footprint(s) from the catalog extent, not a WCS "
+                      f"(their diff has been evicted) - flagged in footprint_source")
+            print("queue:", store.status_counts(con))
+        finally:
+            release_lock()
         return
 
     if a.cmd == "requeue":

@@ -126,6 +126,17 @@ CREATE TABLE IF NOT EXISTS exposures (
   region_h INTEGER, region_w INTEGER,
   corners_json TEXT,                 -- [[ra,dec] x4], CCW from pixel (0,0)
   ra_center REAL, dec_center REAL,
+  -- 'wcs'  = read off the diff's WCS, exact
+  -- 'catalog_bbox' = the detections' ra/dec extent, because the diff was evicted.
+  --   Close but NOT the region outline; the map must not present it as surveyed area.
+  footprint_source TEXT,
+  -- Legacy only. Runs made before the resolve_local ccd/qid fix (da4698f) resolved one
+  -- visit's diff for EVERY quadrant of that field, so N run dirs hold one identical
+  -- catalog. Import keeps one and records how many dirs claimed it. The detections'
+  -- ra/dec are still correct (they come from the diff's own WCS); it is the (ccdid,qid)
+  -- LABEL that cannot be trusted, so this row is one real exposure of unknown quadrant.
+  quadrant_ambiguous INTEGER DEFAULT 0,
+  quadrant_claimed_by INTEGER DEFAULT 1,
   -- denormalized on purpose: the UI index is ONE query, no GROUP BY joins
   n_detections        INTEGER DEFAULT 0,
   n_streak_candidates INTEGER DEFAULT 0,
@@ -405,12 +416,14 @@ def ingest(con, res, code_version=None):
             "INSERT INTO exposures (target_id,target_key,field,ccdid,qid,fid,"
             " science_filefracday,full_frame,ut_date,obsjd,run_dir,ref_key,n_reference,"
             " gap_days,science_infobits,region_h,region_w,corners_json,ra_center,"
-            " dec_center,stage_mask,seconds,code_version,created_at) "
-            "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) "
+            " dec_center,footprint_source,quadrant_ambiguous,quadrant_claimed_by,"
+            " stage_mask,seconds,code_version,created_at) "
+            "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) "
             "ON CONFLICT(target_key) DO UPDATE SET "
             " run_dir=excluded.run_dir, ref_key=excluded.ref_key,"
             " obsjd=excluded.obsjd, corners_json=excluded.corners_json,"
             " ra_center=excluded.ra_center, dec_center=excluded.dec_center,"
+            " footprint_source=excluded.footprint_source,"
             " region_h=excluded.region_h, region_w=excluded.region_w,"
             " stage_mask=exposures.stage_mask | excluded.stage_mask,"
             " seconds=excluded.seconds, code_version=excluded.code_version",
@@ -423,6 +436,9 @@ def ingest(con, res, code_version=None):
              _i((res.get("region_shape") or [None, None])[1]),
              json.dumps(res.get("corners")) if res.get("corners") else None,
              _f(res.get("ra_center")), _f(res.get("dec_center")),
+             res.get("footprint_source", "wcs" if res.get("corners") else None),
+             int(bool(res.get("quadrant_ambiguous", 0))),
+             int(res.get("quadrant_claimed_by", 1) or 1),
              int(res.get("stage_mask", 0)), _f(res.get("seconds")), code_version, _now()))
 
         eid = con.execute("SELECT exposure_id FROM exposures WHERE target_key=?",
