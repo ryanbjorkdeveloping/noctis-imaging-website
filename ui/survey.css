@@ -1,0 +1,193 @@
+/* Survey browser. Prefixed `svy-`/scoped ids so nothing here can reach the
+   single-field viewer's CSS, which shares this directory. */
+
+:root {
+  --bg: #0b0e16;
+  --panel: rgba(18, 22, 33, 0.92);
+  --line: #232a3d;
+  --ink: #d7dced;
+  --dim: #8891a8;
+
+  /* the three honesty categories. Encoded by hue AND by label everywhere - the
+     colour is never the only carrier of the distinction. */
+  --recovery: #d9c25a;     /* known object, found blind: a validation */
+  --candidate: #e0a458;    /* unconfirmed, mostly artifacts */
+  --verdict: #4fb3bf;      /* stationary type call */
+  --processed: #55617e;    /* looked at, nothing flagged */
+  --unchecked: #7d8698;    /* we could not ask. NEVER the candidate colour. */
+}
+
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0; padding: 0; height: 100%;
+  background: var(--bg); color: var(--ink);
+  font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+}
+
+/* ------------------------------------------------------------------ header */
+#header { padding: 10px 16px 8px; border-bottom: 1px solid var(--line); }
+#header h1 { margin: 6px 0 2px; font-size: 17px; font-weight: 600; letter-spacing: .01em; }
+#tagline { margin: 0; font-size: 12.5px; color: var(--dim); max-width: 80ch; }
+#tagline strong { color: var(--ink); }
+
+.tab {
+  display: inline-block; margin-right: 8px; padding: 3px 9px;
+  font-size: 12px; text-decoration: none;
+  color: #7ae2ff; border: 1px solid #2c3550; border-radius: 4px;
+}
+.tab:hover { background: #7ae2ff; color: #0b0e16; border-color: #7ae2ff; }
+
+#summary-chips { margin-top: 8px; display: flex; flex-wrap: wrap; gap: 6px; }
+.chip {
+  font-size: 11.5px; padding: 2px 8px; border-radius: 10px;
+  border: 1px solid var(--line); background: #141926; color: var(--dim);
+}
+.chip b { color: var(--ink); font-weight: 600; }
+.chip[data-cls="recovery"]  { border-color: var(--recovery); }
+.chip[data-cls="candidate"] { border-color: var(--candidate); }
+.chip[data-cls="verdict"]   { border-color: var(--verdict); }
+.chip[data-cls="unchecked"] { border-color: var(--unchecked); }
+
+/* ------------------------------------------------------------------ layout */
+#layout {
+  display: grid;
+  grid-template-columns: 300px minmax(0, 1fr) 340px;
+  gap: 0; height: calc(100vh - 168px); min-height: 420px;
+}
+#views-panel, #exposure-panel {
+  overflow-y: auto; padding: 12px 14px; background: var(--panel);
+}
+#views-panel { border-right: 1px solid var(--line); }
+#exposure-panel { border-left: 1px solid var(--line); }
+#views-panel h2, #exposure-panel h2 {
+  margin: 0 0 4px; font-size: 12px; text-transform: uppercase;
+  letter-spacing: .08em; color: var(--dim); font-weight: 600;
+}
+.hint { margin: 0 0 10px; font-size: 11.5px; color: var(--dim); }
+
+#map-wrap { position: relative; min-width: 0; }
+#survey-map { position: absolute; inset: 0; }
+
+#map-legend {
+  position: absolute; left: 10px; bottom: 10px; z-index: 20;
+  display: flex; gap: 10px; flex-wrap: wrap;
+  background: rgba(11, 14, 22, .82); border: 1px solid var(--line);
+  border-radius: 5px; padding: 5px 9px; font-size: 11.5px; color: var(--dim);
+}
+.lg { display: inline-flex; align-items: center; gap: 5px; }
+.lg i { width: 10px; height: 10px; border: 2px solid var(--processed); border-radius: 2px; }
+.lg[data-cls="recovery"]   i { border-color: var(--recovery); }
+.lg[data-cls="candidates"] i { border-color: var(--candidate); }
+.lg[data-cls="verdicts"]   i { border-color: var(--verdict); }
+
+#map-status {
+  position: absolute; right: 10px; top: 10px; z-index: 20;
+  background: rgba(11, 14, 22, .82); border: 1px solid var(--line);
+  border-radius: 5px; padding: 4px 9px; font-size: 11.5px; color: var(--dim);
+}
+
+/* ------------------------------------------------------------------ views */
+#view-tabs { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 10px; }
+.vtab {
+  font-size: 11.5px; padding: 3px 8px; cursor: pointer;
+  background: #141926; border: 1px solid var(--line);
+  border-radius: 4px; color: var(--dim);
+}
+.vtab:hover { color: var(--ink); }
+.vtab[aria-selected="true"] { color: var(--bg); background: var(--ink); border-color: var(--ink); }
+
+.view-note {
+  font-size: 11.5px; color: var(--dim); margin: 0 0 8px;
+  padding: 7px 9px; border-left: 2px solid var(--line); background: #10141f;
+}
+.view-note[data-cls="recovery"]   { border-left-color: var(--recovery); }
+.view-note[data-cls="candidate"]  { border-left-color: var(--candidate); }
+.view-note[data-cls="verdict"]    { border-left-color: var(--verdict); }
+.view-note[data-cls="unchecked"]  { border-left-color: var(--unchecked); }
+
+/* ------------------------------------------------------------------ rows */
+.row {
+  padding: 6px 8px; margin-bottom: 4px; cursor: pointer;
+  background: #10141f; border: 1px solid var(--line);
+  border-left-width: 3px; border-radius: 4px; font-size: 12px;
+}
+.row:hover { background: #161c2b; }
+.row[data-cat="recovery"]  { border-left-color: var(--recovery); }
+.row[data-cat="candidate"] { border-left-color: var(--candidate); }
+.row[data-cat="verdict"]   { border-left-color: var(--verdict); }
+.row[data-cat="none"]      { border-left-color: var(--processed); }
+.row-top { display: flex; justify-content: space-between; gap: 8px; }
+.row-id { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; }
+.row-sub { color: var(--dim); font-size: 11px; margin-top: 2px; }
+
+.cat {
+  font-size: 10px; text-transform: uppercase; letter-spacing: .06em;
+  padding: 1px 5px; border-radius: 3px; border: 1px solid currentColor;
+}
+.cat[data-cat="recovery"]  { color: var(--recovery); }
+.cat[data-cat="candidate"] { color: var(--candidate); }
+.cat[data-cat="verdict"]   { color: var(--verdict); }
+.cat[data-cat="none"]      { color: var(--processed); }
+.cat[data-cat="unchecked"] { color: var(--unchecked); }
+
+.truncnote { font-size: 11px; color: var(--dim); margin: 8px 0 4px; font-style: italic; }
+.empty { font-size: 12px; color: var(--dim); padding: 8px 0; }
+
+#exposure-meta {
+  font-size: 11.5px; color: var(--dim); margin-bottom: 8px;
+  border-bottom: 1px solid var(--line); padding-bottom: 8px;
+}
+#exposure-meta b { color: var(--ink); font-weight: 600; }
+.warn {
+  display: block; margin-top: 6px; padding: 5px 7px; font-size: 11px;
+  color: #e6c07a; background: #1c1a12; border: 1px solid #3a3320; border-radius: 4px;
+}
+
+/* ------------------------------------------------------------------ drawer */
+#svy-drawer {
+  position: fixed; top: 0; right: 0; bottom: 0; width: 380px; max-width: 92vw;
+  background: var(--panel); border-left: 1px solid var(--line);
+  transform: translateX(102%); transition: transform .18s ease;
+  z-index: 3000; overflow-y: auto; padding: 14px 16px;
+  backdrop-filter: blur(6px);
+}
+#svy-drawer.open { transform: none; }
+#svy-drawer h3 { margin: 0 0 2px; font-size: 14px; }
+#svy-close {
+  position: absolute; top: 10px; right: 12px; cursor: pointer;
+  background: none; border: none; color: var(--dim); font-size: 18px; line-height: 1;
+}
+#svy-close:hover { color: var(--ink); }
+#svy-thumb {
+  width: 100%; image-rendering: pixelated; border: 1px solid var(--line);
+  border-radius: 4px; margin: 8px 0 2px; background: #05070c;
+}
+.chan { font-size: 11px; color: var(--dim); margin-bottom: 10px; }
+.svy-dl { display: grid; grid-template-columns: 44% 56%; gap: 2px 8px; font-size: 12px; margin: 0 0 12px; }
+.svy-dl dt { color: var(--dim); }
+.svy-dl dd { margin: 0; word-break: break-word; }
+.svy-sec {
+  font-size: 11px; text-transform: uppercase; letter-spacing: .07em;
+  color: var(--dim); margin: 12px 0 4px; padding-bottom: 3px;
+  border-bottom: 1px solid var(--line);
+}
+.banner {
+  font-size: 11.5px; padding: 7px 9px; border-radius: 4px; margin-bottom: 10px;
+  border: 1px solid var(--line); background: #10141f; color: var(--dim);
+}
+.banner[data-cat="recovery"]  { border-color: var(--recovery); }
+.banner[data-cat="candidate"] { border-color: var(--candidate); }
+.banner[data-cat="verdict"]   { border-color: var(--verdict); }
+.strike { text-decoration: line-through; color: var(--dim); }
+
+#foot {
+  padding: 8px 16px; font-size: 11.5px; color: var(--dim);
+  border-top: 1px solid var(--line);
+}
+#foot strong { color: var(--ink); }
+
+@media (max-width: 1100px) {
+  #layout { grid-template-columns: 250px minmax(0, 1fr); }
+  #exposure-panel { display: none; }
+}

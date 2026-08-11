@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ZTF survey results — what the pipeline detected</title>
+<!--
+  The survey browser. A SEPARATE page from ui/index.html on purpose:
+
+  index.html is pinned to one exposure in ~25 places (five FITS URLs in LAYER_DEFS, a
+  hardcoded boot target, two ECSV fetches duplicated across catalog-overlay.js and
+  panel.js with two different parsers), and panel.js OVERWRITES window.__ztfCatalog at
+  idle, so any page that loads it inherits the 2020 single-field catalog. sidebar.js and
+  nearby.js snapshot that global once at boot with no refresh hook, so they physically
+  cannot follow an exposure selection. This page therefore loads NONE of them.
+
+  It reads only the static JSON exported by ui/build_survey.py. No FITS, no ECSV, no
+  database, no backend. The map is footprints and markers, not pixels.
+-->
+<link rel="stylesheet" href="survey.css">
+</head>
+<body>
+
+<div id="header">
+  <a class="tab" href="../showcase/index.html">&larr;&nbsp;Overview</a>
+  <a class="tab" href="index.html">Single-field viewer</a>
+  <h1>ZTF survey results</h1>
+  <p id="tagline">
+    What our pipeline detected across every exposure it has processed, and how it
+    classified each one. <strong>NOT a discovery feed</strong> — this pipeline has made
+    no novel discoveries.
+  </p>
+  <div id="summary-chips"></div>
+</div>
+
+<div id="layout">
+
+  <aside id="views-panel">
+    <h2>Across the survey</h2>
+    <p class="hint">
+      Questions that span every exposure. Each is a small precomputed file — the
+      database stays on the machine that did the harvesting.
+    </p>
+    <div id="view-tabs"></div>
+    <div id="view-body"></div>
+  </aside>
+
+  <main id="map-wrap">
+    <div id="survey-map"></div>
+    <div id="map-legend">
+      <span class="lg" data-cls="recovery"><i></i>Recovery</span>
+      <span class="lg" data-cls="candidates"><i></i>Candidates</span>
+      <span class="lg" data-cls="verdicts"><i></i>Verdicts</span>
+      <span class="lg" data-cls="processed"><i></i>Processed</span>
+    </div>
+    <div id="map-status">loading…</div>
+  </main>
+
+  <aside id="exposure-panel">
+    <h2>Exposure</h2>
+    <p class="hint" id="exposure-hint">
+      Click a footprint or marker on the map to load that exposure's detections.
+    </p>
+    <div id="exposure-meta"></div>
+    <div id="exposure-list"></div>
+  </aside>
+
+</div>
+
+<footer id="foot">
+  Detections and classifications from our own ZTF pipeline. Recoveries are known,
+  catalogued objects found blind — a validation of the detector, not a discovery.
+  Candidates are unconfirmed and dominated by artifacts. <strong>NOT a discovery
+  feed.</strong>
+</footer>
+
+<script src="vendor/aladin/aladin.js" charset="utf-8"></script>
+<script src="nav.js" charset="utf-8"></script>
+<script src="survey-map.js" charset="utf-8"></script>
+<script src="survey-list.js" charset="utf-8"></script>
+<script src="survey-views.js" charset="utf-8"></script>
+<script src="survey-detail.js" charset="utf-8"></script>
+</body>
+</html>
