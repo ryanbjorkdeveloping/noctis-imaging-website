@@ -1,0 +1,484 @@
+"""Export the survey store to static JSON for the browser. Build-time only.
+
+    survey.db  --(this script, offline)-->  ui/data/survey/*.json  -->  fetch()
+
+The browser never sees SQLite and there is no backend: `serve.sh` is a plain static
+file server. "Load what the user is looking at" is done by SHARDING - clicking a
+footprint fetches exposures/<id>.json, and filtering inside it is JS over an
+already-loaded array. Cross-exposure questions ("every SHORT candidate, by SNR") are
+answered by precomputed views/*.json, one SQL query each, rather than by shipping the
+database.
+
+HONESTY (mandatory, and enforced by --verify): this pipeline has made NO novel
+discoveries. Three categories are kept distinct everywhere and the word "discovery"
+appears nowhere except the "NOT a discovery feed" footer:
+  recovery    - found blind, but the object IS catalogued. A validation.
+  unconfirmed - no catalogue match. Unvetted, and usually an artifact.
+  unchecked   - SkyBoT was unreachable. Novelty is UNKNOWN, not novel.
+
+Run:  .venv/bin/python ui/build_survey.py [--verify] [--no-thumbs] [--limit N]
+"""
+
+import argparse
+import json
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+import config  # noqa: F401,E402  LOAD-BEARING: before paths.py reaches ztfquery
+
+from ztf_data import store  # noqa: E402
+
+SCHEMA = 1
+OUT_ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "survey")
+
+# Per exposure, export only detections a reader could act on. A full-frame exposure
+# holds ~1000 rows and 200 exposures would be ~30 MB of JSON that nothing renders;
+# the rest scored below every branch's threshold and their numbers live in the DB.
+TOP_N_BY_SNR = 200
+VIEW_ROW_CAP = 500
+
+STATEMENT = ("This pipeline has made no novel discoveries. Recoveries are known "
+             "objects found blind. Candidates are unconfirmed and mostly artifacts.")
+
+
+def _f(v, nd=6):
+    return None if v is None else round(float(v), nd)
+
+
+def _corners(row):
+    try:
+        return json.loads(row["corners_json"]) if row["corners_json"] else None
+    except (ValueError, TypeError):
+        return None
+
+
+def _category(d):
+    """The reader-facing class of ONE detection. Never 'discovery'.
+
+    Computed here, in Python, once - never re-derived in JS, so the honesty rules
+    cannot drift between the map, the list and the drawer.
+    """
+    if d["track_uid"]:
+        return "recovery" if d["honesty_class"] == "recovery" else "candidate"
+    if d["streak_route"] == "SHORT_NEA_CANDIDATE":
+        return "candidate"
+    if d["braai_pass"]:
+        return "verdict"
+    return "none"
+
+
+def _exposure_class(row, has_recovery):
+    if has_recovery:
+        return "recovery"
+    if row["n_typed"] or row["n_braai_pass"]:
+        return "verdicts"
+    if row["n_short"]:
+        return "candidates"
+    return "processed"
+
+
+def _select_detections(con, eid):
+    """streak candidates + braai passers + track members + the top-N by SNR."""
+    return con.execute(
+        "SELECT d.*, m.track_uid, t.honesty_class"
+        "  FROM detections d"
+        "  LEFT JOIN track_members m ON m.exposure_id=d.exposure_id AND m.row_id=d.row_id"
+        "  LEFT JOIN tracks t ON t.track_uid=m.track_uid"
+        " WHERE d.exposure_id=:e AND ("
+        "        d.streak_route IN ('SHORT_NEA_CANDIDATE','LONG_SATELLITE')"
+        "     OR d.braai_pass=1 OR m.track_uid IS NOT NULL"
+        "     OR d.row_id IN (SELECT row_id FROM detections WHERE exposure_id=:e"
+        "                     ORDER BY snr DESC LIMIT :n))"
+        " ORDER BY d.snr DESC", {"e": eid, "n": TOP_N_BY_SNR}).fetchall()
+
+
+def _det_json(d, thumb_rel):
+    return {
+        "det_uid": d["det_uid"], "row_id": d["row_id"],
+        "ra": _f(d["ra"]), "dec": _f(d["dec"]),
+        "snr": _f(d["snr"], 2), "sign": d["sign"],
+        "elongation": _f(d["elongation"], 3), "on_edge": bool(d["on_edge"]),
+        "category": _category(d),
+        "streak_route": d["streak_route"], "streak_pa": _f(d["streak_pa"], 2),
+        # three literal words, never a bool. NULL = the branch never ran, which is
+        # different again from 'unchecked' (it ran and the service was unreachable).
+        "novelty_status": d["novelty_status"],
+        "nearest_known": d["nearest_known"] or None,
+        "nearest_sep_arcsec": _f(d["nearest_sep_arcsec"], 1),
+        "braai_p_real": _f(d["braai_p_real"], 4),
+        "braai_pass": None if d["braai_p_real"] is None else bool(d["braai_pass"]),
+        "braai_stamp_source": d["braai_stamp_source"],
+        "type": d["pathB_type"] or d["pathA_type"],
+        "type_path": d["type_path"],
+        "type_calibrated": None if d["pathA_calibrated"] is None
+                           else bool(d["pathA_calibrated"]),
+        "final_verdict": d["final_verdict"],
+        "track_uid": d["track_uid"],
+        "thumb": thumb_rel,
+    }
+
+
+def _write(path, obj):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w") as f:
+        json.dump(obj, f, separators=(",", ":"))
+    return os.path.getsize(path)
+
+
+def build(out_root=OUT_ROOT, limit=None, thumbs=True):
+    con = store.connect(readonly=True)
+    os.makedirs(out_root, exist_ok=True)
+    built = _now()
+
+    recovery_eids = {r[0] for r in con.execute(
+        "SELECT DISTINCT m.exposure_id FROM track_members m JOIN tracks t"
+        " USING(track_uid) WHERE t.honesty_class='recovery'")}
+
+    exposures = con.execute(
+        "SELECT * FROM exposures ORDER BY ut_date, obsjd").fetchall()
+    if limit:
+        exposures = exposures[:limit]
+
+    index, n_thumbs, n_shown, n_total = [], 0, 0, 0
+    for e in exposures:
+        eid = e["exposure_id"]
+        dets = _select_detections(con, eid)
+        rows = []
+        for d in dets:
+            trel = _thumb_for(e, d, out_root) if thumbs else None
+            if trel:
+                n_thumbs += 1
+            rows.append(_det_json(d, trel))
+        n_shown += len(rows)
+        n_total += e["n_detections"]
+
+        cls = _exposure_class(e, eid in recovery_eids)
+        index.append({
+            "id": eid, "key": e["target_key"],
+            "field": e["field"], "ccdid": e["ccdid"], "qid": e["qid"], "fid": e["fid"],
+            "ffd": e["science_filefracday"], "ut_date": e["ut_date"],
+            "obsjd": _f(e["obsjd"], 6),
+            "ra": _f(e["ra_center"]), "dec": _f(e["dec_center"]),
+            "corners": _corners(e),
+            "footprint_source": e["footprint_source"],
+            # a legacy pre-fix run: the detections are real, the quadrant label is not
+            "quadrant_ambiguous": bool(e["quadrant_ambiguous"]),
+            "n_det": e["n_detections"], "n_short": e["n_short"], "n_long": e["n_long"],
+            "n_braai_pass": e["n_braai_pass"], "n_typed": e["n_typed"],
+            "n_track_members": e["n_track_members"],
+            "stages": store.stage_list(e["stage_mask"]),
+            "class": cls,
+        })
+        _write(os.path.join(out_root, "exposures", f"{eid}.json"), {
+            "id": eid, "key": e["target_key"], "ut_date": e["ut_date"],
+            "obsjd": _f(e["obsjd"], 6), "corners": _corners(e),
+            "quadrant_ambiguous": bool(e["quadrant_ambiguous"]),
+            "footprint_source": e["footprint_source"],
+            "stages": store.stage_list(e["stage_mask"]),
+            "counts": {"detections": e["n_detections"], "short": e["n_short"],
+                       "long": e["n_long"], "braai_pass": e["n_braai_pass"],
+                       "typed": e["n_typed"], "track_members": e["n_track_members"]},
+            # the page must be able to say "showing 214 of 1052" rather than implying
+            # these are all the detections there were
+            "truncated": {"total": e["n_detections"], "shown": len(rows)},
+            "detections": rows,
+        })
+
+    _write(os.path.join(out_root, "index.json"),
+           {"schema": SCHEMA, "built": built, "n_exposures": len(index),
+            "exposures": index})
+
+    tracks = _build_tracks(con)
+    _write(os.path.join(out_root, "tracks.json"),
+           {"schema": SCHEMA, "built": built, "tracks": tracks})
+
+    views = _build_views(con, tracks)
+    for name, payload in views.items():
+        _write(os.path.join(out_root, "views", f"{name}.json"), payload)
+
+    summary = _build_summary(con, tracks, index, n_shown, n_total, built)
+    _write(os.path.join(out_root, "summary.json"), summary)
+
+    return {"exposures": len(index), "detections_shown": n_shown,
+            "detections_total": n_total, "tracks": len(tracks),
+            "thumbs": n_thumbs, "views": sorted(views)}
+
+
+def _build_tracks(con):
+    out = []
+    for t in con.execute("SELECT * FROM tracks ORDER BY ut_date, track_uid"):
+        members = [{
+            "det_uid": m["det_uid"], "exposure_id": m["exposure_id"],
+            "obsjd": _f(m["obsjd"], 6), "ra": _f(m["ra"]), "dec": _f(m["dec"]),
+            "resid_arcsec": _f(m["resid_arcsec"], 2),
+        } for m in con.execute(
+            "SELECT * FROM track_members WHERE track_uid=? ORDER BY obsjd",
+            (t["track_uid"],))]
+        out.append({
+            "track_uid": t["track_uid"], "ut_date": t["ut_date"],
+            "honesty_class": t["honesty_class"],
+            "novelty_status": t["novelty_status"],
+            "nearest_known": t["nearest_known"] or None,
+            "nearest_sep_arcsec": _f(t["nearest_sep_arcsec"], 1),
+            "rate_ratio": _f(t["rate_ratio"], 3),
+            "n_det": t["n_det"], "n_fields": t["n_fields"],
+            "arc_min": _f(t["arc_min"], 2),
+            "rate_arcsec_hr": _f(t["rate_arcsec_hr"], 1),
+            "motion_pa_deg": _f(t["motion_pa_deg"], 2),
+            "rms_arcsec": _f(t["rms_arcsec"], 2),
+            "obsjd_mid": _f(t["obsjd_mid"], 6),
+            "ra": _f(t["ra"]), "dec": _f(t["dec"]),
+            "members": members,
+        })
+    return out
+
+
+def _view(rows, note, cap=VIEW_ROW_CAP):
+    shown = rows[:cap]
+    return {"schema": SCHEMA, "note": note,
+            "truncated": {"total": len(rows), "shown": len(shown)}, "rows": shown}
+
+
+def _build_views(con, tracks):
+    """Cross-exposure questions a per-exposure shard cannot answer.
+
+    Each is one query and one small file, fetched on demand. Adding a view later is
+    one more query here - no schema change, no UI rework.
+    """
+    def det_rows(where, params=()):
+        return [{
+            "det_uid": r["det_uid"], "exposure_id": r["exposure_id"],
+            "row_id": r["row_id"], "ra": _f(r["ra"]), "dec": _f(r["dec"]),
+            "snr": _f(r["snr"], 2), "ut_date": r["ut_date"],
+            "streak_route": r["streak_route"], "novelty_status": r["novelty_status"],
+            "nearest_known": r["nearest_known"] or None,
+            "braai_p_real": _f(r["braai_p_real"], 4),
+            "final_verdict": r["final_verdict"],
+        } for r in con.execute(
+            "SELECT d.*, e.ut_date FROM detections d JOIN exposures e USING(exposure_id)"
+            f" WHERE {where} ORDER BY d.snr DESC", params)]
+
+    views = {}
+    views["candidates"] = _view(
+        det_rows("d.streak_route='SHORT_NEA_CANDIDATE'"),
+        "Unconfirmed fast-mover candidates. Per-detection SHORT rows are dominated by "
+        "artifacts until several of them link into a track. NOT discoveries.")
+    views["verdicts"] = _view(
+        det_rows("d.braai_pass=1"),
+        "Stationary classifications of real point sources. This is a type call, not a "
+        "detection of anything new.")
+    views["top_snr"] = _view(
+        det_rows("1=1")[:VIEW_ROW_CAP],
+        "The brightest detections across the whole survey, any branch.")
+    # SkyBoT was unreachable for these: novelty is UNKNOWN. Its own file so it can
+    # never be counted into candidates.
+    views["unchecked"] = _view(
+        det_rows("d.novelty_status='unchecked'"),
+        "Novelty was NOT checked for these (SkyBoT unreachable). Unknown, not novel.")
+
+    views["recoveries"] = _view(
+        [t for t in tracks if t["honesty_class"] == "recovery"],
+        "Linked tracks matching a catalogued object. Found blind by the pipeline - "
+        "this is a validation of the detector, not a discovery.")
+    views["tracks_unconfirmed"] = _view(
+        [t for t in tracks if t["honesty_class"] == "unconfirmed"],
+        "Linked tracks with no catalogue match. Unvetted and unconfirmed.")
+
+    nights = [{
+        "ut_date": r["ut_date"], "n_exposures": r["n"], "n_detections": r["d"],
+        "n_short": r["s"], "n_braai_pass": r["b"],
+        "n_tracks": con.execute("SELECT COUNT(*) FROM tracks WHERE ut_date=?",
+                                (r["ut_date"],)).fetchone()[0],
+    } for r in con.execute(
+        "SELECT ut_date, COUNT(*) n, SUM(n_detections) d, SUM(n_short) s,"
+        " SUM(n_braai_pass) b FROM exposures WHERE ut_date IS NOT NULL"
+        " GROUP BY ut_date ORDER BY ut_date")]
+    views["nights"] = _view(nights, "Per-night rollup of everything harvested.")
+    return views
+
+
+def _build_summary(con, tracks, index, n_shown, n_total, built):
+    n_short = con.execute(
+        "SELECT COUNT(*) FROM detections WHERE streak_route='SHORT_NEA_CANDIDATE'"
+    ).fetchone()[0]
+    n_unchecked = con.execute(
+        "SELECT COUNT(*) FROM detections WHERE novelty_status='unchecked'").fetchone()[0]
+    by_class = {}
+    for t in tracks:
+        by_class[t["honesty_class"]] = by_class.get(t["honesty_class"], 0) + 1
+    return {
+        "schema": SCHEMA, "built": built,
+        "n_exposures": len(index),
+        "n_nights": len({e["ut_date"] for e in index if e["ut_date"]}),
+        "n_detections_total": n_total,
+        "n_detections_shown": n_shown,
+        "recoveries": {"count": by_class.get("recovery", 0),
+                       "note": "blind-found objects that ARE in the catalogue"},
+        "candidates": {"per_detection": n_short,
+                       "tracks_unconfirmed": by_class.get("unconfirmed", 0),
+                       "note": "unvetted; per-detection SHORT rows are dominated by "
+                               "artifacts until linked"},
+        "verdicts": {"braai_pass": con.execute(
+            "SELECT COUNT(*) FROM detections WHERE braai_pass=1").fetchone()[0],
+            "typed": con.execute(
+                "SELECT COUNT(*) FROM detections WHERE pathB_type IS NOT NULL"
+                " OR pathA_type IS NOT NULL").fetchone()[0]},
+        "novelty_unchecked": {"detections": n_unchecked,
+                              "tracks": by_class.get("unchecked", 0),
+                              "note": "SkyBoT unreachable; novelty is UNKNOWN, "
+                                      "not novel"},
+        # a literal, machine-checkable field. --verify asserts it.
+        "discoveries": 0,
+        "statement": STATEMENT,
+    }
+
+
+# ---------------------------------------------------------------- thumbnails
+
+
+def _thumb_for(exposure, det, out_root):
+    """Render one (3,63,63) cutout to thumbs/<exposure_id>/<row_id>.png.
+
+    Sharded by exposure_id because row_id is unique only WITHIN an exposure - a flat
+    namespace would collide across the survey. SCALE=1 (63x189, ~4 KB): at ~15k
+    exported detections that is ~60 MB rather than ~450 MB at the viewer's SCALE=3.
+    """
+    if not det["stamp_rel"] or not exposure["run_dir"]:
+        return None
+    src = os.path.join(exposure["run_dir"], det["stamp_rel"])
+    if not os.path.exists(src):
+        return None
+    rel = os.path.join("thumbs", str(exposure["exposure_id"]), f"{det['row_id']}.png")
+    dst = os.path.join(out_root, rel)
+    if os.path.exists(dst):
+        return rel
+    try:
+        import numpy as np
+        from PIL import Image
+        sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                        "thumbs"))
+        from build_thumbs import normalize_channel, tint_panel
+        arr = np.load(src)
+        if arr.shape != (3, 63, 63):
+            return None
+        strip = np.concatenate([tint_panel(normalize_channel(arr[i]), i)
+                                for i in range(3)], axis=1)
+        os.makedirs(os.path.dirname(dst), exist_ok=True)
+        Image.fromarray(np.clip(strip * 255.0, 0, 255).astype(np.uint8)).save(dst)
+        return rel
+    except Exception:
+        return None
+
+
+def _now():
+    import datetime
+    return datetime.datetime.now().isoformat(timespec="seconds")
+
+
+# ---------------------------------------------------------------- verify
+
+
+def verify(out_root=OUT_ROOT):
+    """Structural + honesty checks on the exported tree. Returns a list of problems."""
+    problems = []
+
+    def load(rel):
+        p = os.path.join(out_root, rel)
+        if not os.path.exists(p):
+            problems.append(f"missing {rel}")
+            return None
+        with open(p) as f:
+            return json.load(f)
+
+    index = load("index.json")
+    summary = load("summary.json")
+    tracks = load("tracks.json")
+    if index is None or summary is None or tracks is None:
+        return problems
+
+    seen_uids = set()
+    for e in index["exposures"]:
+        ex = load(os.path.join("exposures", f"{e['id']}.json"))
+        if ex is None:
+            continue
+        for d in ex["detections"]:
+            seen_uids.add(d["det_uid"])
+            if d["thumb"] and not os.path.exists(os.path.join(out_root, d["thumb"])):
+                problems.append(f"thumb missing on disk: {d['thumb']}")
+            if d["novelty_status"] not in (None, "known", "novel", "unchecked"):
+                problems.append(f"bad novelty_status {d['novelty_status']}")
+
+    for t in tracks["tracks"]:
+        if t["honesty_class"] not in ("recovery", "unconfirmed", "unchecked"):
+            problems.append(f"bad honesty_class {t['honesty_class']}")
+        if t["novelty_status"] == "unchecked" and t["honesty_class"] != "unchecked":
+            problems.append(f"{t['track_uid']}: unchecked novelty read as "
+                            f"{t['honesty_class']}")
+        for m in t["members"]:
+            if m["det_uid"] not in seen_uids:
+                problems.append(f"track member not exported: {m['det_uid']}")
+
+    if summary.get("discoveries") != 0:
+        problems.append("summary.discoveries must be 0")
+
+    # an 'unchecked' row must not also appear in the candidates view
+    vd = os.path.join(out_root, "views")
+    if os.path.isdir(vd):
+        unchecked = {r["det_uid"] for r in
+                     json.load(open(os.path.join(vd, "unchecked.json")))["rows"]}
+        cand = {r["det_uid"] for r in
+                json.load(open(os.path.join(vd, "candidates.json")))["rows"]}
+        overlap = unchecked & cand
+        if overlap:
+            problems.append(f"{len(overlap)} unchecked row(s) counted as candidates")
+
+    # "discovery" may appear ONLY in a NEGATED claim ("not a discovery", "no novel
+    # discoveries") or as the literal zero counter. Any other use would be the page
+    # asserting a discovery, which this pipeline has never made.
+    import re
+    negation = re.compile(r"\b(no|not|never|zero|without)\b", re.I)
+    for root, _, files in os.walk(out_root):
+        for fn in files:
+            if not fn.endswith(".json"):
+                continue
+            txt = open(os.path.join(root, fn)).read()
+            for m in re.finditer(r"discover\w*", txt, re.I):
+                if txt[m.start():m.end() + 3] == 'discoveries":0':
+                    continue                       # the machine-checkable counter
+                before = txt[max(0, m.start() - 60):m.start()]
+                if negation.search(before):
+                    continue                       # an explicit denial, which is fine
+                ctx = txt[max(0, m.start() - 40):m.end() + 40]
+                problems.append(f"{fn}: unguarded '{m.group()}' in: ...{ctx}...")
+    return problems
+
+
+def main():
+    p = argparse.ArgumentParser()
+    p.add_argument("--verify", action="store_true")
+    p.add_argument("--no-thumbs", action="store_true")
+    p.add_argument("--limit", type=int)
+    p.add_argument("--out", default=OUT_ROOT)
+    a = p.parse_args()
+
+    if not a.verify:
+        stats = build(out_root=a.out, limit=a.limit, thumbs=not a.no_thumbs)
+        print(f"exported {stats['exposures']} exposures, "
+              f"{stats['detections_shown']}/{stats['detections_total']} detections, "
+              f"{stats['tracks']} tracks, {stats['thumbs']} thumbs")
+        print("views:", ", ".join(stats["views"]))
+
+    problems = verify(out_root=a.out)
+    if problems:
+        print(f"\nVERIFY FAILED ({len(problems)}):")
+        for q in problems[:20]:
+            print("  -", q)
+        return 1
+    print("verify: OK")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
