@@ -113,16 +113,30 @@ def cut_triplets(catalog, sci_img, ref_img, diff_img, cutouts_dir):
     zero-pads edge sources so every stamp is uniformly 63x63. Naming + on_edge
     come from assign_stamp_ids - this function only writes pixels.
     """
+    # The centroids come from diff_img. If a channel was cropped by a DIFFERENT rule
+    # the same (x,y) indexes different sky in each channel - which fails loudly only
+    # for centroids past the smaller frame and is SILENT for the rest. run_field used
+    # to crop sci/ref to central-1000 while diff honoured full_frame; this is the
+    # assert that catches it. Shapes, not sizes: any mismatch is the same bug.
+    if not (sci_img.shape == ref_img.shape == diff_img.shape):
+        raise ValueError(
+            f"channel shape mismatch: sci{sci_img.shape} ref{ref_img.shape} "
+            f"diff{diff_img.shape} - every channel must be cropped by the same region "
+            f"rule as the diff the centroids were measured on"
+        )
     os.makedirs(cutouts_dir, exist_ok=True)
     assign_stamp_ids(catalog, diff_img.shape, cutouts_dir)
     kw = dict(size=STAMP, mode="partial", fill_value=0.0)
     for row in catalog:
         x, y = float(row["x_centroid"]), float(row["y_centroid"])
+        # float32: braai L2-normalizes per channel, so f64 buys no precision and
+        # doubles the stamp (95 KB -> 48 KB). At ~1000 detections/exposure that is
+        # the difference between 9.5 GB and 4.8 GB across a 200-exposure batch.
         np.save(row["stamp_path"], np.stack([
             Cutout2D(sci_img, (x, y), **kw).data,
             Cutout2D(ref_img, (x, y), **kw).data,
             Cutout2D(diff_img, (x, y), **kw).data,
-        ], axis=0))
+        ], axis=0).astype(np.float32))
     return catalog
 
 

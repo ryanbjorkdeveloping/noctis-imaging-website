@@ -30,3 +30,18 @@ def run_paths (rdir, create=False):
         rdir.mkdir(parents=True, exist_ok=True)
         paths["cutouts"].mkdir(exist_ok=True)
     return paths
+
+
+# The template belongs to the GRID CELL + REFERENCE SET, not to one science epoch.
+# Kept in run_paths above for backward compatibility with runs already on disk, but
+# new runs write HERE: a deep template costs 5-10 min and ~9 GB peak RSS to stack, and
+# the per-run location made every epoch of the same cell rebuild an identical file.
+# Keyed on the CONTENT of the reference set (see run_field.ref_key) rather than on the
+# inputs that chose it, so a change in selection logic can never silently reuse a stale
+# stack - two different ref lists are two different keys, by construction.
+def template_path(field, ccdid, qid, fid, ref_key, create=False):
+    grid = f"f{field:06d}_c{ccdid:02d}_q{qid}_f{fid}"
+    tdir = OWN_ROOT / "templates" / grid
+    if create:
+        tdir.mkdir(parents=True, exist_ok=True)
+    return tdir / f"{ref_key}.fits"

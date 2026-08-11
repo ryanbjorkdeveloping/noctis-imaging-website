@@ -25,6 +25,24 @@ class EpochSelectionError(RuntimeError):
     """No valid science/reference split (asserts vanish under -O; raise instead)."""
 
 
+class IRSAUnavailable(RuntimeError):
+    """IRSA did not answer with a metadata table - the query is RETRYABLE.
+
+    Distinct from EpochSelectionError on purpose: "I could not ask" is not "I asked and
+    the answer was no", the same three-state discipline novelty.py applies to SkyBoT.
+    An unattended harvester must retry this WITHOUT counting it as a failed target -
+    otherwise a ten-minute IRSA blip permanently skips every target it touched.
+    """
+
+
+# the columns everything downstream indexes. Checked because ztfquery hands back
+# whatever it got: an IRSA 502 arrives as an HTML error page parsed into a DataFrame
+# of 8 rows and one column named '<!DOCTYPE HTML ...>', which sails straight past a
+# len()==0 guard and dies 4 lines later on KeyError: 'obsjd', naming neither IRSA nor
+# the outage. Observed live 2026-08-11.
+REQUIRED_COLUMNS = ("filefracday", "obsjd", "infobits", "seeing")
+
+
 def query_grid(field, ccdid, qid, fid):
     """One grid cell -> (zquery, epoch table with 'year' + 'is_clean' attached).
 
@@ -51,6 +69,16 @@ def query_grid(field, ccdid, qid, fid):
     )
 
     epochs = zq.metatable.copy()
+    # schema BEFORE emptiness: an IRSA error page is non-empty but has no real columns,
+    # so an emptiness check alone misreads an outage as a data answer.
+    missing = [c for c in REQUIRED_COLUMNS if c not in epochs.columns]
+    if missing:
+        got = list(epochs.columns)[:4]
+        raise IRSAUnavailable(
+            f"IRSA returned no usable metadata table for field={field} ccdid={ccdid} "
+            f"qid={qid} fid={fid}: missing {missing}, got columns {got} "
+            f"({len(epochs)} rows). Transient server error - retry."
+        )
     if len(epochs) == 0:
         raise EpochSelectionError(
             f"no epochs at all for field={field} ccdid={ccdid} qid={qid} fid={fid}"

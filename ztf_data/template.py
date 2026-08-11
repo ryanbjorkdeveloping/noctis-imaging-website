@@ -34,9 +34,14 @@ def template_noise(template):
 def save_template(template, grid_wcs, out_path):
     """
     Write the template as a FITS with the shared grid WCS in the header.
+
+    float32: a median of 40 frames has a noise floor around 3 counts, so the f64
+    mantissa is storing nothing but rounding. Halves the file (72 MB -> 38 MB), and
+    these are KEPT forever by the eviction policy (re-stacking costs 5-10 min and
+    ~9 GB peak RSS), so the saving compounds per grid cell.
     """
 
-    fits.PrimaryHDU(data=template, header=grid_wcs.to_header()).writeto(
-        out_path, overwrite=True
-    )
+    fits.PrimaryHDU(
+        data=np.asarray(template, dtype=np.float32), header=grid_wcs.to_header()
+    ).writeto(out_path, overwrite=True)
     return out_path
