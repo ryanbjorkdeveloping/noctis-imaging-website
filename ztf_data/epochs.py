@@ -5,6 +5,7 @@ end to end. NEVER reconstruct it from obsjd: JD rolls at noon, MJD at midnight, 
 ZTF's fracday follows MJD, so obsjd%1 does NOT equal the stamp.
 """
 
+import os
 from collections import namedtuple
 
 import numpy as np
@@ -86,6 +87,63 @@ def query_grid(field, ccdid, qid, fid):
     epochs["year"] = Time(epochs["obsjd"].values, format="jd").to_value("decimalyear").astype(int)
     epochs["is_clean"] = epochs["infobits"] == 0
     return zq, epochs
+
+
+def local_grid(field, ccdid, qid, fid, product="sciimg.fits"):
+    """Epoch table built from CACHED FITS headers instead of IRSA. Same shape as
+    query_grid's, so select_epochs and run_field cannot tell the difference.
+
+    Two reasons this exists, neither of them a workaround:
+      1. Download and processing are separable. A machine can pull frames in bulk once
+         and then reduce them repeatedly with no network - which is how a long harvest
+         on a second machine actually wants to work.
+      2. IRSA goes down. It returned 502s across two whole sessions (2026-08-11), and
+         every cached frame was still sitting on disk, unusable, because the pipeline
+         insisted on asking a dead server what it already knew.
+
+    filefracday comes from the FILENAME, never from obsjd arithmetic: JD rolls at noon
+    and ZTF's fracday follows MJD, so obsjd % 1 is NOT the stamp (see the module head).
+    Only the header is read, not the pixels, so ~90 frames cost well under a second.
+    """
+    import glob
+    import re
+
+    import pandas as pd
+    from astropy.io import fits
+    from ztfquery.io import LOCALSOURCE
+
+    pattern = os.path.join(
+        LOCALSOURCE, "sci", "*", "*", "*",
+        f"ztf_*_{int(field):06d}_*c{int(ccdid):02d}_o_q{int(qid)}*{product}")
+    rows = []
+    for path in sorted(glob.glob(pattern)):
+        m = re.search(r"ztf_(\d{14})_", os.path.basename(path))
+        if not m:
+            continue
+        try:
+            h = fits.getheader(path)
+        except OSError:
+            continue                      # a truncated download must not kill the scan
+        if int(h.get("FILTERID", -1)) != int(fid):
+            continue
+        rows.append({
+            "filefracday": int(m.group(1)),
+            "obsjd": float(h["OBSJD"]),
+            "seeing": float(h.get("SEEING", float("nan"))),
+            "infobits": int(h.get("INFOBITS", 0)),
+            "field": int(field), "ccdid": int(ccdid), "qid": int(qid), "fid": int(fid),
+            "local_path": path,
+        })
+    if not rows:
+        raise EpochSelectionError(
+            f"no cached {product} for field={field} ccdid={ccdid} qid={qid} fid={fid} "
+            f"under {LOCALSOURCE}/sci - nothing to work with offline"
+        )
+    epochs = pd.DataFrame(rows).drop_duplicates("filefracday").reset_index(drop=True)
+    epochs["year"] = Time(epochs["obsjd"].values, format="jd") \
+        .to_value("decimalyear").astype(int)
+    epochs["is_clean"] = epochs["infobits"] == 0
+    return epochs
 
 
 def _by_sharpness(df):

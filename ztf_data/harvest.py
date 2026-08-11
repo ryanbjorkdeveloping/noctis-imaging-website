@@ -626,6 +626,9 @@ def main(argv=None):
     r.add_argument("--batch", type=int, default=32)
     r.add_argument("--max-batches", type=int, default=1)
     r.add_argument("--branches", default="motion")
+    r.add_argument("--n-ref", type=int, help="reference frames to stack (default 40)")
+    r.add_argument("--offline", action="store_true",
+                   help="choose epochs from cached frames; no IRSA, no download")
 
     ln = sub.add_parser("link")
     ln.add_argument("--date")
@@ -711,9 +714,15 @@ def main(argv=None):
             n = store.reset_running(con)
             if n:
                 print(f"recovered {n} target(s) stuck in 'running' from a previous kill")
+            extra = {}
+            if a.offline:
+                extra["offline"] = True
+            if a.n_ref:
+                extra["n_ref"] = a.n_ref
             for b in range(a.max_batches):
                 print(f"batch {b + 1}/{a.max_batches}:")
-                c = run_batch(con, n_workers=a.workers, batch=a.batch, want_mask=want)
+                c = run_batch(con, n_workers=a.workers, batch=a.batch, want_mask=want,
+                              **extra)
                 print(f"  -> {c}")
                 if c["claimed"] == 0:
                     print("  nothing left to claim")

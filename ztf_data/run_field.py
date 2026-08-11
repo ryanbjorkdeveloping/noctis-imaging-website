@@ -19,7 +19,7 @@ from astropy.io import fits
 from astropy.wcs import WCS
 
 from ztf_data.paths import run_dir, run_paths, template_path
-from ztf_data.epochs import query_grid, select_epochs
+from ztf_data.epochs import query_grid, select_epochs, local_grid
 from ztf_data.fetch import download_epochs, resolve_local, resolve_local_many
 from ztf_data.align import load_frames, pick_grid, reproject_to, reproject_one
 from ztf_data.template import stack_median, save_template
@@ -176,7 +176,7 @@ def _write_manifest(path, field, ccdid, qid, fid, plan, n_det, streaks_only=Fals
 def run_field(field=468, ccdid=3, qid=2, fid=2,
               science_filefracday=None, science_year=None,
               ref_years=(2021, 2024), n_ref=40, force=False,
-              streaks_only=False, full_frame=False):
+              streaks_only=False, full_frame=False, offline=False):
     """Query -> select -> download -> template -> diff -> detect -> measure -> cut.
 
     streaks_only skips the template, the sci/ref channels and the (3,63,63) stamps:
@@ -187,7 +187,12 @@ def run_field(field=468, ccdid=3, qid=2, fid=2,
     the default central-1000) instead of the central crop. Opt-in, and it writes to
     its own run dir, so the regression-locked central-1000 catalog is untouched.
     """
-    zq, epochs = query_grid(field, ccdid, qid, fid)
+    # offline: choose epochs from the frames already on disk and skip the download
+    # entirely. Same table shape, so select_epochs and everything below are unchanged.
+    if offline:
+        zq, epochs = None, local_grid(field, ccdid, qid, fid)
+    else:
+        zq, epochs = query_grid(field, ccdid, qid, fid)
     plan = select_epochs(epochs, science_year=science_year,
                          science_filefracday=science_filefracday,
                          ref_years=ref_years, n_ref=n_ref)
@@ -196,7 +201,9 @@ def run_field(field=468, ccdid=3, qid=2, fid=2,
     rdir = run_dir(field, ccdid, qid, fid, sci_ffd, full_frame=full_frame)
     paths = run_paths(rdir, create=True)
 
-    download_epochs(zq, plan, field, ccdid, qid, force=force, streaks_only=streaks_only)
+    if not offline:
+        download_epochs(zq, plan, field, ccdid, qid, force=force,
+                        streaks_only=streaks_only)
     diff_path = resolve_local(sci_ffd, DIFF_PRODUCT, field=field, ccdid=ccdid, qid=qid)
 
     # the official diff defines the grid AND is the sole source of the catalog:
