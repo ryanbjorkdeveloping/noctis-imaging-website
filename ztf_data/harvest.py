@@ -111,6 +111,16 @@ def _harvest_one(args):
     """
     tgt, want, run_kwargs = args
     t0 = time.time()
+    # full_frame is a property of the TARGET, not of the batch. run_batch defaults it
+    # from targets[0], but claim() orders by time and freely mixes _F and _C rows, so
+    # the batch default silently applied one target's region to all of them: a _C
+    # target ran full-frame, computed the _F key, and ingested under a DIFFERENT
+    # target's identity - while the _C row it was claimed as stayed 'running' forever.
+    # The region is part of target_key precisely because it changes the catalog
+    # wholesale (~950 detections vs ~114), so it must be read per target.
+    run_kwargs = dict(run_kwargs)
+    if tgt.get("full_frame") is not None:
+        run_kwargs["full_frame"] = bool(tgt["full_frame"])
     tkey = store.target_key(tgt["field"], tgt["ccdid"], tgt["qid"], tgt["fid"],
                             tgt["science_filefracday"],
                             bool(run_kwargs.get("full_frame", False)))
@@ -395,8 +405,19 @@ def run_batch(con, n_workers=1, batch=32, want_mask=DEFAULT_WANT, **run_kwargs):
 
 
 def _ingest_stream(con, results, targets, counts, code):
+    # A worker must report back under the SAME identity it was claimed as. If it does
+    # not, the claimed row stays 'running' forever while another target's record is
+    # overwritten - silent, and invisible in every count. Cheap to check, so check.
+    claimed = {store.target_key(t["field"], t["ccdid"], t["qid"], t["fid"],
+                                t["science_filefracday"], bool(t["full_frame"]))
+               for t in targets}
     for i, res in enumerate(results, 1):
         label = res["target_key"]
+        if label not in claimed:
+            counts["misrouted"] = counts.get("misrouted", 0) + 1
+            print(f"  [{i}/{len(targets)}] BUG: worker returned key {label!r}, which "
+                  f"was never claimed in this batch - NOT ingesting")
+            continue
         if res["error"]:
             store.record_failure(con, label, res["error"], retryable=res["retryable"])
             counts["retryable" if res["retryable"] else "failed"] += 1
