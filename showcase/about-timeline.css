@@ -1,0 +1,445 @@
+/* ═══════════════════════════════════════════════════════════════════════════
+   NOCTIS ARRAY — build-log timeline
+   Injected by about-timeline.js. Every class is `ntl-` prefixed; every colour
+   is a page design token, so the night/plate swap costs nothing here.
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+.ntl {
+  --ntl-yr: 132px;          /* year column          */
+  --ntl-rail: 46px;         /* spine + marker column */
+  --ntl-gapx: clamp(16px, 1.9vw, 30px);
+  --ntl-mark: 44px;         /* marker glyph box      */
+  --ntl-pb: clamp(44px, 5.6vw, 84px);  /* gap between entries — the spine
+                                          has to reach across it, so it is a
+                                          variable and not a literal */
+  --ntl-ac: var(--cy);      /* per-entry accent, overridden by .ntl-a-* */
+  --ntl-ease: var(--e-out, cubic-bezier(.16, 1, .3, 1));
+
+  position: relative;
+  width: 100%;
+  max-width: 100%;
+  font-family: var(--ff-d, 'Archivo', 'Helvetica Neue', Arial, sans-serif);
+  color: var(--ink);
+}
+
+.ntl *,
+.ntl *::before,
+.ntl *::after { box-sizing: border-box; }
+
+.ntl-a-cy { --ntl-ac: var(--cy); }
+.ntl-a-am { --ntl-ac: var(--am); }
+.ntl-a-vi { --ntl-ac: var(--vi); }
+.ntl-a-gr { --ntl-ac: var(--gr); }
+
+/* ── header strip ────────────────────────────────────────────────────── */
+.ntl-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 18px 24px;
+  flex-wrap: wrap;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--line);
+  margin-bottom: clamp(34px, 4.4vw, 62px);
+}
+.ntl-htag,
+.ntl-legend {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-family: var(--ff-m, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 10px;
+  letter-spacing: .22em;
+  text-transform: uppercase;
+  color: var(--ink-3);
+  line-height: 1.6;
+}
+.ntl-htag { color: var(--ink-2); }
+.ntl-hbar {
+  display: block;
+  width: 22px;
+  height: 1px;
+  background: var(--am);
+  flex: 0 0 auto;
+}
+.ntl-legend .ntl-mark { width: 26px; height: 26px; flex: 0 0 auto; color: var(--ink-3); }
+
+/* ── list ────────────────────────────────────────────────────────────── */
+.ntl-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.ntl-item {
+  display: grid;
+  grid-template-columns: var(--ntl-yr) var(--ntl-rail) minmax(0, 1fr);
+  column-gap: var(--ntl-gapx);
+  padding-bottom: var(--ntl-pb);
+  position: relative;
+}
+.ntl-item:last-child { padding-bottom: clamp(28px, 3.4vw, 48px); }
+
+/* ── year column ─────────────────────────────────────────────────────── */
+.ntl-year {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  text-align: right;
+  padding-top: 6px;
+  opacity: 0;
+  transform: translate3d(-10px, 0, 0);
+  transition: opacity .8s var(--ntl-ease) .1s, transform .9s var(--ntl-ease) .1s;
+}
+.ntl-y {
+  font-family: var(--ff-m, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: clamp(21px, 2.3vw, 30px);
+  line-height: 1;
+  letter-spacing: .01em;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+  transition: color .4s var(--ntl-ease);
+}
+.ntl-m {
+  font-family: var(--ff-m, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 9.5px;
+  letter-spacing: .24em;
+  text-transform: uppercase;
+  color: var(--ink-3);
+  margin-top: 7px;
+}
+/* hairline running from the year across the gutter into the marker — pinned
+   to the glyph's centre line, so it stays true when the glyph resizes */
+.ntl-year::after {
+  content: '';
+  position: absolute;
+  top: calc(var(--ntl-mark) / 2 - .5px);
+  right: calc(-1 * var(--ntl-gapx));
+  width: var(--ntl-gapx);
+  height: 1px;
+  background: var(--line);
+  transform: scaleX(0);
+  transform-origin: 0 50%;
+  transition: transform .7s var(--ntl-ease) .16s;
+}
+
+/* ── rail: marker + spine ────────────────────────────────────────────── */
+.ntl-rail {
+  position: relative;
+  width: var(--ntl-rail);
+  height: 100%;
+}
+.ntl-mark {
+  display: block;
+  width: var(--ntl-mark);
+  height: var(--ntl-mark);
+  overflow: visible;
+  color: var(--ntl-ac);
+}
+.ntl-halo {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1;
+  opacity: 0;
+}
+.ntl-ring {
+  fill: none;
+  stroke: var(--ntl-ac);
+  stroke-width: 1.15;
+  stroke-dasharray: 70;
+  stroke-dashoffset: 70;
+  opacity: .9;
+  transition: stroke-dashoffset 1s var(--ntl-ease) .05s,
+              stroke-width .35s var(--ntl-ease),
+              opacity .35s var(--ntl-ease);
+}
+.ntl-tick {
+  stroke: var(--ntl-ac);
+  stroke-width: 1.2;
+  stroke-linecap: butt;
+  stroke-dasharray: 4;
+  stroke-dashoffset: 4;
+  opacity: .78;
+  transition: stroke-dashoffset .5s var(--ntl-ease) calc(.34s + var(--i, 0) * .036s);
+}
+/* no tubes on the mount yet — a bare survey reticle, not an instrument */
+.ntl-tick-idle {
+  stroke: var(--ink-3);
+  opacity: .7;
+}
+.ntl-core {
+  fill: var(--ntl-ac);
+  transform-box: fill-box;
+  transform-origin: center;
+  transform: scale(0);
+  transition: transform .55s var(--ntl-ease) .28s;
+}
+/* the legend glyph is static — no reveal state ever reaches it */
+.ntl-mark-static .ntl-ring { stroke: currentColor; stroke-dashoffset: 0; opacity: .55; }
+.ntl-mark-static .ntl-tick { stroke: currentColor; stroke-dashoffset: 0; opacity: .55; transition: none; }
+.ntl-mark-static .ntl-core { fill: var(--am); transform: scale(1); transition: none; }
+
+/* The rail is a grid item, so it stops at the row's content edge — the spine
+   has to be pulled down across the item's own bottom padding to meet the next
+   marker, or the line arrives in disconnected stubs. */
+.ntl-spine {
+  position: absolute;
+  left: calc(var(--ntl-mark) / 2);
+  top: var(--ntl-mark);
+  bottom: calc(-1 * var(--ntl-pb));
+  width: 1px;
+  background: var(--line);
+  transform: scaleY(0);
+  transform-origin: 50% 0;
+  transition: transform 1s var(--ntl-ease) .18s;
+}
+.ntl-item:last-child .ntl-spine {
+  bottom: auto;
+  height: 54px;
+  -webkit-mask-image: linear-gradient(to bottom, #000, transparent);
+          mask-image: linear-gradient(to bottom, #000, transparent);
+}
+
+/* ── content column ──────────────────────────────────────────────────── */
+.ntl-body {
+  min-width: 0;
+  opacity: 0;
+  transform: translate3d(0, 18px, 0);
+  transition: opacity .9s var(--ntl-ease) .14s, transform 1s var(--ntl-ease) .14s;
+}
+.ntl-rule {
+  display: block;
+  height: 1px;
+  background: var(--line);
+  margin-top: calc(var(--ntl-mark) / 2 - .5px);   /* level with the glyph centre */
+  margin-bottom: 20px;
+  transform: scaleX(0);
+  transform-origin: 0 50%;
+  transition: transform 1.1s var(--ntl-ease) .18s, background .4s var(--ntl-ease);
+}
+/* prose left, spec block pushed to the rule's right terminus */
+.ntl-cols {
+  display: grid;
+  grid-template-columns: minmax(0, 58ch) minmax(180px, 286px);
+  justify-content: space-between;
+  column-gap: clamp(24px, 3vw, 56px);
+  align-items: start;
+}
+.ntl-main { min-width: 0; }
+.ntl-side { min-width: 0; padding-top: 2px; }
+
+.ntl-tag {
+  display: block;
+  font-family: var(--ff-m, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 10px;
+  letter-spacing: .24em;
+  text-transform: uppercase;
+  color: var(--ntl-ac);
+  margin-bottom: 13px;
+}
+.ntl-title {
+  margin: 0 0 12px;
+  font-size: clamp(19px, 2.1vw, 28px);
+  line-height: 1.14;
+  letter-spacing: -.022em;
+  font-variation-settings: 'wght' 560, 'wdth' 95;
+  font-weight: 600;
+  color: var(--ink);
+  max-width: 30ch;
+  text-wrap: balance;
+}
+.ntl-copy {
+  margin: 0;
+  color: var(--ink-2);
+  font-size: clamp(13.5px, 1vw, 15.5px);
+  line-height: 1.62;
+  max-width: 58ch;
+}
+
+/* meta readout — the tube count restated in text, so nothing important
+   lives only inside the glyph. Wide: a stacked readout in the side column.
+   Narrow: a row of chips under the prose. */
+.ntl-kv { margin: 0; }
+.ntl-kv-cell {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 14px;
+  padding: 10px 0;
+  border-top: 1px solid var(--line-2);
+}
+.ntl-kv-cell:first-child { border-top: 0; padding-top: 0; }
+.ntl-kv dt {
+  font-family: var(--ff-m, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 8.5px;
+  letter-spacing: .2em;
+  text-transform: uppercase;
+  color: var(--ink-3);
+  white-space: nowrap;
+}
+.ntl-kv dd {
+  margin: 0;
+  font-family: var(--ff-m, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+  text-align: right;
+}
+
+/* ── revealed state ──────────────────────────────────────────────────── */
+.ntl-item.is-in .ntl-year { opacity: 1; transform: none; }
+.ntl-item.is-in .ntl-year::after { transform: scaleX(1); }
+.ntl-item.is-in .ntl-body { opacity: 1; transform: none; }
+.ntl-item.is-in .ntl-rule { transform: scaleX(1); }
+.ntl-item.is-in .ntl-spine { transform: scaleY(1); }
+.ntl-item.is-in .ntl-ring { stroke-dashoffset: 0; }
+.ntl-item.is-in .ntl-tick { stroke-dashoffset: 0; }
+.ntl-item.is-in .ntl-core { transform: scale(1); }
+
+/* the live entry keeps a slow breathing halo */
+.ntl-item.ntl-live.is-in .ntl-halo {
+  opacity: .3;
+  animation: ntlPulse 3.6s var(--e-io, ease-in-out) infinite;
+}
+@keyframes ntlPulse {
+  0%, 100% { opacity: .12; transform: scale(.84); }
+  50%      { opacity: .38; transform: scale(1); }
+}
+.ntl-halo { transform-box: fill-box; transform-origin: center; }
+
+/* ── hover: a small instrument response, nothing theatrical ──────────── */
+.ntl-item.is-in:hover .ntl-ring { opacity: 1; stroke-width: 1.5; }
+.ntl-item.is-in:hover .ntl-y { color: var(--ntl-ac); }
+.ntl-item.is-in:hover .ntl-rule { background: color-mix(in srgb, var(--ntl-ac) 38%, var(--line)); }
+/* the reveal delay must not linger on the hover response */
+.ntl-item.is-in:hover .ntl-core {
+  transform: scale(1.45);
+  transition-delay: 0s;
+  transition-duration: .35s;
+}
+
+/* ── footer strip ────────────────────────────────────────────────────── */
+.ntl-foot { margin-top: 4px; }
+.ntl-footrule {
+  display: block;
+  height: 1px;
+  background: var(--line);
+  margin-bottom: 14px;
+}
+.ntl-footline {
+  display: flex;
+  align-items: flex-start;   /* the line wraps on a phone — keep the marker
+                                against the first row, not floating mid-block */
+  gap: 10px;
+  font-family: var(--ff-m, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 9.5px;
+  letter-spacing: .2em;
+  text-transform: uppercase;
+  color: var(--ink-3);
+  line-height: 1.7;
+}
+.ntl-dot {
+  display: block;
+  width: 6px;
+  height: 6px;
+  margin-top: 5px;
+  background: var(--gr);
+  flex: 0 0 auto;
+}
+
+/* ═════════ RESPONSIVE ═════════════════════════════════════════════════ */
+
+/* tighter year column before the layout has to change shape */
+@media (max-width: 1180px) {
+  .ntl { --ntl-yr: 104px; }
+}
+/* below this the side column can no longer hold a readout — chips instead */
+@media (max-width: 1040px) {
+  .ntl-cols { grid-template-columns: minmax(0, 1fr); }
+  .ntl-side { padding-top: 0; }
+  .ntl-kv {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px 0;
+    margin-top: 20px;
+  }
+  .ntl-kv-cell {
+    display: block;
+    padding: 2px 18px 2px 14px;
+    border-top: 0;
+    border-left: 1px solid var(--line-2);
+  }
+  .ntl-kv-cell:first-child { padding-left: 0; padding-top: 2px; border-left: 0; }
+  .ntl-kv dt { margin-bottom: 6px; }
+  .ntl-kv dd { text-align: left; }
+}
+
+@media (max-width: 980px) {
+  .ntl { --ntl-yr: 86px; --ntl-rail: 42px; --ntl-mark: 40px; }
+  .ntl-title { max-width: 32ch; }
+}
+
+/* stacked: the year moves into the content column, the rail stays a spine */
+@media (max-width: 680px) {
+  .ntl {
+    --ntl-rail: 30px;
+    --ntl-mark: 30px;
+    --ntl-gapx: 14px;
+  }
+  .ntl-item {
+    grid-template-columns: var(--ntl-rail) minmax(0, 1fr);
+    grid-template-rows: auto auto;
+    column-gap: var(--ntl-gapx);
+    padding-bottom: 40px;
+  }
+  .ntl-rail { grid-column: 1; grid-row: 1 / 3; }
+  .ntl-year {
+    grid-column: 2;
+    grid-row: 1;
+    flex-direction: row;
+    align-items: baseline;
+    justify-content: flex-start;
+    text-align: left;
+    gap: 11px;
+    padding-top: 3px;
+    transform: translate3d(0, 10px, 0);
+  }
+  .ntl-year::after { display: none; }
+  .ntl-y { font-size: 19px; }
+  .ntl-m { margin-top: 0; }
+  .ntl-body { grid-column: 2; grid-row: 2; }
+  .ntl-rule { margin-top: 13px; margin-bottom: 15px; }   /* year sits above it here */
+  .ntl-item:last-child .ntl-spine { height: 40px; }
+  .ntl-title { max-width: none; font-size: 19.5px; }
+  .ntl-head { margin-bottom: 30px; }
+  .ntl-legend { font-size: 9px; letter-spacing: .16em; }
+}
+
+@media (max-width: 430px) {
+  .ntl-kv-cell { padding-right: 14px; padding-left: 11px; }
+  .ntl-kv dd { font-size: 12px; }
+  .ntl-htag,
+  .ntl-legend { letter-spacing: .16em; }
+}
+
+/* ═════════ REDUCED MOTION ═════════════════════════════════════════════
+   Show the finished state immediately — no drawing, no stagger, no pulse. */
+@media (prefers-reduced-motion: reduce) {
+  .ntl-year,
+  .ntl-body { opacity: 1 !important; transform: none !important; }
+  .ntl-year::after,
+  .ntl-rule { transform: scaleX(1) !important; }
+  .ntl-spine { transform: scaleY(1) !important; }
+  .ntl-ring,
+  .ntl-tick { stroke-dashoffset: 0 !important; }
+  .ntl-core { transform: scale(1) !important; }
+  .ntl-halo { opacity: .3 !important; animation: none !important; }
+  .ntl *,
+  .ntl *::before,
+  .ntl *::after {
+    transition-duration: .01ms !important;
+    animation-duration: .01ms !important;
+    animation-iteration-count: 1 !important;
+  }
+}

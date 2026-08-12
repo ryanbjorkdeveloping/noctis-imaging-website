@@ -2718,6 +2718,61 @@ prefer it to static verification for anything visual.
 
 ---
 
+### `showcase/variable-star.html` + `showcase/agn.html` — object-class explainer pages (2026-08-12, branch `feat/showcase-astro-explainers`, 4-agent orchestration)
+Two new standalone pages, siblings of `about.html`/`index.html` in the same NOCTIS ARRAY design
+system, explaining a variable star and an active galactic nucleus respectively — the astrophysics
++ general survey methodology in the fictional array's voice (same trick the rest of `showcase/`
+already plays with real difference-imaging concepts), plus one section that steps OUT of the
+fiction. Built by 2 parallel content agents (one file each, no shared-file conflicts) → 2 parallel
+review agents (astronomy-accuracy via WebSearch + CLAUDE.md cross-check; design-consistency via
+`design-auditor`, driven live over CDP) → fixes applied on the main thread.
+
+**The `#in-this-project` callout (both pages, reusing the `.truth`/`.truth-k` disclosure-panel
+CSS)** is the one part of each page that is real, not fiction — it states this repo's ACTUAL
+documented Stage-4 results (Phase-B light-curve RF: E 5/5, RRL 3/5, 0.66/0.38 accuracy; stamp CNN
+~0.70 overall; the 2020 field run's 36 VS / 12 AGN of 114) with no invented numbers. Accuracy
+review cross-checked every figure against CLAUDE.md's own Stage-4 sections and found **zero hard
+factual errors** in either page's astrophysics or its real-project numbers — only minor wording
+tightenings applied (Cepheid period "days to weeks" → "days to a couple of months", Mira period
+"months" → "months to a couple of years", flare stars no longer called "young", added one hedging
+clause on the AGN unified model's "geometry, not physics" claim to note luminosity/accretion-rate
+differences and changing-look AGN as real exceptions).
+
+**Design review findings, fixed:** (1) `agn.html` had DELETED the inherited `.nav-links .tab[href=
+"about.html"]{display:none}` mobile rule instead of adapting it — with 5 tabs at 390px this pushed
+`.ctrl`'s right edge to 445px, off-screen, silently deleting the theme/sound buttons (no scrollbar,
+no error). (2) `variable-star.html` kept that SAME rule verbatim from `about.html`, which hides the
+**About** tab on a page that isn't About — wrong tab dropped. Both fixed identically: since neither
+page is itself in the tab bar, no tab is "current-page redundant" — instead drop the Cells tab (the
+most niche destination) on both, verified by CDP measurement back down to `ctrlRight` 394px
+(matching `about.html`'s own healthy baseline) on both pages at 390px. (3) Both pages' 4-column
+`.foot-grid` footer supplied only 2 columns (empty NOCTIS-defined space in the other two) — filled
+with an "On this page" section-anchor column and a "Survey" column, plus added the sibling
+explainer page + `index.html`/`about.html` to "This site". (4) `agn.html` carried the disclosure/
+orientation note as an unlabelled `<section>` — gave it `id="orientation"`; `variable-star.html` had
+no equivalent note at all — added one matching AGN's for structural parity between the two pages.
+(5) `.disc p` (the closing honesty note) and `.ahero-meta dt` sit under WCAG AA contrast in night
+theme on the `--ink-3` token — this is **site-wide and inherited from `about.html`**, out of scope
+to fix globally here, but locally bumped to `--ink-2` on both new pages since the `.disc` note is
+the fiction-vs-real disclaimer, the one paragraph that most needs to stay legible. (6) Removed 3
+genuinely-dead helper functions (`mulberry32`, `el`, `drawWhenSeen`) + their defensive `void` line
+from `agn.html`'s copied script boilerplate — this page draws no procedural figures, unlike
+`about.html`. Not fixed (flagged, out of scope for this pass): both pages are prose-only with no
+diagrams/cards/figures, unlike `about.html`'s 18 SVGs/4 figures/13 cards — the largest remaining
+visual gap, deferred as a larger follow-up rather than rushed into this pass.
+
+**`index.html`/`about.html` footers** gained links to both new pages (`about.html`'s "This site"
+column, `index.html`'s "Programme" column) — the primary 5-tab header nav was deliberately left
+untouched given its documented breakpoint fragility (see the Phase-2/About-page nav history above);
+the new pages are reachable via footer, and via each other's footer, but are not their own nav tabs.
+
+**Verified post-fix over CDP** (all 4 showcase pages × 1440px/390px, `serve.sh`): **zero console
+errors, `overflowX` 0 everywhere**, mobile `visibleTabs=4` and `ctrlRight≈394` on all four pages
+(previously 445 on `agn.html`), all cross-page links (`index.html`↔`about.html`↔`variable-star.html`
+↔`agn.html`↔`../ui/*`) return HTTP 200. Untracked like the rest of `showcase/` until committed.
+
+---
+
 ## Survey Harvester + Results Store + Survey UI (WORKING — 2026-08-11, branch `feat/survey-harvester`)
 
 **What this is:** the answer to "can this sift through ZTF data at scale and show the results in a UI?".
