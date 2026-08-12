@@ -58,8 +58,22 @@ STAGE_NAMES = {
 
 # the branch presets the CLI exposes. motion implies streaks_only; stationary forces
 # stamps (and therefore the reference download + template stack).
+# A branch mask must list only stages that branch can actually DELIVER. claim() re-offers
+# any target whose stage_mask does not cover want_mask, so a mask demanding a stage the
+# branch structurally never sets is a LIVELOCK: the target is claimed, fully re-run,
+# re-ingested identically, and offered again on the next batch, forever.
+#
+# That is exactly what 'motion' did by asking for STAGE_VERDICT. merge_verdict reads
+# braai_pass, so _harvest_one only sets STAGE_VERDICT when STAGE_BRAAI ran - a
+# motion-only run never sets it, by design, because a verdict without braai would label
+# every detection 'bogus' when the branch simply never executed. Observed 2026-08-12:
+# 124 completions, exposures stuck at 75, the same ~35 targets cycling for an hour at
+# full CPU with nothing to show for it and no error anywhere.
+#
+# The verdict belongs to 'stationary', which does run braai and therefore can honestly
+# produce one.
 BRANCH_MASKS = {
-    "motion": STAGE_DETECT | STAGE_STREAK | STAGE_NOVELTY | STAGE_VERDICT,
+    "motion": STAGE_DETECT | STAGE_STREAK | STAGE_NOVELTY,
     "stationary": STAGE_DETECT | STAGE_STAMPS | STAGE_BRAAI | STAGE_VERDICT,
     "type": STAGE_TYPE_B,
     "pathA": STAGE_TYPE_A,

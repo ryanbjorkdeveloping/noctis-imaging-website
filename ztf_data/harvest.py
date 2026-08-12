@@ -411,6 +411,11 @@ def _ingest_stream(con, results, targets, counts, code):
     claimed = {store.target_key(t["field"], t["ccdid"], t["qid"], t["fid"],
                                 t["science_filefracday"], bool(t["full_frame"]))
                for t in targets}
+    # stage_mask BEFORE the batch, so we can tell real work from a target that was
+    # re-run to produce exactly what it already had - see the livelock note below.
+    prior = {store.target_key(t["field"], t["ccdid"], t["qid"], t["fid"],
+                              t["science_filefracday"], bool(t["full_frame"])):
+             (t["stage_mask"] or 0) for t in targets}
     for i, res in enumerate(results, 1):
         label = res["target_key"]
         if label not in claimed:
@@ -427,6 +432,11 @@ def _ingest_stream(con, results, targets, counts, code):
             continue
         store.ingest(con, res, code_version=code)
         counts["done"] += 1
+        # A target that finishes with no NEW stage did work that changes nothing, and
+        # claim() will offer it again next batch - a livelock that burns full CPU and
+        # looks like progress in every count. Cheap to notice, so notice it.
+        if (res.get("stage_mask", 0) | prior.get(label, 0)) == prior.get(label, 0):
+            counts["no_progress"] = counts.get("no_progress", 0) + 1
         # a PARTIAL is not a success: say so, or a degraded harvest reads as a clean
         # one and the missing stage is only noticed as absent data in the UI.
         warn = res.get("warning")
@@ -899,6 +909,16 @@ def main(argv=None):
                 print(f"  -> {c}")
                 if c["claimed"] == 0:
                     print("  nothing left to claim")
+                    break
+                # Every target finished and NONE gained a stage: claim() will hand back
+                # the same rows next batch and this will spin at full CPU forever,
+                # looking busy. Always a want_mask asking for a stage this branch cannot
+                # set - stop and name it rather than burn the night.
+                if c["done"] and c.get("no_progress", 0) == c["done"]:
+                    print(f"  LIVELOCK: all {c['done']} target(s) completed without "
+                          f"gaining a stage. want_mask={want} "
+                          f"({','.join(store.stage_list(want))}) is asking for a stage "
+                          f"this branch never sets. Stopping.")
                     break
             print("queue:", store.status_counts(con))
         finally:
