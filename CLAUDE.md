@@ -2850,7 +2850,90 @@ hardcoded id list to `a[href^="../ui/"]` (the id list silently missed the new ta
 
 **NOT yet built (phases 4-6, 9-10 of the plan):** eviction + `--disk-cap-gb`; the stationary branch
 (`STAGE_STAMPS|STAGE_BRAAI`) inside `_harvest_one`; Tier-2 capped ALeRCE typing with `alerce_cache`;
-Path A as an out-of-process subcommand; and the seed batch itself.
+Path A as an out-of-process subcommand.
+
+### Offline harvesting + six bugs the first real run exposed (2026-08-12)
+
+The harvester had been *built* but never *run at scale*. Running it found six defects, five of
+which no amount of reading would have surfaced. IRSA was fully unreachable (connect timeout, not
+even a 502) for the first half of the session and recovered mid-way, which is itself what forced
+the offline path to become real.
+
+- **`run_field(offline=True)` could not do motion at all.** It enumerated epochs from
+  `sciimg.fits`, but the motion path reads the official diff and never opens a science frame — and
+  `streaks_only` never downloaded one. A cell with every diff cached failed with "no cached
+  sciimg". Now enumerates from the product the run will actually **open** (`DIFF_PRODUCT` when
+  `streaks_only`), reads `.fz` headers from **HDU 1** (fpack puts a stub in HDU 0), and passes
+  **`n_ref=0`** — a new, exact branch in `select_epochs`, not a relaxed guard: no template is
+  stacked, so there is no reference set and nothing to self-subtract. `gap_days` is then `None`,
+  never `inf` (`json.dump` emits a bare `Infinity` that no strict reader accepts).
+- **`enqueue_local` / `harvest enqueue --local`** — enqueue every CACHED exposure by reading FITS
+  headers instead of asking IRSA. Download and processing are separable on purpose; during the
+  outage every frame sat on disk, processable, behind a query to a dead server for facts the files
+  already carry. `ut_date` comes from the filefracday stamp (ZTF's own MJD night label), so nights
+  group exactly as `enumerate_night` groups them — which the linker's per-night scoping depends on.
+- **A stage that could not RUN discarded the stages that did.** `.venv_streaks` had been gutted
+  (only `include/` + `lib/`, no interpreter), and the exception failed the whole target — throwing
+  away ~1300 real detections per exposure AND flipping already-ingested legacy targets to
+  `'failed'`. The streak stage now degrades: detections are kept, **`STAGE_STREAK` stays unset** so
+  the target re-runs it later, and the row keeps `streak_route` NULL, which reads as **"not run"**,
+  never as BOGUS. Same three-state discipline as novelty's `unchecked`. Partial runs print
+  `[PARTIAL: ...]` — a degraded harvest must not read as a clean one.
+- **`multiprocessing.Pool.imap` hung forever when workers died.** Under memory pressure all three
+  workers were killed; parent at 0% CPU, 14 targets stuck `'running'`, no error, no timeout. For an
+  unattended harvest a silent hang is the worst possible failure. Now
+  `ProcessPoolExecutor` + **`as_completed`** (not `map`, which yields in submission order and
+  blocked the ingest of every finished target behind one slow one — and each ingest is its own
+  committed transaction, so that ordering cost real durability). `BrokenProcessPool` returns the
+  claimed targets to pending **without consuming an attempt**.
+  **~1.8 GB/worker: use `--workers 2` on 16 GB at full frame, not 4.**
+- **`full_frame` was applied per BATCH instead of per TARGET.** `run_batch` defaults it from
+  `targets[0]`, but `claim()` orders by time and freely mixes `_F`/`_C` rows. A `_C` target could
+  run full-frame, compute the `_F` key, and ingest under a **different target's identity** while
+  the row it was claimed as stayed `'running'` forever. Nothing raised. Fixed by reading the
+  target's own `full_frame`, plus the guard that would have caught it: `_ingest_stream` refuses to
+  ingest a key that was not claimed in this batch. Audited the 61 existing exposures — **0
+  mismatches**, the bug was still latent.
+- **`claim()` never re-claims `quadrant_ambiguous` exposures.** Their detections are real (ra/dec
+  comes from the diff's own WCS) but the `(ccdid,qid)` LABEL predates the `resolve_local` fix and is
+  what resolves a file, so a retry cannot succeed — it just burns attempts and marks good data failed.
+- **`build_survey.py --verify` SKIPPED the build** and only checked what was on disk, so a script
+  calling it exported nothing and printed `verify: OK` against a stale export — a failure shaped
+  exactly like success. `--verify` now builds then checks; `--verify-only` is the rarer case.
+  With that fixed the verifier immediately caught a real honesty violation it had never been able
+  to see: **12 detections whose SkyBoT lookup never completed were listed as fast-mover
+  candidates**, quietly asserting the one thing nobody checked. They now appear only in
+  `views/unchecked.json`, and the summary counter uses the identical predicate so the headline and
+  the view cannot disagree. **71 SHORT = 59 candidates + 12 unchecked.**
+
+**New: `views/cells.json`** — one row per sky CELL, reassembling the repeat visits that
+`index.json` scatters across unrelated per-exposure entries. A cell `(field, ccdid, qid)` is ONE
+patch of sky; its exposures are repeat visits reduced against a shared deep reference, and that
+stack is what "N images aligned on top of each other" means concretely. Carries `n_epochs`,
+`span_hours`, per-epoch `obsjd`/`n_detections`/`n_short`/`stage_mask`, and `quadrant_ambiguous`.
+
+**New: `enqueue --spread`** — one cell per DISTINCT field. Ranking purely by visit count returns
+quadrants of a SINGLE field (a ZTF field reads out as 64 quadrants sharing a visit count), i.e. ten
+distinct patches tiled into one contiguous block, which renders as a single blob on a survey map.
+Verified spread: Dec −12° to +31°, RA 137° to 299°, 54–56 visits each.
+
+**New: `seed_batch.sh`** — `./seed_batch.sh [DATE] [CELLS] [EPOCHS] [WORKERS]`, default 10×10.
+IRSA **preflight** fails loudly instead of surfacing as a `KeyError` mid-run, and prints the
+offline commands when IRSA is down. Runs **wide then deep**: pass 1 motion-only (diff alone, no
+reference download, ~35 s/exposure) so an interrupted batch still leaves a complete browsable
+motion survey; pass 2 revisits the SAME targets with a wider `want_mask` and runs only the missing
+stationary stages.
+
+**`.venv_streaks` rebuild recipe** (it was found gutted; this is the exact working set):
+`python3.11 -m venv .venv_streaks && .venv_streaks/bin/pip install tensorflow==2.15.1 keras==2.15.0
+numpy==1.26.4 pillow astropy scikit-image matplotlib h5py`. Verified by loading all 9 DeepStreaks
+models (3 families × 3 archs).
+
+**Offline run:**
+```bash
+.venv/bin/python -m ztf_data.harvest enqueue --local --fid 2
+.venv/bin/python -m ztf_data.harvest run --offline --branches motion --workers 2
+```
 
 ---
 

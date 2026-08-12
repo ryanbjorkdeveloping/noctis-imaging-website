@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ZTF sky cells — repeat-visit browser</title>
+<!--
+  A per-sky-cell browser. A ZTF grid cell (field, ccdid, qid) is one patch of sky;
+  its exposures are repeat visits to that same patch, reduced against a shared deep
+  reference. That stack of epochs IS "N images aligned on top of each other", and
+  every detection is a difference BETWEEN those epochs. views/cells.json reassembles
+  a cell's scattered exposure rows (index.json is keyed per-exposure); that
+  reassembly is the whole point of this page.
+
+  Self-contained: cells.js injects its own stylesheet (cells.css) and builds all
+  content into the two containers below. No FITS, no ECSV, no build step, no
+  framework — just the static JSON ui/build_survey.py already exports.
+-->
+</head>
+<body>
+
+<div id="ztf-cells-root">
+
+  <header id="ztf-cells-header">
+    <nav id="ztf-cells-nav">
+      <a class="ztf-cells-tab" href="../showcase/index.html">&larr;&nbsp;Overview</a>
+      <a class="ztf-cells-tab" href="survey.html">&larr;&nbsp;Survey</a>
+    </nav>
+    <h1>ZTF sky cells</h1>
+    <p id="ztf-cells-tagline">
+      Every ZTF grid cell (field / ccdid / qid) we've processed, with its repeat
+      visits reassembled into one stack. Loading&hellip;
+    </p>
+    <div id="ztf-cells-chips"></div>
+  </header>
+
+  <main id="ztf-cells-layout">
+    <aside id="ztf-cells-list-panel">
+      <h2>Sky cells</h2>
+      <p class="ztf-cells-hint">One row per patch of sky. Click a row to see its
+        epoch stack.</p>
+      <div id="ztf-cells-list">Loading&hellip;</div>
+    </aside>
+
+    <section id="ztf-cells-detail-panel">
+      <div id="ztf-cells-detail">
+        <div class="ztf-cells-empty">Select a sky cell on the left to see its
+          repeat-visit timeline.</div>
+      </div>
+    </section>
+  </main>
+
+  <footer id="ztf-cells-foot">
+    Detections and classifications from our own ZTF pipeline. Recoveries are known,
+    catalogued objects found blind &mdash; a validation of the detector, not a
+    discovery. Candidates are unconfirmed and dominated by artifacts.
+    <strong>NOT a discovery feed.</strong>
+  </footer>
+
+</div>
+
+<script src="cells.js" charset="utf-8"></script>
+</body>
+</html>
