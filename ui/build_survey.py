@@ -261,8 +261,13 @@ def _build_views(con, tracks):
             f" WHERE {where} ORDER BY d.snr DESC", params)]
 
     views = {}
+    # SHORT-routed AND actually novelty-checked. A row whose SkyBoT lookup never
+    # completed has UNKNOWN novelty, so listing it here would quietly assert the one
+    # thing nobody checked - that it is not already a catalogued object. It goes to
+    # views/unchecked.json instead, and the two files stay disjoint (verify asserts it).
     views["candidates"] = _view(
-        det_rows("d.streak_route='SHORT_NEA_CANDIDATE'"),
+        det_rows("d.streak_route='SHORT_NEA_CANDIDATE'"
+                 " AND COALESCE(d.novelty_status,'') != 'unchecked'"),
         "Unconfirmed fast-mover candidates. Per-detection SHORT rows are dominated by "
         "artifacts until several of them link into a track. NOT discoveries.")
     views["verdicts"] = _view(
@@ -296,13 +301,66 @@ def _build_views(con, tracks):
         " SUM(n_braai_pass) b FROM exposures WHERE ut_date IS NOT NULL"
         " GROUP BY ut_date ORDER BY ut_date")]
     views["nights"] = _view(nights, "Per-night rollup of everything harvested.")
+
+    # PER SKY CELL - the grouping the exposure shards cannot express. A ZTF grid cell
+    # (field, ccdid, qid) is ONE patch of sky, and its exposures are repeat visits to
+    # it: the same pixels, different times, all reduced against that cell's shared deep
+    # reference. That stack of epochs is what "N images aligned on top of each other"
+    # means concretely, and every detection in the cell is a difference BETWEEN those
+    # epochs. index.json is keyed per exposure and so scatters a cell's visits across
+    # N unrelated entries; this reassembles them.
+    #
+    # n_epochs is the honest count of what was REDUCED, not of what ZTF observed - a
+    # cell with 56 visits that night still shows the 10 that were harvested.
+    cells = {}
+    for r in con.execute(
+            "SELECT e.*, "
+            "  (SELECT COUNT(*) FROM detections d WHERE d.exposure_id=e.exposure_id"
+            "     AND d.streak_route='SHORT_NEA_CANDIDATE') AS n_short_d"
+            " FROM exposures e ORDER BY e.field, e.ccdid, e.qid, e.obsjd"):
+        key = f"{r['field']:06d}_c{r['ccdid']:02d}_q{r['qid']}_f{r['fid']}"
+        c = cells.setdefault(key, {
+            "cell_key": key, "field": r["field"], "ccdid": r["ccdid"],
+            "qid": r["qid"], "fid": r["fid"], "ra": _f(r["ra_center"]),
+            "dec": _f(r["dec_center"]), "corners": json.loads(r["corners_json"] or "null"),
+            "ut_dates": [], "epochs": [], "n_detections": 0, "n_short": 0,
+            "ref_key": r["ref_key"], "n_reference": r["n_reference"],
+            "quadrant_ambiguous": bool(r["quadrant_ambiguous"]),
+        })
+        c["epochs"].append({
+            "exposure_id": r["exposure_id"],
+            "science_filefracday": r["science_filefracday"],
+            "obsjd": _f(r["obsjd"], 6), "ut_date": r["ut_date"],
+            "n_detections": r["n_detections"] or 0,
+            "n_short": r["n_short_d"] or 0,
+            "stage_mask": r["stage_mask"],
+        })
+        c["n_detections"] += r["n_detections"] or 0
+        c["n_short"] += r["n_short_d"] or 0
+        if r["ut_date"] and r["ut_date"] not in c["ut_dates"]:
+            c["ut_dates"].append(r["ut_date"])
+    for c in cells.values():
+        c["n_epochs"] = len(c["epochs"])
+        jd = [e["obsjd"] for e in c["epochs"] if e["obsjd"] is not None]
+        # hours, because an intra-night cadence measured in days is all zeroes
+        c["span_hours"] = round((max(jd) - min(jd)) * 24.0, 3) if len(jd) > 1 else 0.0
+    views["cells"] = _view(
+        sorted(cells.values(), key=lambda c: (-c["n_epochs"], c["cell_key"])),
+        "One row per sky cell: the repeat visits to a single patch that were reduced "
+        "against a shared reference. Detections are differences BETWEEN these epochs.")
     return views
 
 
 def _build_summary(con, tracks, index, n_shown, n_total, built):
+    # must match views/candidates.json EXACTLY, or the headline count promises rows the
+    # view does not contain - and the difference is precisely the rows whose novelty
+    # nobody managed to check.
     n_short = con.execute(
         "SELECT COUNT(*) FROM detections WHERE streak_route='SHORT_NEA_CANDIDATE'"
-    ).fetchone()[0]
+        " AND COALESCE(novelty_status,'') != 'unchecked'").fetchone()[0]
+    n_short_unchecked = con.execute(
+        "SELECT COUNT(*) FROM detections WHERE streak_route='SHORT_NEA_CANDIDATE'"
+        " AND novelty_status='unchecked'").fetchone()[0]
     n_unchecked = con.execute(
         "SELECT COUNT(*) FROM detections WHERE novelty_status='unchecked'").fetchone()[0]
     by_class = {}
@@ -326,6 +384,7 @@ def _build_summary(con, tracks, index, n_shown, n_total, built):
                 "SELECT COUNT(*) FROM detections WHERE pathB_type IS NOT NULL"
                 " OR pathA_type IS NOT NULL").fetchone()[0]},
         "novelty_unchecked": {"detections": n_unchecked,
+                              "short_routed": n_short_unchecked,
                               "tracks": by_class.get("unchecked", 0),
                               "note": "SkyBoT unreachable; novelty is UNKNOWN, "
                                       "not novel"},
@@ -457,19 +516,28 @@ def verify(out_root=OUT_ROOT):
 
 def main():
     p = argparse.ArgumentParser()
-    p.add_argument("--verify", action="store_true")
+    # --verify BUILDS then checks, which is how everyone reads it. It used to SKIP the
+    # build, so `build_survey.py --verify` in a pipeline script cheerfully validated a
+    # stale export and printed "verify: OK" while exporting nothing - the failure looks
+    # exactly like success. --verify-only is the (rarer) check-what-is-on-disk case.
+    p.add_argument("--verify", action="store_true",
+                   help="build, then check the result (recommended)")
+    p.add_argument("--verify-only", action="store_true",
+                   help="check the EXISTING export without rebuilding it")
     p.add_argument("--no-thumbs", action="store_true")
     p.add_argument("--limit", type=int)
     p.add_argument("--out", default=OUT_ROOT)
     a = p.parse_args()
 
-    if not a.verify:
+    if not a.verify_only:
         stats = build(out_root=a.out, limit=a.limit, thumbs=not a.no_thumbs)
         print(f"exported {stats['exposures']} exposures, "
               f"{stats['detections_shown']}/{stats['detections_total']} detections, "
               f"{stats['tracks']} tracks, {stats['thumbs']} thumbs")
         print("views:", ", ".join(stats["views"]))
 
+    if not (a.verify or a.verify_only):
+        return 0
     problems = verify(out_root=a.out)
     if problems:
         print(f"\nVERIFY FAILED ({len(problems)}):")

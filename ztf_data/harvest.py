@@ -372,7 +372,14 @@ def run_batch(con, n_workers=1, batch=32, want_mask=DEFAULT_WANT, **run_kwargs):
         try:
             with futures.ProcessPoolExecutor(max_workers=n_workers,
                                              mp_context=ctx) as ex:
-                _ingest_stream(con, ex.map(_harvest_one, args), targets, counts, code)
+                # as_completed, NOT map: map yields strictly in submission order, so a
+                # single slow target blocks the ingest of every finished one behind it.
+                # Each ingest is its own committed transaction, so ordering costs real
+                # durability - a crash 20 targets into a batch of 24 kept none of them
+                # if target 1 was still running. Results now land as they finish.
+                fut = {ex.submit(_harvest_one, a): a for a in args}
+                _ingest_stream(con, (f.result() for f in futures.as_completed(fut)),
+                               targets, counts, code)
         except futures.process.BrokenProcessPool as e:
             # Whatever was claimed but not ingested goes back to pending, WITHOUT
             # consuming an attempt: the worker died of resource pressure, which says
