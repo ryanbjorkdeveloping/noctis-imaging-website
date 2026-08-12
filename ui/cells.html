@@ -1,63 +1,179 @@
-<!DOCTYPE html>
-<html lang="en">
+<!doctype html>
+<html lang="en" data-theme="night">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>ZTF sky cells — repeat-visit browser</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Survey views — ZTF pipeline output</title>
+<meta name="description" content="Every view of our ZTF survey harvest: sky cells and their repeat visits, unconfirmed fast-mover candidates, recoveries of catalogued objects, tracks, verdicts, brightest detections, nights, and detections whose novelty was never checked.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,100..900&family=JetBrains+Mono:wght@200;400;700&display=swap" rel="stylesheet">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect x='4' y='4' width='24' height='24' fill='none' stroke='%237ae2ff' stroke-width='1.6'/><path d='M16 4v24M4 16h24' stroke='%237ae2ff' stroke-width='1' opacity='.5'/><circle cx='21' cy='11' r='2.6' fill='%23ff8a3d'/></svg>">
+<link rel="stylesheet" href="cells.css">
 <!--
-  A per-sky-cell browser. A ZTF grid cell (field, ccdid, qid) is one patch of sky;
-  its exposures are repeat visits to that same patch, reduced against a shared deep
-  reference. That stack of epochs IS "N images aligned on top of each other", and
-  every detection is a difference BETWEEN those epochs. views/cells.json reassembles
-  a cell's scattered exposure rows (index.json is keyed per-exposure); that
-  reassembly is the whole point of this page.
+  SURVEY VIEWS — one page over every static view ui/build_survey.py exports.
 
-  Self-contained: cells.js injects its own stylesheet (cells.css) and builds all
-  content into the two containers below. No FITS, no ECSV, no build step, no
-  framework — just the static JSON ui/build_survey.py already exports.
+  Design language is shared with showcase/index.html and showcase/about.html so
+  this reads as the third page in that family. It shares the LOOK ONLY: the
+  showcase describes an invented observatory, while every number on this page is
+  read at runtime from ui/data/survey/*.json — real output from our real ZTF
+  pipeline. No fictional branding or statistic appears here, and nothing is
+  hardcoded (a harvest is running; the counts grow).
+
+  Structure: a GRID OF TABS, one per exported view. The Sky cells tab drills
+  into a cell's repeat-visit stack — its epochs positioned by observation time,
+  so uneven cadence stays visible — and from there into one exposure's
+  detections. cells.js builds all of it into the containers below.
+
+  Honesty rules are enforced in cells.js and restated in the disclosure panel:
+  no discoveries have been made; novelty has three distinct states and
+  'unchecked' is never counted as a candidate; an absent branch reads "not run".
 -->
 </head>
 <body>
 
-<div id="ztf-cells-root">
+<a class="skip" href="#views">Skip to the survey views</a>
 
-  <header id="ztf-cells-header">
-    <nav id="ztf-cells-nav">
-      <a class="ztf-cells-tab" href="../showcase/index.html">&larr;&nbsp;Overview</a>
-      <a class="ztf-cells-tab" href="survey.html">&larr;&nbsp;Survey</a>
-    </nav>
-    <h1>ZTF sky cells</h1>
-    <p id="ztf-cells-tagline">
-      Every ZTF grid cell (field / ccdid / qid) we've processed, with its repeat
-      visits reassembled into one stack. Loading&hellip;
-    </p>
-    <div id="ztf-cells-chips"></div>
-  </header>
+<div class="scan" aria-hidden="true"></div>
+<div class="overlay-fx" aria-hidden="true"></div>
 
-  <main id="ztf-cells-layout">
-    <aside id="ztf-cells-list-panel">
-      <h2>Sky cells</h2>
-      <p class="ztf-cells-hint">One row per patch of sky. Click a row to see its
-        epoch stack.</p>
-      <div id="ztf-cells-list">Loading&hellip;</div>
-    </aside>
-
-    <section id="ztf-cells-detail-panel">
-      <div id="ztf-cells-detail">
-        <div class="ztf-cells-empty">Select a sky cell on the left to see its
-          repeat-visit timeline.</div>
-      </div>
-    </section>
-  </main>
-
-  <footer id="ztf-cells-foot">
-    Detections and classifications from our own ZTF pipeline. Recoveries are known,
-    catalogued objects found blind &mdash; a validation of the detector, not a
-    discovery. Candidates are unconfirmed and dominated by artifacts.
-    <strong>NOT a discovery feed.</strong>
-  </footer>
-
+<!-- ═════════ FILE:// GUARD — this page fetches JSON, which file:// blocks ═════════ -->
+<div id="fileGate" hidden>
+  <div class="fg-card" role="dialog" aria-modal="true" aria-labelledby="fgTitle">
+    <span class="tag">Needs a local server</span>
+    <h3 id="fgTitle">This page reads the survey export over HTTP.</h3>
+    <p>Every number here is fetched from <code>ui/data/survey/*.json</code>, and browsers
+       block <code>fetch()</code> over <code>file://</code>. Serve the project once and
+       this page, the survey map and the difference viewer all work:</p>
+    <div class="fg-cmd"><code id="fgCmd">./serve.sh</code><button id="fgCopy" type="button">copy</button></div>
+    <p>Then open <code>http://localhost:8765/ui/cells.html</code></p>
+    <button id="fgClose" type="button" class="fg-btn">Got it</button>
+  </div>
 </div>
+
+<!-- ═════════ NAV ═════════ -->
+<header class="nav" id="nav">
+  <a class="brand" href="../showcase/index.html">
+    <svg viewBox="0 0 32 32" aria-hidden="true">
+      <rect class="b-cell" x="4" y="4" width="24" height="24"/>
+      <path class="b-cell" style="opacity:.45" d="M16 4v24M4 16h24"/>
+      <circle class="b-dot" cx="21" cy="11" r="2.6"/>
+    </svg>
+    <span class="brand-txt">ZTF<small>Survey views · real data</small></span>
+  </a>
+  <nav class="nav-links" id="navLinks" aria-label="Primary">
+    <a class="tab" href="../showcase/index.html"><span>Overview</span></a>
+    <a class="tab" href="../showcase/about.html"><span>About</span></a>
+    <a class="tab" href="survey.html"
+       title="Every ZTF exposure our pipeline has processed, on a sky map"><span>Survey</span></a>
+    <a class="tab on" href="cells.html" aria-current="page"
+       title="Survey views: sky cells, candidates, recoveries, tracks and more"><span>Cells</span></a>
+    <a class="tab tab-app" href="index.html"
+       title="Open the ZTF difference-image viewer">
+      <i class="live" aria-hidden="true"></i>
+      <span class="t-long">Difference viewer</span>
+      <span class="t-short">Viewer</span>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h13M12 6l6 6-6 6"/></svg>
+    </a>
+  </nav>
+  <div class="ctrl">
+    <button class="btn-i" id="theme" aria-label="Switch between night and plate mode">
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <circle cx="12" cy="12" r="5"/>
+        <path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.5 1.5M17.6 17.6l1.5 1.5M19.1 4.9l-1.5 1.5M6.4 17.6l-1.5 1.5"/>
+      </svg>
+    </button>
+  </div>
+</header>
+
+<main id="main">
+
+  <!-- ═════════ HERO ═════════ -->
+  <section class="hero">
+    <div class="hero-grid" aria-hidden="true"></div>
+    <div class="wrap">
+      <div class="hero-top">
+        <div class="tag">Zwicky Transient Facility<br>Our pipeline · survey export</div>
+        <div class="tag" style="text-align:right" id="builtStamp">Export built —<br>Loading&hellip;</div>
+      </div>
+
+      <h1>SURVEY<br><em>VIEWS.</em></h1>
+
+      <div class="hero-body">
+        <p class="hero-lede" id="lede">
+          Eight ways into the same harvest. A ZTF grid cell is one patch of sky; its
+          exposures are repeat visits, all reduced against a shared deep reference, and
+          every detection is a difference <strong>between</strong> those visits.
+          Loading the export&hellip;
+        </p>
+        <dl class="hero-meta" id="heroMeta"></dl>
+      </div>
+    </div>
+  </section>
+
+  <!-- ═════════ DISCLOSURE ═════════ -->
+  <section class="pad">
+    <div class="wrap">
+      <div class="truth rv" data-d="1">
+        <div class="truth-k"><span class="tag">Read this first</span><i aria-hidden="true"></i></div>
+        <div>
+          <h2 id="truthHead">No discoveries are shown on this page.</h2>
+          <p id="truthStatement">Loading the survey statement&hellip;</p>
+          <p><strong>Recoveries</strong> are catalogued objects the pipeline found blind &mdash; a
+             validation of the detector. <strong>Candidates</strong> are unconfirmed and dominated
+             by artifacts until several of them link into a track. Where a branch never ran, the
+             field reads <strong>not run</strong> &mdash; not a negative result. Where the catalogue
+             lookup itself failed, novelty is <strong>unchecked</strong>: unknown, and never counted
+             as a candidate.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ═════════ THE VIEW GRID ═════════ -->
+  <section id="views" class="pad" style="padding-top:0">
+    <div class="wrap">
+      <div class="vhead rv" data-d="1">
+        <h2>Pick a view</h2>
+        <div class="tag" id="tabHint">Counts are live from the export</div>
+      </div>
+
+      <div class="tabgrid rv" data-d="2" id="tabgrid" role="tablist" aria-label="Survey views"></div>
+
+      <div id="viewNote"></div>
+      <div id="viewCount" class="vcount"></div>
+      <div id="viewBody"></div>
+    </div>
+  </section>
+
+</main>
+
+<footer>
+  <div class="wrap">
+    <div class="foot-grid">
+      <div>
+        <div class="foot-mark">ZTF<small>Survey views<br>Pipeline output, not a feed</small></div>
+        <p class="foot-note">
+          Detections and classifications come from our own ZTF pipeline. Recoveries are known,
+          catalogued objects found blind &mdash; a validation of the detector.
+          Candidates are unconfirmed and dominated by artifacts.
+          <strong>NOT a discovery feed.</strong>
+        </p>
+      </div>
+      <div><h5>This site</h5><ul>
+        <li><a href="../showcase/index.html">Overview</a></li>
+        <li><a href="../showcase/about.html">About</a></li>
+        <li><a href="survey.html">Survey map</a></li>
+        <li><a href="index.html">Difference viewer</a></li>
+      </ul></div>
+      <div><h5>Views</h5><ul id="footViews"></ul></div>
+    </div>
+    <div class="foot-bot">
+      <span>Real ZTF data · read at runtime from the survey export</span>
+      <span id="footClock">— · —</span>
+    </div>
+  </div>
+</footer>
 
 <script src="cells.js" charset="utf-8"></script>
 </body>
