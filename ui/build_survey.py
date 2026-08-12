@@ -198,7 +198,7 @@ def build(out_root=OUT_ROOT, limit=None, thumbs=True):
     for name, payload in views.items():
         _write(os.path.join(out_root, "views", f"{name}.json"), payload)
 
-    summary = _build_summary(con, tracks, index, n_shown, n_total, built)
+    summary = _build_summary(con, tracks, index, n_shown, n_total, built, views)
     _write(os.path.join(out_root, "summary.json"), summary)
 
     return {"exposures": len(index), "detections_shown": n_shown,
@@ -235,10 +235,46 @@ def _build_tracks(con):
     return out
 
 
-def _view(rows, note, cap=VIEW_ROW_CAP):
+def _view(rows, note, cap=VIEW_ROW_CAP, total=None):
+    """total overrides len(rows) when the caller already capped its own query.
+
+    Without it a view that slices before calling here reports total == shown, so a cap
+    is indistinguishable from a complete answer and the page says "the complete view"
+    over what is actually the top 500 of ~80,000.
+    """
     shown = rows[:cap]
     return {"schema": SCHEMA, "note": note,
-            "truncated": {"total": len(rows), "shown": len(shown)}, "rows": shown}
+            "truncated": {"total": len(rows) if total is None else int(total),
+                          "shown": len(shown)}, "rows": shown}
+
+
+def _dedupe_physical(rows):
+    """Collapse rows that are the SAME physical detection seen under two exposures.
+
+    The pre-da4698f quadrant collision means one visit's diff was written out under
+    several quadrant labels, so the same source survives as two detections with
+    different det_uids - identical ra/dec and identical filefracday, one on a
+    quadrant_ambiguous exposure and one on a correctly-resolved one. Both are real;
+    they are just the same object counted twice. Measured on the live store: 97
+    candidate rows collapse to 87 unique, so a reader counting cards over-counts
+    fast-mover candidates by ~11%.
+
+    Position is rounded to 1e-4 deg (0.36") - far below ZTF's 1.0125"/px, so two
+    genuinely distinct sources can never merge, while the same source re-measured on a
+    sibling quadrant always does. The NON-ambiguous exposure wins, because its
+    (ccdid,qid) label is the trustworthy one.
+    """
+    best = {}
+    for r in rows:
+        if r.get("ra") is None or r.get("dec") is None:
+            best[r["det_uid"]] = r          # nothing to key on; keep as-is
+            continue
+        key = (round(r["ra"], 4), round(r["dec"], 4), r.get("science_filefracday"))
+        cur = best.get(key)
+        if cur is None or (cur.get("quadrant_ambiguous") and
+                           not r.get("quadrant_ambiguous")):
+            best[key] = r
+    return list(best.values())
 
 
 def _build_views(con, tracks):
@@ -247,7 +283,10 @@ def _build_views(con, tracks):
     Each is one query and one small file, fetched on demand. Adding a view later is
     one more query here - no schema change, no UI rework.
     """
-    def det_rows(where, params=()):
+    def det_rows(where, params=(), limit=None):
+        # quadrant_ambiguous travels WITH the detection: without it a card cannot warn
+        # that the exposure's (ccdid,qid) label is untrustworthy, and the caveat only
+        # surfaced once a reader drilled all the way into the exposure.
         return [{
             "det_uid": r["det_uid"], "exposure_id": r["exposure_id"],
             "row_id": r["row_id"], "ra": _f(r["ra"]), "dec": _f(r["dec"]),
@@ -256,9 +295,13 @@ def _build_views(con, tracks):
             "nearest_known": r["nearest_known"] or None,
             "braai_p_real": _f(r["braai_p_real"], 4),
             "final_verdict": r["final_verdict"],
+            "science_filefracday": r["science_filefracday"],
+            "quadrant_ambiguous": bool(r["quadrant_ambiguous"]),
         } for r in con.execute(
-            "SELECT d.*, e.ut_date FROM detections d JOIN exposures e USING(exposure_id)"
-            f" WHERE {where} ORDER BY d.snr DESC", params)]
+            "SELECT d.*, e.ut_date, e.science_filefracday, e.quadrant_ambiguous"
+            " FROM detections d JOIN exposures e USING(exposure_id)"
+            f" WHERE {where} ORDER BY d.snr DESC"
+            + ("" if limit is None else f" LIMIT {int(limit)}"), params)]
 
     views = {}
     # SHORT-routed AND actually novelty-checked. A row whose SkyBoT lookup never
@@ -266,17 +309,22 @@ def _build_views(con, tracks):
     # thing nobody checked - that it is not already a catalogued object. It goes to
     # views/unchecked.json instead, and the two files stay disjoint (verify asserts it).
     views["candidates"] = _view(
-        det_rows("d.streak_route='SHORT_NEA_CANDIDATE'"
-                 " AND COALESCE(d.novelty_status,'') != 'unchecked'"),
-        "Unconfirmed fast-mover candidates. Per-detection SHORT rows are dominated by "
-        "artifacts until several of them link into a track. NOT discoveries.")
+        _dedupe_physical(det_rows("d.streak_route='SHORT_NEA_CANDIDATE'"
+                                  " AND COALESCE(d.novelty_status,'') != 'unchecked'")),
+        "Unconfirmed fast-mover candidates, one row per physical detection. Per-detection "
+        "SHORT rows are dominated by artifacts until several of them link into a track. "
+        "NOT discoveries.")
     views["verdicts"] = _view(
         det_rows("d.braai_pass=1"),
         "Stationary classifications of real point sources. This is a type call, not a "
         "detection of anything new.")
+    # the ONLY view that caps a survey-wide query, so it is the only one that can claim
+    # completeness it does not have. Report the real pre-cap total, not the slice length.
+    n_all = con.execute("SELECT COUNT(*) FROM detections").fetchone()[0]
     views["top_snr"] = _view(
-        det_rows("1=1")[:VIEW_ROW_CAP],
-        "The brightest detections across the whole survey, any branch.")
+        det_rows("1=1", limit=VIEW_ROW_CAP),
+        "The brightest detections across the whole survey, any branch.",
+        total=n_all)
     # SkyBoT was unreachable for these: novelty is UNKNOWN. Its own file so it can
     # never be counted into candidates.
     views["unchecked"] = _view(
@@ -351,13 +399,12 @@ def _build_views(con, tracks):
     return views
 
 
-def _build_summary(con, tracks, index, n_shown, n_total, built):
-    # must match views/candidates.json EXACTLY, or the headline count promises rows the
-    # view does not contain - and the difference is precisely the rows whose novelty
-    # nobody managed to check.
-    n_short = con.execute(
-        "SELECT COUNT(*) FROM detections WHERE streak_route='SHORT_NEA_CANDIDATE'"
-        " AND COALESCE(novelty_status,'') != 'unchecked'").fetchone()[0]
+def _build_summary(con, tracks, index, n_shown, n_total, built, views):
+    # READ the number off the view instead of recomputing it. Two independent queries
+    # that must agree will eventually disagree: this one already drifted twice - once
+    # by not excluding 'unchecked', then again by not deduplicating the quadrant
+    # collision, each time promising rows the view did not contain. One source of truth.
+    n_short = views["candidates"]["truncated"]["total"]
     n_short_unchecked = con.execute(
         "SELECT COUNT(*) FROM detections WHERE streak_route='SHORT_NEA_CANDIDATE'"
         " AND novelty_status='unchecked'").fetchone()[0]
@@ -492,6 +539,33 @@ def verify(out_root=OUT_ROOT):
         overlap = unchecked & cand
         if overlap:
             problems.append(f"{len(overlap)} unchecked row(s) counted as candidates")
+
+    # A view that hit its cap must SAY so. shown == total == cap is the signature of a
+    # slice reported as a complete answer, which lets the page claim it is showing
+    # everything over what is really the top VIEW_ROW_CAP of tens of thousands.
+    for name in sorted(os.listdir(vd)) if os.path.isdir(vd) else []:
+        if not name.endswith(".json"):
+            continue
+        v = json.load(open(os.path.join(vd, name)))
+        t = v.get("truncated", {})
+        if t.get("shown") == VIEW_ROW_CAP and t.get("total") == VIEW_ROW_CAP:
+            problems.append(
+                f"views/{name}: shown==total=={VIEW_ROW_CAP} (the cap) - a capped view "
+                f"is claiming to be complete; pass the real pre-cap total to _view()")
+
+    # every candidate must be ONE physical detection: same sky position at the same
+    # exposure time under two quadrant labels is the pre-da4698f collision, counted twice.
+    if os.path.exists(os.path.join(vd, "candidates.json")):
+        seen, dup = set(), 0
+        for r in json.load(open(os.path.join(vd, "candidates.json")))["rows"]:
+            if r.get("ra") is None:
+                continue
+            k = (round(r["ra"], 4), round(r["dec"], 4), r.get("science_filefracday"))
+            dup += k in seen
+            seen.add(k)
+        if dup:
+            problems.append(f"candidates.json: {dup} duplicate physical detection(s) "
+                            f"(same ra/dec + filefracday under two exposures)")
 
     # "discovery" may appear ONLY in a NEGATED claim ("not a discovery", "no novel
     # discoveries") or as the literal zero counter. Any other use would be the page
