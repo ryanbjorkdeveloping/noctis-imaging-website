@@ -148,7 +148,7 @@ def _write_manifest(path, field, ccdid, qid, fid, plan, n_det, streaks_only=Fals
         "field": field, "ccdid": ccdid, "qid": qid, "fid": fid,
         "science_filefracday": int(plan.science["filefracday"]),
         "reference_filefracdays": [int(x) for x in plan.refs["filefracday"]],
-        "gap_days": round(plan.gap_days, 2),
+        "gap_days": None if plan.gap_days is None else round(plan.gap_days, 2),
         "n_reference": len(plan.refs), "n_detections": n_det,
         # survey-store provenance. obsjd is the linking key; the footprint describes
         # the DETECTION REGION, so it differs between a full-frame and a central run.
@@ -190,7 +190,15 @@ def run_field(field=468, ccdid=3, qid=2, fid=2,
     # offline: choose epochs from the frames already on disk and skip the download
     # entirely. Same table shape, so select_epochs and everything below are unchanged.
     if offline:
-        zq, epochs = None, local_grid(field, ccdid, qid, fid)
+        # enumerate from the product this run will actually OPEN. A motion run reads
+        # the diff alone, and streaks_only never downloaded the science frames, so
+        # enumerating it from sciimg finds nothing and fails on a cell that is in fact
+        # fully processable. With no science frames there are also no reference frames
+        # to stack - hence n_ref=0, which is exact here, not a loosened guard.
+        product = DIFF_PRODUCT if streaks_only else SCI_PRODUCT
+        zq, epochs = None, local_grid(field, ccdid, qid, fid, product=product)
+        if streaks_only:
+            n_ref = 0
     else:
         zq, epochs = query_grid(field, ccdid, qid, fid)
     plan = select_epochs(epochs, science_year=science_year,

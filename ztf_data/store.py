@@ -362,12 +362,23 @@ def claim(con, want_mask, limit=32, code_version=None):
     Eligible = never done, previously failed (under the attempt cap), or done but
     NOT yet satisfying want_mask. A target whose stage_mask already covers want_mask
     is skipped WITHOUT an IRSA round-trip - that is the whole point of the store.
+
+    quadrant_ambiguous exposures are NEVER re-claimed. They come from run dirs written
+    before the resolve_local ccdid/qid fix (da4698f), where one visit's diff was
+    recorded under up to 10 quadrant labels. Their DETECTIONS are real - ra/dec comes
+    from the diff's own WCS - but the (ccdid,qid) LABEL is untrustworthy, and it is the
+    label that resolves a file. So re-running them cannot succeed: it raises
+    EpochSelectionError, burns an attempt, and flips an exposure that already holds
+    good ingested data to 'failed'. Filling their missing stages needs a re-download
+    under the correct quadrant, not a retry of a known-bad key.
     """
     rows = con.execute(
-        "SELECT * FROM targets "
-        " WHERE (status IN ('pending','failed') AND attempts < ?) "
-        "    OR (status='done' AND (stage_mask & ?) != ?) "
-        " ORDER BY ut_date IS NULL, ut_date, obsjd, target_id "
+        "SELECT t.* FROM targets t "
+        "  LEFT JOIN exposures e ON e.target_key = t.target_key "
+        " WHERE COALESCE(e.quadrant_ambiguous, 0) = 0 "
+        "   AND ((t.status IN ('pending','failed') AND t.attempts < ?) "
+        "    OR (t.status='done' AND (t.stage_mask & ?) != ?)) "
+        " ORDER BY t.ut_date IS NULL, t.ut_date, t.obsjd, t.target_id "
         " LIMIT ?", (MAX_ATTEMPTS, int(want_mask), int(want_mask), int(limit))
     ).fetchall()
     keys = [r["target_key"] for r in rows]

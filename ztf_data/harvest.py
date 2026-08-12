@@ -19,6 +19,7 @@ The PARENT owns the only DB connection - see the rule in store.py.
 
 import argparse
 import datetime
+from concurrent import futures
 import json
 import multiprocessing
 import os
@@ -130,12 +131,29 @@ def _harvest_one(args):
 
         streaks = None
         if want & STAGE_STREAK:
-            streaks = streaks_from_run(fr, scratch_dir=None)
-            _merge_by_row_id(rows, streaks, ["route", "rb_pass", "kd_pass",
-                                             "sl_short", "streak_pa"])
-            for d in rows:                     # `route` is the catalog's name for it
-                d["streak_route"] = d.pop("route", None)
-            done |= STAGE_STREAK
+            # A stage that could not RUN must not discard the stages that did. The
+            # DeepStreaks scorer lives in a separate venv, so it can be absent or
+            # broken (observed 2026-08-12: .venv_streaks gutted to include/ + lib/,
+            # no interpreter) while detection is perfectly healthy. Failing the whole
+            # target there threw away ~1300 real detections per exposure AND flipped
+            # already-ingested legacy targets to 'failed'.
+            #
+            # Leaving STAGE_STREAK unset is the load-bearing half: the target still
+            # does not satisfy want_mask, so it stays claimable and re-runs the streak
+            # stage once the scorer is back. An unscored row keeps streak_route NULL,
+            # which the UI renders as "not run" - never as BOGUS. Same three-state
+            # discipline as novelty's 'unchecked'.
+            try:
+                streaks = streaks_from_run(fr, scratch_dir=None)
+                _merge_by_row_id(rows, streaks, ["route", "rb_pass", "kd_pass",
+                                                 "sl_short", "streak_pa"])
+                for d in rows:                 # `route` is the catalog's name for it
+                    d["streak_route"] = d.pop("route", None)
+                done |= STAGE_STREAK
+            except Exception:
+                streaks = None
+                out["warning"] = ("streak scoring unavailable: "
+                                  + traceback.format_exc().strip().splitlines()[-1])
 
         if (want & STAGE_NOVELTY) and streaks is not None and len(streaks):
             # only the streak-routed rows are worth a SkyBoT call - a point source is
@@ -203,7 +221,80 @@ def enqueue_night(con, date, ra_range=None, dec_range=None, fields=None, fid=2,
     return store.enqueue(con, rows, want_mask, full_frame=full_frame)
 
 
-def enqueue_cadence(con, date, n_cells=5, n_epochs=10, **kw):
+def enqueue_local(con, product="scimrefdiffimg.fits.fz", fid=None, fields=None,
+                  full_frame=True, want_mask=DEFAULT_WANT, min_epochs=1):
+    """Enqueue every CACHED exposure of `product`, reading headers instead of IRSA.
+
+    The offline twin of enqueue_night. Two reasons it is a first-class entry point and
+    not a debugging shim:
+
+      1. Download and processing are separable on purpose (see epochs.local_grid). A
+         machine can pull frames in bulk once and reduce them repeatedly, which is the
+         only sane shape for a long harvest across two machines.
+      2. IRSA goes down - fully unreachable for two sessions (2026-08-11/12, connect
+         timeout, not even a 502). Every cached diff was sitting on disk, processable,
+         behind a query to a dead server for facts the FILES already carry.
+
+    ut_date comes from the filefracday stamp, which is ZTF's own MJD-based night label,
+    so nights group exactly as enumerate_night would group them - and the linker's
+    per-night scoping depends on that being right. obsjd/seeing/infobits are read from
+    the header (HDU 1 on fpacked diffs), so they are the real values, not reconstructed.
+
+    min_epochs drops cells with too few cached exposures to be worth a run dir; it is a
+    convenience filter, never a science cut - MIN_DETECTIONS in link.py is what decides
+    whether a track can form.
+    """
+    import glob
+    import re
+
+    from astropy.io import fits
+    from ztfquery.io import LOCALSOURCE
+
+    pattern = os.path.join(LOCALSOURCE, "sci", "*", "*", "*", f"ztf_*{product}")
+    by_cell = {}
+    for path in sorted(glob.glob(pattern)):
+        m = re.match(
+            r"ztf_(\d{14})_(\d{6})_[a-zA-Z]+_c(\d{2})_o_q(\d)_", os.path.basename(path))
+        if not m:
+            continue
+        ffd, field, ccdid, qid = (int(m.group(1)), int(m.group(2)),
+                                  int(m.group(3)), int(m.group(4)))
+        if fields and field not in fields:
+            continue
+        try:
+            h = fits.getheader(path)
+            if "OBSJD" not in h:                      # fpacked: HDU 0 is a stub
+                h = fits.getheader(path, 1)
+        except (OSError, IndexError, KeyError):
+            continue
+        this_fid = int(h.get("FILTERID", -1))
+        if fid is not None and this_fid != int(fid):
+            continue
+        by_cell.setdefault((field, ccdid, qid, this_fid), []).append({
+            "field": field, "ccdid": ccdid, "qid": qid, "fid": this_fid,
+            "science_filefracday": ffd,
+            "ut_date": _ut_date_from_ffd(ffd),
+            "full_frame": int(full_frame),
+            "obsjd": float(h["OBSJD"]),
+            "seeing": float(h.get("SEEING", float("nan"))),
+            "infobits": int(h.get("INFOBITS", 0)),
+        })
+
+    rows, skipped = [], []
+    for cell, epochs in sorted(by_cell.items()):
+        (rows if len(epochs) >= min_epochs else skipped).extend(epochs)
+    print(f"  cached {product}: {len(by_cell)} cells, "
+          f"{sum(len(v) for v in by_cell.values())} exposures")
+    for cell, epochs in sorted(by_cell.items(), key=lambda kv: -len(kv[1])):
+        mark = " " if len(epochs) >= min_epochs else " (skipped, < min_epochs)"
+        print(f"    {cell[0]:06d}/c{cell[1]:02d}/q{cell[2]}/f{cell[3]}: "
+              f"{len(epochs)} epochs{mark}")
+    if skipped:
+        print(f"  {len(skipped)} exposures below min_epochs={min_epochs}, not enqueued")
+    return store.enqueue(con, rows, want_mask, full_frame=full_frame)
+
+
+def enqueue_cadence(con, date, n_cells=5, n_epochs=10, spread=False, **kw):
     """Enqueue the n_cells with the MOST visits that night, n_epochs each.
 
     This shape is not an optimization, it is what makes the run possible:
@@ -211,6 +302,15 @@ def enqueue_cadence(con, date, n_cells=5, n_epochs=10, **kw):
         so only a high-cadence cell can ever produce a track;
       - the deep template amortizes over a cell, so 10 epochs of one cell costs ONE
         5-10 min stack while 10 distinct cells cost ten (and 10x the 1.5 GB download).
+
+    spread=True takes the best cell from each of n_cells DISTINCT FIELDS instead of
+    the global top-n. Pure visit-count ranking picks whole quadrants off one field -
+    a ZTF field is read out as 64 quadrants that all share a visit count, so the top
+    10 are typically 665/c01/q1..c03/q2: ten genuinely distinct patches, but tiled
+    into one contiguous ~3 deg^2 block. For "ten different areas of sky" that is the
+    wrong answer, and on a survey map it renders as a single blob. spread trades a
+    little cadence for real angular separation; each chosen cell is still that field's
+    highest-cadence one, so linking is preserved.
     """
     table = enumerate_night(date, **{k: v for k, v in kw.items()
                                      if k in ("ra_range", "dec_range", "fields", "fid",
@@ -219,7 +319,14 @@ def enqueue_cadence(con, date, n_cells=5, n_epochs=10, **kw):
     for r in table:
         cells.setdefault((int(r["field"]), int(r["ccdid"]), int(r["qid"]),
                           int(r["fid"])), []).append(r)
-    ranked = sorted(cells.items(), key=lambda kv: -len(kv[1]))[:n_cells]
+    if spread:
+        best = {}                      # field -> (cell, visits), most-visited per field
+        for cell, visits in cells.items():
+            if cell[0] not in best or len(visits) > len(best[cell[0]][1]):
+                best[cell[0]] = (cell, visits)
+        ranked = [kv for kv in sorted(best.values(), key=lambda cv: -len(cv[1]))][:n_cells]
+    else:
+        ranked = sorted(cells.items(), key=lambda kv: -len(kv[1]))[:n_cells]
     print(f"  {len(cells)} cells this night; taking {len(ranked)} by visit count: "
           + ", ".join(f"{k[0]}/c{k[1]:02d}/q{k[2]} ({len(v)})" for k, v in ranked))
 
@@ -255,9 +362,26 @@ def run_batch(con, n_workers=1, batch=32, want_mask=DEFAULT_WANT, **run_kwargs):
     if n_workers > 1:
         _cap_worker_threads(n_workers)         # in the PARENT, before the pool starts
         ctx = multiprocessing.get_context("spawn")
-        with ctx.Pool(processes=n_workers) as pool:
-            results = pool.imap(_harvest_one, args)
-            _ingest_stream(con, results, targets, counts, code)
+        # ProcessPoolExecutor, NOT multiprocessing.Pool. When a worker is killed from
+        # outside - and under memory pressure it is; each worker carries its own
+        # TensorFlow + 9 DeepStreaks models on top of full-frame float arrays -
+        # Pool.imap blocks forever on a result that can never arrive. Observed
+        # 2026-08-12: all 3 workers gone, parent at 0% CPU, 14 targets stuck 'running',
+        # no error, no timeout. For an unattended overnight harvest a silent hang is
+        # the worst failure mode there is; a BrokenProcessPool is recoverable.
+        try:
+            with futures.ProcessPoolExecutor(max_workers=n_workers,
+                                             mp_context=ctx) as ex:
+                _ingest_stream(con, ex.map(_harvest_one, args), targets, counts, code)
+        except futures.process.BrokenProcessPool as e:
+            # Whatever was claimed but not ingested goes back to pending, WITHOUT
+            # consuming an attempt: the worker died of resource pressure, which says
+            # nothing about whether the target is processable.
+            n = store.reset_running(con)
+            counts["broken_pool"] = True
+            print(f"  POOL DIED ({e}); {n} claimed target(s) returned to pending.\n"
+                  f"  Workers are memory-hungry (TF + 9 CNNs each). Retry with fewer:"
+                  f" --workers {max(1, n_workers // 2)}")
     else:
         _ingest_stream(con, (_harvest_one(a) for a in args), targets, counts, code)
     return counts
@@ -275,8 +399,13 @@ def _ingest_stream(con, results, targets, counts, code):
             continue
         store.ingest(con, res, code_version=code)
         counts["done"] += 1
+        # a PARTIAL is not a success: say so, or a degraded harvest reads as a clean
+        # one and the missing stage is only noticed as absent data in the UI.
+        warn = res.get("warning")
+        if warn:
+            counts["partial"] = counts.get("partial", 0) + 1
         print(f"  [{i}/{len(targets)}] {label}: {res.get('n_detections', 0)} detections"
-              f" in {res['seconds']}s")
+              f" in {res['seconds']}s" + (f"  [PARTIAL: {warn[:90]}]" if warn else ""))
 
 
 def link_pending_nights(con, dates=None, min_detections=3):
@@ -610,13 +739,20 @@ def main(argv=None):
     sub.add_parser("init")
 
     e = sub.add_parser("enqueue")
-    e.add_argument("--date", required=True)
+    e.add_argument("--date")
+    e.add_argument("--local", action="store_true",
+                   help="enqueue every CACHED exposure instead of querying IRSA")
+    e.add_argument("--min-epochs", type=int, default=1,
+                   help="--local only: skip cells with fewer cached exposures")
     e.add_argument("--fields", type=int, nargs="*")
     e.add_argument("--fid", type=int, default=2)
     e.add_argument("--ra", type=float, nargs=2)
     e.add_argument("--dec", type=float, nargs=2)
     e.add_argument("--hours", type=float, nargs=2)
     e.add_argument("--cadence", help="NxM = N cells x M epochs (the linkable shape)")
+    e.add_argument("--spread", action="store_true",
+                   help="--cadence only: one cell per DISTINCT field, so the cells are "
+                        "separated sky rather than tiled quadrants of one field")
     e.add_argument("--max-targets", type=int)
     e.add_argument("--branches", default="motion")
     e.add_argument("--central", action="store_true", help="central-1000 instead of full")
@@ -686,13 +822,22 @@ def main(argv=None):
 
     if a.cmd == "enqueue":
         want = mask_from_branches(a.branches.split(","))
+        if a.local:
+            n = enqueue_local(con, fid=a.fid, fields=a.fields,
+                              full_frame=not a.central, want_mask=want,
+                              min_epochs=a.min_epochs)
+            print(f"enqueued {n} new target(s); queue: {store.status_counts(con)}")
+            return
+        if not a.date:
+            p.error("enqueue needs --date (or --local to use cached frames)")
         kw = dict(fields=a.fields, fid=a.fid, ra_range=tuple(a.ra) if a.ra else None,
                   dec_range=tuple(a.dec) if a.dec else None,
                   ut_hour_range=tuple(a.hours) if a.hours else None,
                   full_frame=not a.central, want_mask=want)
         if a.cadence:
             n_cells, n_epochs = (int(x) for x in a.cadence.lower().split("x"))
-            n = enqueue_cadence(con, a.date, n_cells=n_cells, n_epochs=n_epochs, **kw)
+            n = enqueue_cadence(con, a.date, n_cells=n_cells, n_epochs=n_epochs,
+                                spread=a.spread, **kw)
         else:
             n = enqueue_night(con, a.date, max_targets=a.max_targets, **kw)
         print(f"enqueued {n} new target(s); queue: {store.status_counts(con)}")
