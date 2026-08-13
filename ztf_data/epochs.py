@@ -5,6 +5,7 @@ end to end. NEVER reconstruct it from obsjd: JD rolls at noon, MJD at midnight, 
 ZTF's fracday follows MJD, so obsjd%1 does NOT equal the stamp.
 """
 
+import os
 from collections import namedtuple
 
 import numpy as np
@@ -23,6 +24,24 @@ EpochPlan = namedtuple("EpochPlan", "science refs gap_days")
 
 class EpochSelectionError(RuntimeError):
     """No valid science/reference split (asserts vanish under -O; raise instead)."""
+
+
+class IRSAUnavailable(RuntimeError):
+    """IRSA did not answer with a metadata table - the query is RETRYABLE.
+
+    Distinct from EpochSelectionError on purpose: "I could not ask" is not "I asked and
+    the answer was no", the same three-state discipline novelty.py applies to SkyBoT.
+    An unattended harvester must retry this WITHOUT counting it as a failed target -
+    otherwise a ten-minute IRSA blip permanently skips every target it touched.
+    """
+
+
+# the columns everything downstream indexes. Checked because ztfquery hands back
+# whatever it got: an IRSA 502 arrives as an HTML error page parsed into a DataFrame
+# of 8 rows and one column named '<!DOCTYPE HTML ...>', which sails straight past a
+# len()==0 guard and dies 4 lines later on KeyError: 'obsjd', naming neither IRSA nor
+# the outage. Observed live 2026-08-11.
+REQUIRED_COLUMNS = ("filefracday", "obsjd", "infobits", "seeing")
 
 
 def query_grid(field, ccdid, qid, fid):
@@ -51,6 +70,16 @@ def query_grid(field, ccdid, qid, fid):
     )
 
     epochs = zq.metatable.copy()
+    # schema BEFORE emptiness: an IRSA error page is non-empty but has no real columns,
+    # so an emptiness check alone misreads an outage as a data answer.
+    missing = [c for c in REQUIRED_COLUMNS if c not in epochs.columns]
+    if missing:
+        got = list(epochs.columns)[:4]
+        raise IRSAUnavailable(
+            f"IRSA returned no usable metadata table for field={field} ccdid={ccdid} "
+            f"qid={qid} fid={fid}: missing {missing}, got columns {got} "
+            f"({len(epochs)} rows). Transient server error - retry."
+        )
     if len(epochs) == 0:
         raise EpochSelectionError(
             f"no epochs at all for field={field} ccdid={ccdid} qid={qid} fid={fid}"
@@ -58,6 +87,72 @@ def query_grid(field, ccdid, qid, fid):
     epochs["year"] = Time(epochs["obsjd"].values, format="jd").to_value("decimalyear").astype(int)
     epochs["is_clean"] = epochs["infobits"] == 0
     return zq, epochs
+
+
+def local_grid(field, ccdid, qid, fid, product="sciimg.fits"):
+    """Epoch table built from CACHED FITS headers instead of IRSA. Same shape as
+    query_grid's, so select_epochs and run_field cannot tell the difference.
+
+    Two reasons this exists, neither of them a workaround:
+      1. Download and processing are separable. A machine can pull frames in bulk once
+         and then reduce them repeatedly with no network - which is how a long harvest
+         on a second machine actually wants to work.
+      2. IRSA goes down. It returned 502s across two whole sessions (2026-08-11), and
+         every cached frame was still sitting on disk, unusable, because the pipeline
+         insisted on asking a dead server what it already knew.
+
+    filefracday comes from the FILENAME, never from obsjd arithmetic: JD rolls at noon
+    and ZTF's fracday follows MJD, so obsjd % 1 is NOT the stamp (see the module head).
+    Only the header is read, not the pixels, so ~90 frames cost well under a second.
+
+    product selects WHICH cached file defines an epoch, and that choice must match what
+    the run actually opens. A motion run reads the official diff and never touches a
+    science frame, so enumerating it from sciimg.fits asks for frames it will not use -
+    and offline that is fatal, because streaks_only never downloaded them. Pass
+    scimrefdiffimg.fits.fz for motion; the header there lives in HDU 1 (fpack puts a
+    stub in HDU 0), so the extension is probed rather than assumed.
+    """
+    import glob
+    import re
+
+    import pandas as pd
+    from astropy.io import fits
+    from ztfquery.io import LOCALSOURCE
+
+    pattern = os.path.join(
+        LOCALSOURCE, "sci", "*", "*", "*",
+        f"ztf_*_{int(field):06d}_*c{int(ccdid):02d}_o_q{int(qid)}*{product}")
+    rows = []
+    for path in sorted(glob.glob(pattern)):
+        m = re.search(r"ztf_(\d{14})_", os.path.basename(path))
+        if not m:
+            continue
+        try:
+            h = fits.getheader(path)
+            if "OBSJD" not in h:          # fpacked: HDU 0 is a stub, the real header is 1
+                h = fits.getheader(path, 1)
+        except (OSError, IndexError, KeyError):
+            continue                      # a truncated download must not kill the scan
+        if int(h.get("FILTERID", -1)) != int(fid):
+            continue
+        rows.append({
+            "filefracday": int(m.group(1)),
+            "obsjd": float(h["OBSJD"]),
+            "seeing": float(h.get("SEEING", float("nan"))),
+            "infobits": int(h.get("INFOBITS", 0)),
+            "field": int(field), "ccdid": int(ccdid), "qid": int(qid), "fid": int(fid),
+            "local_path": path,
+        })
+    if not rows:
+        raise EpochSelectionError(
+            f"no cached {product} for field={field} ccdid={ccdid} qid={qid} fid={fid} "
+            f"under {LOCALSOURCE}/sci - nothing to work with offline"
+        )
+    epochs = pd.DataFrame(rows).drop_duplicates("filefracday").reset_index(drop=True)
+    epochs["year"] = Time(epochs["obsjd"].values, format="jd") \
+        .to_value("decimalyear").astype(int)
+    epochs["is_clean"] = epochs["infobits"] == 0
+    return epochs
 
 
 def _by_sharpness(df):
@@ -78,9 +173,35 @@ def select_epochs(epochs, science_year=None, science_filefracday=None,
     PINNED science filefracday is honoured whatever its infobits (an explicit pin is
     the caller's decision, and motion targets are often only on flagged bright-sky
     frames); an AUTO-picked science epoch stays conservative and comes from clean too.
+
+    n_ref=0 selects science ONLY, with an empty reference set. This is NOT a relaxed
+    guard - it is for streaks_only, where no template is ever stacked and the diff is
+    ZTF's own product built against ZTF's own reference. With nothing of ours to
+    subtract, there is nothing to self-subtract, so the gap guards below are vacuous
+    rather than skipped. run_field passes it only on the streaks_only branch; asking
+    for it on a stationary run would produce a template from zero frames, so
+    _build_template's caller must never see n_ref=0.
     """
     lo, hi = ref_years
     clean = epochs[epochs["is_clean"]]
+
+    if n_ref == 0:
+        if science_filefracday is not None:
+            hit = epochs[epochs["filefracday"] == int(science_filefracday)]
+            if len(hit) == 0:
+                raise EpochSelectionError(
+                    f"science filefracday {science_filefracday} not in grid")
+            science = hit.iloc[0]
+        elif science_year is not None:
+            pool = clean[clean["year"] == int(science_year)]
+            if len(pool) == 0:
+                raise EpochSelectionError(f"no clean {science_year} frame in grid")
+            science = _by_sharpness(pool).iloc[0]
+        else:
+            raise EpochSelectionError("give science_filefracday or science_year")
+        # gap_days is None, not inf: it is written to manifest.json, and json.dump
+        # emits a bare Infinity that no strict JSON reader will take back.
+        return EpochPlan(science=science, refs=epochs.iloc[0:0], gap_days=None)
 
     if science_filefracday is not None:
         hit = epochs[epochs["filefracday"] == int(science_filefracday)]   # full table

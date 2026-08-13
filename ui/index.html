@@ -36,6 +36,12 @@
     }
     #header b { color: #ffd166; }
     #header .honest { color: #8b95a7; font-size: 11px; margin-top: 3px; }
+    #back-home, .hdr-link {
+      color: #7ae2ff; text-decoration: none; margin-right: 6px;
+      padding: 1px 6px 2px; border: 1px solid rgba(122,226,255,0.30); border-radius: 3px;
+      white-space: nowrap; transition: background .2s, color .2s, border-color .2s;
+    }
+    #back-home:hover, .hdr-link:hover { background: #7ae2ff; color: #0b0e16; border-color: #7ae2ff; }
     #aladin-lite-container {
       width: 100vw; height: 100vh;
       background: #0b0e16;
@@ -329,7 +335,10 @@
        overlap was 254x78). Keep it to two lines; the fuller wording lives in
        the layers-panel colour note and the title attribute. -->
   <div id="header" title="Imagery is ZTF data in up to two bands (g, r). Any colour is two-band synthetic colour — the green channel is a blend of the two real filters, not a third filter. Not Rubin/LSST data. Objects shown are detections, recoveries, or known-source classifications.">
-    <div><b>ZTF sky viewer</b> &middot; field 468/c03/q2 &middot; 20200518187454</div>
+    <!-- Back-link is INLINE on line 1 on purpose: it adds width, never height,
+         so the <=58px header constraint above still holds. -->
+    <div><a id="back-home" href="../showcase/index.html" title="Back to the NOCTIS overview">&larr;&nbsp;Overview</a><a class="hdr-link" href="survey.html" title="Every ZTF exposure our pipeline has processed">Survey</a><a class="hdr-link" href="cells.html" title="Repeat-visit browser, one row per sky cell">Cells</a>
+      <b>ZTF sky viewer</b> &middot; field 468/c03/q2 &middot; 20200518187454</div>
     <div class="honest">Two-band synthetic colour (ZTF g+r, <b>not</b> Rubin) &middot; NOT a discovery feed</div>
   </div>
   <div id="aladin-lite-container"></div>

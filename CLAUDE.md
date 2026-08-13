@@ -2197,6 +2197,7 @@ A research agent ran primary-source lookups to decide FITS-in-the-browser method
 ui/
 ├── index.html               # the page: boots Aladin Lite + calls displayFITS() on the .fits.fz; <script>s catalog-overlay.js + panel.js
 ├── bootstrap.sh              # fetch vendored aladin.js + copy FITS/catalog into ui/data/ (gitignored assets)
+├── build_cell_stacks.py      # per-CELL aligned image stack: deep reference (kind="ref") as the static sky + one RGBA change overlay per epoch, all reprojected onto ONE shared grid → data/survey/cells/<cell_key>/
 ├── build_color_layers.py     # Phase 7: deep per-band ZTF stacks (30 zr + 29 zg, common MAGZP, median, TAN grid) → deep_{r,g}_tan.fits; photometry PRESERVED (SKYMU/SKYSIG/SKYMODE), 128px NaN edge mask
 ├── catalog-overlay.js        # parses 2 .ecsv, joins on row_id → ONE Aladin catalog with a custom per-source canvas draw (Phase 7; the old 4-catalog sign×braai_pass split is gone), hover tooltip, click → emit CustomEvent
 ├── overlay-emphasis.css      # Phase 7: reticle + emphasis-pill styling (ztf-* prefixed)
@@ -2217,7 +2218,9 @@ ui/
 ```bash
 bash ui/bootstrap.sh                              # fetch aladin.js + populate ui/data/{fits,catalog}/
 python ui/thumbs/build_thumbs.py                 # bake the 114 thumbnails (use .venv python if needed)
-python3 -m http.server 8765 --directory ui      # serve (file:// won't work — fetch() needs http)
+./serve.sh                                      # serve the ROOT (file:// won't work — fetch() needs http)
+# → viewer http://localhost:8765/ui/  ·  homepage http://localhost:8765/showcase/
+# (do NOT use `--directory ui`: that hides showcase/ and breaks the cross-links)
 # open http://localhost:8765/
 ```
 
@@ -2604,7 +2607,455 @@ Faint sources survive the raised black point: **508 → 483 sources (95%)**, **2
 showcase — that is data reality, not a rendering defect.
 
 
-## PLANNED — Results UI (a future task, spec'd 2026-07-27; NOT yet built)
+## `showcase/index.html` — NOCTIS ARRAY design demo (STANDALONE — unrelated to `ui/`)
+
+**What this is:** a single self-contained `index.html` (~2 400 lines, no build step, no server, no
+dependencies) built 2026-08-05 as a **web-design demonstration**, not a pipeline tool. It presents an
+**invented observatory** ("NOCTIS ARRAY") whose narrative spine is real difference-imaging: science
+frame → deep reference → subtraction → detection → cascade → linking → coverage. Open the file
+directly, or serve any way you like.
+
+**It shares no code, data or build step with `ui/`** — they are two independent pages that now merely
+LINK to each other (see the next subsection). Do not merge them: `ui/` inspects OUR REAL ZTF outputs,
+`showcase/` renders invented numbers for an invented instrument. **Everything in `showcase/` is
+fictional** (the array, the field, the track NCT-2031-B119, all statistics); the footer and the CTA
+copy say so explicitly. Do NOT cite any of its figures as project results.
+
+### Navigation between the two pages + `serve.sh` (2026-08-06)
+`showcase/` is the front door; `ui/` is the tool. The four in-page section links in the showcase nav
+were replaced by a **two-tab bar**: `Overview` (in-page) and **`Difference viewer` → `../ui/index.html`**.
+The CTA button at the foot of the page points at the viewer too (it was a dead `#top` link). `ui/`'s
+`#header` gained an inline **`← Overview`** back-link, so the loop closes both ways.
+- **`serve.sh` (NEW, project root)** — serves the **project ROOT** (not `ui/`) so both pages are
+  reachable and the relative cross-links resolve: `./serve.sh [port]` → homepage at
+  `/showcase/`, viewer at `/ui/` (default port 8765, auto-opens the homepage). **This supersedes the
+  old `python3 -m http.server 8765 --directory ui` instruction** — serving `ui/` alone puts the viewer
+  at `/` and leaves the homepage unreachable. Every fetch inside `ui/` is relative, so it is happy at
+  any base path.
+- **`file://` guard (load-bearing UX):** `showcase/index.html` opens fine by double-click, but the
+  viewer needs http (browsers block `fetch()` over `file://`, and `ui/data/` is ~144 MB of FITS). So
+  when `location.protocol === 'file:'` the showcase intercepts the viewer links and shows a dialog
+  naming `./serve.sh` instead of navigating to a silently-broken viewer. Served over http the guard
+  is inert.
+- **The `ui/` edit is 10 lines, purely additive** (a `#back-home` rule + the anchor). The back-link is
+  placed **INLINE on the header's first line on purpose** — it adds width, never height, so the
+  documented "`#header` must stay ≤58 px or it slides under the `top:70px` survey picker" constraint
+  still holds. Measured after the change: header 50 px tall, bottom at 62 px, picker at 70 px, no
+  overlap. Keep it inline if you touch it.
+- **JS trap this introduced:** the nav now contains an EXTERNAL href, and the old scroll-spy did
+  `querySelector(a.getAttribute('href'))` over every nav link — `querySelector('../ui/index.html')`
+  **throws**. The section-tracking code was removed; anything selector-shaped over nav links must
+  filter on `href^="#"`.
+- **Verified over CDP on the real server:** homepage → viewer → homepage round trip, no console
+  errors, `overflowX` 0 and 17/17 reveals at 1440/1280/390, tab does not collide with the controls,
+  and the `file://` gate opens/closes without navigating away.
+### `showcase/about.html` — the About page (2026-08-06, built by a 3-agent orchestration)
+A second page in the showcase, linked from a **three-tab header** on both pages:
+`Overview · About · ● Difference viewer →`. Built by three parallel agents with **disjoint file
+ownership** and a fixed DOM contract; the main thread did the integration and review.
+```
+showcase/about.html          # page shell, design system, copy, nav, file:// guard   (agent A)
+showcase/about-sky.js        # procedural background — quiet, slow, 18-aperture hoop  (agent B)
+showcase/about-timeline.js   # build-history timeline; marker tick count = tube count (agent C)
+showcase/about-timeline.css  #   self-injected by its own JS, all classes ntl-prefixed
+```
+- **Contract between them (do not rename):** `<canvas id="about-sky">` (page owns its CSS; the script
+  only sets backing-store pixels), `<div id="about-timeline">` (empty; the component fills it), and the
+  `noctis:theme` CustomEvent on `document` that both components listen for to re-read CSS tokens.
+  Both components boot-guard, self-boot on plain `<script src>`, and **return silently if their mount
+  is missing**. `about.html` is standalone (token block copied from `index.html`, no shared stylesheet).
+- **Why NOT git worktrees** (the pattern the earlier `ui/` phases used): `showcase/` is **untracked**,
+  and a worktree only checks out tracked files — agents would have started with no `showcase/` to match
+  the design against. Main tree + disjoint ownership was correct here. Remember this if `showcase/`
+  is ever committed; worktrees become viable again at that point.
+- **Content is roles, not people.** The collaboration section lists six DISCIPLINES with authored SVG
+  glyphs and says so in the copy ("the work is described, the people are not invented"). No fabricated
+  individuals, institutions, funders or credentials. A full-width **disclosure panel sits directly under
+  the hero**: "NOCTIS ARRAY is not a real observatory." Keep it there — an About page is exactly where a
+  reader looks for institutional truth.
+- **Mobile nav rule (symmetric, both pages):** below 900 px drop only the CURRENT page's own tab and keep
+  the other, so cross-page navigation stays visible; below 470 px the wordmark goes so the tabs never
+  run into the controls. The viewer tab survives every breakpoint.
+- **World-consistency fix:** the site latitude was `43°17′S` (Patagonia — wet and cloudy, an implausible
+  observatory site) while the footer and the timeline both say Atacama. Changed to **`24°37′S`** in
+  `index.html` and `about.html`. If you invent more site detail, keep it Atacama-consistent.
+- **Verified after integration** (CDP, live server, not static): 1440/1280/390 in both themes —
+  `overflowX` 0, 6 timeline entries, 0 stuck `.rv` reveals, **0 console errors on both showcase pages**;
+  the full six-hop loop homepage → About → viewer → back → About → Overview resolves correctly; the
+  `file://` guard fires on `about.html` too. Screenshot review, not static reasoning — it is what caught
+  the selector and nav-symmetry problems.
+- **Pre-existing, NOT caused by the link work:** the viewer logs a CORS failure against
+  `alaskybis.unistra.fr/MocServer` plus a 404 for `P/Mellenger/color/properties` (Aladin's external
+  CDS survey lookup) and has no favicon. Separately **`ui/data/thumbs/` was never built**, so the
+  detection panel's stamp thumbnails 404 on click — the source cutouts ARE on disk (114 in
+  `ztfdata/.../cutouts_2020/`), so `python ui/thumbs/build_thumbs.py` fixes it.
+
+**Technique (all procedural — no image assets, no CDN except two Google fonts):** raw **WebGL2**
+scene pass (cell-hashed starfield with blackbody tints + diffraction spikes, 3-slice domain-warped
+fbm nebula, sphere-traced **SDF** ring-of-18-apertures with bounding-sphere early-out) → bright-pass
+→ two-level ping-pong gaussian **bloom** → composite with chromatic aberration, ACES tonemap, film
+grain, dither. Plus: scroll-scrubbed shader morph, an art-directed **plate** (glass-plate negative)
+theme via View Transitions, canvas cascade-funnel, SVG tracklet plot, canvas **Aitoff** all-sky map,
+WebAudio drone, spring cursor with magnetic elements, designed preloader (8-blade iris).
+
+**Gotchas worth remembering (each cost a real debugging pass):**
+- **Duplicate `id`** on `<section id="cascade">` and its `<canvas>` → `$('#cascade')` returned the
+  section, `getContext` threw, and *every module defined after it* silently never initialised. The
+  canvas is now `#cascadeCv`. A single uncaught throw in a shared IIFE kills the whole tail.
+- **TDZ:** a `const` module referenced by an earlier module throws `Cannot access before
+  initialization` at init — same total-tail failure. The audio module is defined first for this reason.
+- **Aitoff ranges are x ∈ [−π, π], y ∈ [−π/2, π/2]** — normalising by 2 (or 1) throws the sphere off
+  the canvas and the ellipse degenerates into a cropped rectangle.
+- **Inline `stroke-dashoffset` outranks a `.draw` class rule**, so the SVG line-draw silently never runs.
+- `.wrap` sets `width:100%`; an absolutely-positioned `.wrap` must anchor at `left:0` or it overflows.
+- The shader's mover phase is driven from JS (`uPhase` + the `MOVER_A/B/D` constants duplicated in
+  both) so the DOM reticle can solve the same equation and stay welded to the WebGL-rendered streak.
+
+**QA:** verified over CDP (the `--remote-debugging-port` + `--remote-allow-origins=*` recipe already
+documented for Phase 7 — one-shot `--screenshot` still hangs). At 1440×900, 1280×800, 1100×800 and
+390×780: **zero console errors, `overflowX` 0, all reveal targets fire, 112–120 fps under SwiftShader
+software GL.** Screenshot-driven review caught eight real defects that every static check passed —
+prefer it to static verification for anything visual.
+
+---
+
+### `showcase/variable-star.html` + `showcase/agn.html` — object-class explainer pages (2026-08-12, branch `feat/showcase-astro-explainers`, 4-agent orchestration)
+Two new standalone pages, siblings of `about.html`/`index.html` in the same NOCTIS ARRAY design
+system, explaining a variable star and an active galactic nucleus respectively — the astrophysics
++ general survey methodology in the fictional array's voice (same trick the rest of `showcase/`
+already plays with real difference-imaging concepts), plus one section that steps OUT of the
+fiction. Built by 2 parallel content agents (one file each, no shared-file conflicts) → 2 parallel
+review agents (astronomy-accuracy via WebSearch + CLAUDE.md cross-check; design-consistency via
+`design-auditor`, driven live over CDP) → fixes applied on the main thread.
+
+**The `#in-this-project` callout (both pages, reusing the `.truth`/`.truth-k` disclosure-panel
+CSS)** is the one part of each page that is real, not fiction — it states this repo's ACTUAL
+documented Stage-4 results (Phase-B light-curve RF: E 5/5, RRL 3/5, 0.66/0.38 accuracy; stamp CNN
+~0.70 overall; the 2020 field run's 36 VS / 12 AGN of 114) with no invented numbers. Accuracy
+review cross-checked every figure against CLAUDE.md's own Stage-4 sections and found **zero hard
+factual errors** in either page's astrophysics or its real-project numbers — only minor wording
+tightenings applied (Cepheid period "days to weeks" → "days to a couple of months", Mira period
+"months" → "months to a couple of years", flare stars no longer called "young", added one hedging
+clause on the AGN unified model's "geometry, not physics" claim to note luminosity/accretion-rate
+differences and changing-look AGN as real exceptions).
+
+**Design review findings, fixed:** (1) `agn.html` had DELETED the inherited `.nav-links .tab[href=
+"about.html"]{display:none}` mobile rule instead of adapting it — with 5 tabs at 390px this pushed
+`.ctrl`'s right edge to 445px, off-screen, silently deleting the theme/sound buttons (no scrollbar,
+no error). (2) `variable-star.html` kept that SAME rule verbatim from `about.html`, which hides the
+**About** tab on a page that isn't About — wrong tab dropped. Both fixed identically: since neither
+page is itself in the tab bar, no tab is "current-page redundant" — instead drop the Cells tab (the
+most niche destination) on both, verified by CDP measurement back down to `ctrlRight` 394px
+(matching `about.html`'s own healthy baseline) on both pages at 390px. (3) Both pages' 4-column
+`.foot-grid` footer supplied only 2 columns (empty NOCTIS-defined space in the other two) — filled
+with an "On this page" section-anchor column and a "Survey" column, plus added the sibling
+explainer page + `index.html`/`about.html` to "This site". (4) `agn.html` carried the disclosure/
+orientation note as an unlabelled `<section>` — gave it `id="orientation"`; `variable-star.html` had
+no equivalent note at all — added one matching AGN's for structural parity between the two pages.
+(5) `.disc p` (the closing honesty note) and `.ahero-meta dt` sit under WCAG AA contrast in night
+theme on the `--ink-3` token — this is **site-wide and inherited from `about.html`**, out of scope
+to fix globally here, but locally bumped to `--ink-2` on both new pages since the `.disc` note is
+the fiction-vs-real disclaimer, the one paragraph that most needs to stay legible. (6) Removed 3
+genuinely-dead helper functions (`mulberry32`, `el`, `drawWhenSeen`) + their defensive `void` line
+from `agn.html`'s copied script boilerplate — this page draws no procedural figures, unlike
+`about.html`. Not fixed (flagged, out of scope for this pass): both pages are prose-only with no
+diagrams/cards/figures, unlike `about.html`'s 18 SVGs/4 figures/13 cards — the largest remaining
+visual gap, deferred as a larger follow-up rather than rushed into this pass.
+
+**`index.html`/`about.html` footers** gained links to both new pages (`about.html`'s "This site"
+column, `index.html`'s "Programme" column) — the primary 5-tab header nav was deliberately left
+untouched given its documented breakpoint fragility (see the Phase-2/About-page nav history above);
+the new pages are reachable via footer, and via each other's footer, but are not their own nav tabs.
+
+**Verified post-fix over CDP** (all 4 showcase pages × 1440px/390px, `serve.sh`): **zero console
+errors, `overflowX` 0 everywhere**, mobile `visibleTabs=4` and `ctrlRight≈394` on all four pages
+(previously 445 on `agn.html`), all cross-page links (`index.html`↔`about.html`↔`variable-star.html`
+↔`agn.html`↔`../ui/*`) return HTTP 200. Untracked like the rest of `showcase/` until committed.
+
+---
+
+## Survey Harvester + Results Store + Survey UI (WORKING — 2026-08-11, branch `feat/survey-harvester`)
+
+**What this is:** the answer to "can this sift through ZTF data at scale and show the results in a UI?".
+Three layers: a **resumable harvester** you point at nights/regions, a **SQLite results store**, and a
+**static-JSON survey browser**. Coverage becomes a dial, not a rewrite.
+
+**Honest scope, stated up front.** "All of ZTF" is NOT the goal and is not reachable: the archive is
+~10^8 quadrant-images (petabytes) and this pipeline runs ~35-65 s per quadrant plus download. Measured
+scaling: one *full* ZTF night (~25 000 quadrants) is ~2.5 days of continuous grinding motion-only; the
+10-year archive is centuries. What IS reachable is an unbounded, resumable harvest of chosen sky.
+
+### Phase 0 — three blockers fixed first (`run_field.py`, `measure.py`, `paths.py`, `epochs.py`)
+1. **`run_field(full_frame=True, streaks_only=False)` was BROKEN and had never been executed.**
+   `_prep_channel` took a `size` and always cropped `central_cutout(CUTOUT_SIZE)` while `diff_img`
+   honoured `full_frame` — so centroids measured in a 2952x2944 frame indexed a 1000x1000 crop:
+   `NoOverlapError` past ~1031 px, and **silently the wrong sky (offset ~976 px)** inside it. Now takes
+   the region CALLABLE; `cut_triplets` raises on any channel/diff shape mismatch. Locked by
+   `tests/test_full_frame_stamps.py` (identity-reproject equivalence per region; the comparison excludes
+   a 3 px NaN halo because `reproject_interp` dilates ZTF's chip-edge mask — measured 0.07% of pixels).
+2. **The deep template lived in the per-exposure run dir**, so every epoch of a cell re-stacked 40 frames
+   (5-10 min, ~9 GB peak RSS, 72 MB). Hoisted to `paths.template_path()` =
+   `templates/<grid>/<ref_key>.fits`, keyed on a **sha1 of the reference filefracday LIST** (content, not
+   the inputs that chose it). Pre-hoist templates are adopted by hardlink ONLY when the manifest's ref set
+   provably equals the current plan's. Templates and stamps now write **float32** (stamps 95 -> 48 KB,
+   templates 72 -> 38 MB).
+3. **`IRSAUnavailable`** (`epochs.py`): IRSA answered a live query with a **502 HTML error page**, which
+   ztfquery parsed into a DataFrame of 8 rows whose one column was named `<!DOCTYPE HTML ...>`. That is
+   non-empty, so the `len()==0` guard passed it through and the run died 4 lines later on
+   `KeyError: 'obsjd'`. Now a typed, RETRYABLE error — critical because the harvester gives up after 3
+   attempts, so a ten-minute blip would otherwise permanently skip good sky. Locked by
+   `tests/test_irsa_guard.py`. **"Could not ask" is never "asked and got nothing"** — the same discipline
+   `novelty.py` applies to SkyBoT.
+
+### `ztf_data/store.py` — the results store (SQLite, stdlib `sqlite3`, at `OWN_ROOT/survey.db`)
+The ONLY module that knows the schema, as `paths.py` is the only one that knows the layout. Tables:
+`targets` (work queue + **the resume key**), `exposures` (1:1 with a run dir, denormalized counts so the
+UI index is one query), `detections`, `tracks`/`track_members`, `alerce_cache`, `templates`.
+- **`det_uid` = `<target_key>:<row_id>`.** Stamp basenames (`src_p1_000`) RESTART every run, so two
+  exposures genuinely both contain one; anything keyed on `row_id` alone silently merges unrelated
+  detections. `target_key` includes the detection REGION (`_F`/`_C`), mirroring `paths.run_dir`.
+- **Detections upsert with `COALESCE(excluded.col, detections.col)`, not `excluded.col`.** LOAD-BEARING
+  for wide-then-deep: a motion-only result dict carries no braai keys, so a plain overwrite would NULL an
+  existing braai score. Verified non-vacuously (the test fails against the plain form).
+- **`stage_mask`/`want_mask` bitfield** — a target already satisfying `want_mask` is skipped with **zero
+  IRSA round-trips**; a wider mask re-runs only the missing stages.
+- **`honesty_class`** maps novelty once, in Python: `known`->**recovery**, `novel`->**unconfirmed**,
+  else **unchecked**. There is deliberately no value meaning "discovery". `integrity()` asserts zero
+  cross-night track members and that an `unchecked` track never carries another class.
+
+### `ztf_data/harvest.py` — the harvester (`enqueue -> claim -> pool -> ingest -> link per night`)
+`sweep.py` is **untouched by design** (`hunt_field518_20190208.py` + the BE5 validation depend on it);
+only `_cap_worker_threads` is imported. `_harvest_one` mirrors `_sweep_one`'s contract (module-level,
+picklable under spawn, never raises) but returns a **plain dict**, so no astropy `Quantity` crosses the
+process boundary and the parent does every DB write. **Workers never open the DB.**
+- **Linking is grouped per UT night** — a correctness requirement, not tidiness: `link_tracklets`' seed
+  filter is only `dt>0` plus a rate window, with **no maximum time separation**, so a pair 24 h apart is
+  admitted at 6.7-133 deg of sky. Detections reach the linker with **`row_id` replaced by `det_uid`**, so
+  a track's `;`-joined `row_ids` maps back unambiguously — no change to `link.py`.
+- **A motion-only run writes NO `final_verdict`.** `merge_verdict` reads `r.get("braai_pass", False)` and
+  would label every wide-tier detection "bogus" when braai simply never ran.
+- CLI: `init | enqueue [--cadence NxM] | run [--workers] [--branches] | link | status [--check] |
+  requeue | import-legacy`. `enqueue_cadence` picks the highest-visit cells because `MIN_DETECTIONS=3` is
+  unreachable on ZTF's usual ~2 visits/night and the template only amortizes within a cell.
+
+### `harvest import-legacy` — adopting the 115 run dirs already on disk
+**THE FINDING: 63 of the 115 run dirs are the SAME exposure recorded under different quadrants.** Runs
+predating the `resolve_local` ccd/qid fix (da4698f) globbed `ztf_<ffd>_<field>_*`, and one field readout
+is 64 quadrants sharing a filefracday — so one visit's diff was written out up to 10 times with an
+identical 1631 detections. Importing them as independent would have overstated surveyed sky ~2x. Fixed by
+fingerprinting each catalog's centroid arrays; one dir per identical catalog is kept and flagged
+`quadrant_ambiguous` (**the detections are real — their ra/dec come from the diff's WCS — only the
+`(ccdid,qid)` LABEL is untrustworthy**). Result: **115 dirs -> 52 exposures, 132 513 -> 54 152 detections,
+61 -> 19 SHORT candidates.** `obsjd` is recovered from each run's own `streak_candidates.ecsv` (real,
+from the diff header), falling back to the filename stamp only when absent (~1 s accurate, measured — fine
+for an index, NEVER for linking, where 1 s at 6900"/hr is 1.9").
+**Validation: the 2019 BE5 track re-derives end-to-end from the database** — 6 detections, 2 fields,
+69.5 min arc, **6904.9"/hr, PA 282.78 deg, rms 11.8"**, matched to `2019 BE5` at `rate_ratio 1.033`,
+`honesty_class='recovery'`. That reproduces the documented BE5 validation (6901"/hr, PA 282.8 deg).
+
+### `ui/build_survey.py` — the export (build-time only; the browser never sees SQLite)
+Reads the DB once, offline, writes static JSON. **No backend** — `serve.sh` stays a plain file server.
+**The sharding IS the query engine:** clicking a footprint fetches `exposures/<id>.json`; cross-exposure
+questions get precomputed `views/*.json` (candidates, verdicts, recoveries, tracks_unconfirmed, top_snr,
+nights, unchecked), one SQL query each. Measured on the real 52-exposure store:
+| payload | size | when |
+|---|---|---|
+| `index.json` + `summary.json` | **25 KB** | boot — the whole map |
+| `exposures/<id>.json` | ~87 KB avg | on click |
+| 114 thumbnails (SCALE=1, sharded `thumbs/<exposure_id>/<row_id>.png`) | 764 KB | on open |
+| whole tree | 5.4 MB | — |
+(The single-field viewer loads ~144 MB of FITS by comparison.) Only showable detections are exported
+(streak candidates ∪ braai passers ∪ track members ∪ top-200 SNR = 9914 of 54 152), each exposure
+carrying `{"truncated": {"total", "shown"}}`. `--verify` asserts `summary.discoveries == 0`, that no
+`unchecked` row is counted as a candidate, and that **`discover*` appears only in a NEGATED claim** (the
+first version was too blunt and flagged its own denials; checked non-vacuously).
+
+### `ui/survey.html` + `survey-map/list/views/detail.js` + `survey.css` — the browser
+A **new page**, not a retrofit: `index.html` is pinned to one exposure in ~25 places, `panel.js`
+**overwrites** `window.__ztfCatalog` at idle, and `sidebar.js`/`nearby.js` snapshot that global once at
+boot with no refresh hook. `survey.html` loads none of them — only vendored `aladin.js` + `nav.js`.
+Two entry points (map, views) converge on one drawer; rows emit the inviolable `ztf:detection-click`
+contract with `det_uid`/`exposure_id`/`thumb`/`category` added additively, plus a new
+`ztf:exposure-select`. **Honesty in the UI:** three categories get their own colours, labels AND
+sections; novelty renders as three literal phrases with `unchecked` styled neutral; an absent branch
+reads "not run", never "bogus"; uncalibrated probabilities are struck through; legacy exposures warn that
+their quadrant label is untrustworthy.
+**Verified over CDP (16/16), not statically** — screenshots caught two defects every assertion passed:
+(1) **the legend was lying** — class colour lived only on polygons, which are ~2 px at 60 deg FoV, while
+markers were one flat colour; markers are now drawn per-source via the function-valued `shape` (v3.8.2
+promotes it to `shapeFn` at arity > 1) with a dark under-stroke; (2) a row click zoomed to `fov 0.05`,
+i.e. 3 arcmin of empty background — there is no FITS under this map — now 0.3 deg.
+Nav: a **Survey** tab added to both showcase pages, and their `file://` guard generalized from a
+hardcoded id list to `a[href^="../ui/"]` (the id list silently missed the new tab).
+
+**Run it:**
+```bash
+.venv/bin/python -m ztf_data.harvest init
+.venv/bin/python -m ztf_data.harvest import-legacy          # adopt what is already on disk
+.venv/bin/python -m ztf_data.harvest enqueue --date 2019-02-08 --cadence 5x10 --branches motion
+.venv/bin/python -m ztf_data.harvest run --workers 4 --branches motion --max-batches 10
+.venv/bin/python -m ztf_data.harvest link
+.venv/bin/python ui/build_survey.py --verify
+./serve.sh            # survey at http://localhost:8765/ui/survey.html
+```
+
+**Tests (all offline):** `test_full_frame_stamps`, `test_irsa_guard`, `test_store`,
+`test_harvest_smoke` (fakes `run_field`; asserts the resume path NEVER calls it), plus the pre-existing
+`test_quadrant_resolve`. **`test_regression_2020` and `test_streak_injection` could not be re-run on
+2026-08-11 — IRSA was returning 502s all session.** They must be run when IRSA recovers.
+
+**NOT yet built (phases 4-6, 9-10 of the plan):** eviction + `--disk-cap-gb`; the stationary branch
+(`STAGE_STAMPS|STAGE_BRAAI`) inside `_harvest_one`; Tier-2 capped ALeRCE typing with `alerce_cache`;
+Path A as an out-of-process subcommand.
+
+### Offline harvesting + six bugs the first real run exposed (2026-08-12)
+
+The harvester had been *built* but never *run at scale*. Running it found six defects, five of
+which no amount of reading would have surfaced. IRSA was fully unreachable (connect timeout, not
+even a 502) for the first half of the session and recovered mid-way, which is itself what forced
+the offline path to become real.
+
+- **`run_field(offline=True)` could not do motion at all.** It enumerated epochs from
+  `sciimg.fits`, but the motion path reads the official diff and never opens a science frame — and
+  `streaks_only` never downloaded one. A cell with every diff cached failed with "no cached
+  sciimg". Now enumerates from the product the run will actually **open** (`DIFF_PRODUCT` when
+  `streaks_only`), reads `.fz` headers from **HDU 1** (fpack puts a stub in HDU 0), and passes
+  **`n_ref=0`** — a new, exact branch in `select_epochs`, not a relaxed guard: no template is
+  stacked, so there is no reference set and nothing to self-subtract. `gap_days` is then `None`,
+  never `inf` (`json.dump` emits a bare `Infinity` that no strict reader accepts).
+- **`enqueue_local` / `harvest enqueue --local`** — enqueue every CACHED exposure by reading FITS
+  headers instead of asking IRSA. Download and processing are separable on purpose; during the
+  outage every frame sat on disk, processable, behind a query to a dead server for facts the files
+  already carry. `ut_date` comes from the filefracday stamp (ZTF's own MJD night label), so nights
+  group exactly as `enumerate_night` groups them — which the linker's per-night scoping depends on.
+- **A stage that could not RUN discarded the stages that did.** `.venv_streaks` had been gutted
+  (only `include/` + `lib/`, no interpreter), and the exception failed the whole target — throwing
+  away ~1300 real detections per exposure AND flipping already-ingested legacy targets to
+  `'failed'`. The streak stage now degrades: detections are kept, **`STAGE_STREAK` stays unset** so
+  the target re-runs it later, and the row keeps `streak_route` NULL, which reads as **"not run"**,
+  never as BOGUS. Same three-state discipline as novelty's `unchecked`. Partial runs print
+  `[PARTIAL: ...]` — a degraded harvest must not read as a clean one.
+- **`multiprocessing.Pool.imap` hung forever when workers died.** Under memory pressure all three
+  workers were killed; parent at 0% CPU, 14 targets stuck `'running'`, no error, no timeout. For an
+  unattended harvest a silent hang is the worst possible failure. Now
+  `ProcessPoolExecutor` + **`as_completed`** (not `map`, which yields in submission order and
+  blocked the ingest of every finished target behind one slow one — and each ingest is its own
+  committed transaction, so that ordering cost real durability). `BrokenProcessPool` returns the
+  claimed targets to pending **without consuming an attempt**.
+  **~1.8 GB/worker: use `--workers 2` on 16 GB at full frame, not 4.**
+- **`full_frame` was applied per BATCH instead of per TARGET.** `run_batch` defaults it from
+  `targets[0]`, but `claim()` orders by time and freely mixes `_F`/`_C` rows. A `_C` target could
+  run full-frame, compute the `_F` key, and ingest under a **different target's identity** while
+  the row it was claimed as stayed `'running'` forever. Nothing raised. Fixed by reading the
+  target's own `full_frame`, plus the guard that would have caught it: `_ingest_stream` refuses to
+  ingest a key that was not claimed in this batch. Audited the 61 existing exposures — **0
+  mismatches**, the bug was still latent.
+- **`claim()` never re-claims `quadrant_ambiguous` exposures.** Their detections are real (ra/dec
+  comes from the diff's own WCS) but the `(ccdid,qid)` LABEL predates the `resolve_local` fix and is
+  what resolves a file, so a retry cannot succeed — it just burns attempts and marks good data failed.
+- **`build_survey.py --verify` SKIPPED the build** and only checked what was on disk, so a script
+  calling it exported nothing and printed `verify: OK` against a stale export — a failure shaped
+  exactly like success. `--verify` now builds then checks; `--verify-only` is the rarer case.
+  With that fixed the verifier immediately caught a real honesty violation it had never been able
+  to see: **12 detections whose SkyBoT lookup never completed were listed as fast-mover
+  candidates**, quietly asserting the one thing nobody checked. They now appear only in
+  `views/unchecked.json`, and the summary counter uses the identical predicate so the headline and
+  the view cannot disagree. **71 SHORT = 59 candidates + 12 unchecked.**
+
+**New: `views/cells.json`** — one row per sky CELL, reassembling the repeat visits that
+`index.json` scatters across unrelated per-exposure entries. A cell `(field, ccdid, qid)` is ONE
+patch of sky; its exposures are repeat visits reduced against a shared deep reference, and that
+stack is what "N images aligned on top of each other" means concretely. Carries `n_epochs`,
+`span_hours`, per-epoch `obsjd`/`n_detections`/`n_short`/`stage_mask`, and `quadrant_ambiguous`.
+
+### The aligned image stack — `ui/build_cell_stacks.py` + the stack viewer in `ui/cells.js` (2026-08-13)
+`views/cells.json` reassembled a cell's repeat visits as NUMBERS; this turns them into PICTURES.
+Clicking a cell on `ui/cells.html` now opens **N visits to that patch, on one shared pixel grid**,
+steppable/blinkable, with the catalogued detections overlaid. This is the concrete answer to
+"10 images aligned on top of each other, for 10 areas".
+
+**THE LOAD-BEARING FACT — the epochs are NOT already aligned.** ZTF's official diff is built on the
+SCIENCE frame's grid and consecutive visits are dithered. Measured on 516/c14/q1 by
+`phase_cross_correlation`: **raw arrays 3.04″ apart (3 px) → 0.00″ after reprojection** onto the
+first epoch's WCS. Stacking the raw arrays would shift every star a few px per frame, so a blink
+would manufacture apparent MOTION on sources that never moved — precisely the false-positive class
+the motion pipeline exists to reject. `downsampled_grid()` builds the shared TAN grid from
+`wcs.pixel_scale_matrix` (never a CD/PC/CDELT keyword whitelist — the `ui/bootstrap.sh` 3600″/px bug).
+
+**Two layers, and the second is why the first is needed.**
+- `sky.png` — **ZTF's deep reference co-add** (`kind="ref"`, `refimg.fits`), ONE download per
+  quadrant (~40 MB, cached in `$ZTFDATA/ref`), asinh, black point at sky+1.5σ. This is literally the
+  static sky each difference was measured against, and it is deeper than any single visit (e.g. 22
+  frames, maglimit 22.9). One file per cell, not one per epoch — 1/6 the download of science frames,
+  and conceptually the correct base.
+- `<ffd>.png` — that epoch's **change overlay**, RGBA: transparent where nothing changed, amber
+  where flux appeared, cyan where it faded. Alpha fades in from `OVER_FLOOR_SIGMA = 3.0` — the
+  pipeline's own `detect.N_SIGMA` — so the picture lights up the same population the catalog was
+  drawn from and image and numbers cannot tell different stories.
+
+**Three display findings, each from rendering and LOOKING, not from reasoning:**
+1. **Flat greyscale diff is unreadable.** First attempt rendered the raw difference at ±4σ: the
+   pixel noise fills the whole ramp and the frame reads as static. ±15σ fixed it (same lesson and
+   direction as `cut_streak_stamp`'s span 3.5 → 12), but the two-layer overlay is better still and
+   is what shipped. **asinh is WORSE than linear here** — it re-amplifies the low-σ noise.
+2. **A linear alpha ramp left the overlay nearly invisible.** Measured on the live page: mean
+   contribution **2 of 255 levels**, only 286 px with legible hue. `OVER_GAMMA = 0.5` lifts a
+   marginal 4σ residual from alpha 0.11 → 0.33 while preserving ordering → mean 7.4, **1517 px of
+   legible amber/cyan (5×)**.
+3. **Fit the whole quadrant, not its width.** Fit-to-width cropped ~40% of the frame (75 of 150
+   markers off-screen); fit-to-contain plus an inline `aspect-ratio` on the box → 150/150 visible.
+
+**A quadrant_ambiguous cell gets NO stack, deliberately.** Its `(ccdid, qid)` predates the
+`resolve_local` fix, so `resolve_local` finds 0 hits — and the frame that a relaxed glob WOULD find
+belongs to a different quadrant, i.e. **a different patch of sky**. Stacking that would fabricate an
+aligned sequence out of unrelated frames. Verified: `20190131342072` for 516/c13/**q1** exists only
+as c13/**q2**. The builder records the reason in `cells/index.json` `skipped[]` and the page prints
+it, so "not built yet" and "these frames cannot be trusted" never read the same.
+
+**Viewer** (`renderStack`/`mountStack` in `cells.js`, `.stk-*` in `cells.css`): pan/zoom (wheel
+zooms about the cursor), prev/next/slider, **blink** at 700 ms, toggles for the sky layer and
+markers, an overlay-strength slider, reset. Markers live in an **unscaled** layer positioned from
+image coordinates each frame, so zooming separates reticles instead of fattening them; fast-mover
+candidates get size AND colour, not colour alone. Every overlay is preloaded on mount or the first
+blink pass stutters and reads as the data being jumpy. `stopStack()` runs at the top of
+`renderView()` — otherwise the blink timer keeps firing against detached nodes for the session.
+
+**Verified over CDP on the live page**, not statically: sky and overlay both `naturalWidth > 0`,
+150/150 markers inside the frame and none stacked at the origin, stepping CHANGES the overlay `src`,
+blink advances on its own, zoom transforms and markers track it, `overflowX 0` at 390 px, **0
+console errors, 0 failed requests**. Blink shows real change: ~430 screen px differ between visit 1
+and visit 2, strongest delta `(235,171,78)` = the amber ramp.
+
+Run: `.venv/bin/python ui/build_cell_stacks.py [--force] [--cell KEY] [--no-sky]` (needs IRSA for
+the references; `--no-sky` is fully offline). Output `ui/data/survey/cells/<cell_key>/`, ~0.3 MB per
+epoch + ~0.17 MB sky.
+
+**New: `enqueue --spread`** — one cell per DISTINCT field. Ranking purely by visit count returns
+quadrants of a SINGLE field (a ZTF field reads out as 64 quadrants sharing a visit count), i.e. ten
+distinct patches tiled into one contiguous block, which renders as a single blob on a survey map.
+Verified spread: Dec −12° to +31°, RA 137° to 299°, 54–56 visits each.
+
+**New: `seed_batch.sh`** — `./seed_batch.sh [DATE] [CELLS] [EPOCHS] [WORKERS]`, default 10×10.
+IRSA **preflight** fails loudly instead of surfacing as a `KeyError` mid-run, and prints the
+offline commands when IRSA is down. Runs **wide then deep**: pass 1 motion-only (diff alone, no
+reference download, ~35 s/exposure) so an interrupted batch still leaves a complete browsable
+motion survey; pass 2 revisits the SAME targets with a wider `want_mask` and runs only the missing
+stationary stages.
+
+**`.venv_streaks` rebuild recipe** (it was found gutted; this is the exact working set):
+`python3.11 -m venv .venv_streaks && .venv_streaks/bin/pip install tensorflow==2.15.1 keras==2.15.0
+numpy==1.26.4 pillow astropy scikit-image matplotlib h5py`. Verified by loading all 9 DeepStreaks
+models (3 families × 3 archs).
+
+**Offline run:**
+```bash
+.venv/bin/python -m ztf_data.harvest enqueue --local --fid 2
+.venv/bin/python -m ztf_data.harvest run --offline --branches motion --workers 2
+```
+
+---
+
+## PLANNED — Results UI (spec'd 2026-07-27; SUPERSEDED 2026-08-11 by the section above)
 
 **What the user wants:** a user interface to look at what the ZTF motion pipeline produces, built AFTER the
 model/pipeline is verified (verification done 2026-07-27 — 4 deterministic tests green). User chose scope

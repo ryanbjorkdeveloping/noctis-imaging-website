@@ -1,0 +1,2543 @@
+<!doctype html>
+<html lang="en" data-theme="night">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>NOCTIS ARRAY — Deep-Sky Object Detection</title>
+<meta name="description" content="NOCTIS ARRAY — a wide-field transient detection network. Nine gigapixels a night. Two hundred million static stars removed. What remains is what moved.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,100..900&family=JetBrains+Mono:wght@200;400;700&display=swap" rel="stylesheet">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><circle cx='16' cy='16' r='13' fill='none' stroke='%237ae2ff' stroke-width='1.5'/><circle cx='16' cy='16' r='2.5' fill='%23ff8a3d'/><path d='M16 1v6M16 25v6M1 16h6M25 16h6' stroke='%237ae2ff' stroke-width='1.5'/></svg>">
+
+<style>
+/* ═══════════════════════════════════════════════════════════════
+   NOCTIS ARRAY — design tokens
+   Two art-directed modes:
+     night  → operations console, deep-space dark
+     plate  → photographic glass-plate negative, warm paper archive
+   ═══════════════════════════════════════════════════════════════ */
+:root{
+  --bg:#04060c;
+  --bg-2:#080d18;
+  --ink:#e8edf8;
+  --ink-2:#96a1bb;
+  --ink-3:#59647e;
+  --line:rgba(160,185,235,.16);
+  --line-2:rgba(160,185,235,.075);
+  --cy:#7ae2ff;
+  --am:#ff8a3d;
+  --vi:#a68bfa;
+  --gr:#5ff2b4;
+  --card:rgba(11,17,30,.58);
+  --card-2:rgba(11,17,30,.86);
+  --shadow:0 30px 80px -30px rgba(0,0,0,.9);
+  --canvas-op:1;
+  --scrim:rgba(4,6,12,.72);
+  --sel:rgba(122,226,255,.28);
+
+  --ff-d:'Archivo','Helvetica Neue',Arial,sans-serif;
+  --ff-m:'JetBrains Mono',ui-monospace,SFMono-Regular,Menlo,monospace;
+
+  --gut:clamp(18px,4.2vw,72px);
+  --maxw:1480px;
+  --e-out:cubic-bezier(.16,1,.3,1);
+  --e-io:cubic-bezier(.76,0,.24,1);
+}
+html[data-theme="plate"]{
+  --bg:#e9e3d6;
+  --bg-2:#ded6c5;
+  --ink:#14120c;
+  --ink-2:#453f2f;
+  --ink-3:#5f5847;   /* the plate base is bright — ink-3 has to carry real weight */
+  --line:rgba(30,26,14,.22);
+  --line-2:rgba(30,26,14,.1);
+  --cy:#0e6b7d;
+  --am:#a8410c;
+  --vi:#59379c;
+  --gr:#1d6b46;
+  --card:rgba(246,242,232,.72);
+  --card-2:rgba(246,242,232,.93);
+  --shadow:0 30px 70px -34px rgba(60,48,20,.5);
+  --scrim:rgba(233,227,214,.74);
+  --sel:rgba(14,107,125,.22);
+}
+
+*,*::before,*::after{box-sizing:border-box}
+html,body{margin:0;padding:0}
+html{
+  -webkit-text-size-adjust:100%;
+  scroll-behavior:auto;
+  overflow-x:hidden;
+}
+body{
+  background:var(--bg);
+  color:var(--ink);
+  font-family:var(--ff-d);
+  font-variation-settings:'wdth' 100,'wght' 400;
+  font-size:16px;
+  line-height:1.55;
+  overflow-x:clip;
+  -webkit-font-smoothing:antialiased;
+  text-rendering:optimizeLegibility;
+  transition:background .5s var(--e-out),color .5s var(--e-out);
+}
+::selection{background:var(--sel);color:var(--ink)}
+img,svg,canvas{display:block;max-width:100%}
+a{color:inherit;text-decoration:none}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
+h1,h2,h3,h4,p,figure,dl,dd{margin:0}
+ul,ol{margin:0;padding:0;list-style:none}
+
+/* ── utility type ───────────────────────────────────────────── */
+.mono{font-family:var(--ff-m);font-weight:400;letter-spacing:.08em;text-transform:uppercase}
+.tag{
+  font-family:var(--ff-m);font-size:10.5px;letter-spacing:.22em;text-transform:uppercase;
+  color:var(--ink-3);
+}
+.rule{height:1px;background:var(--line);width:100%}
+.wrap{width:100%;max-width:var(--maxw);margin-inline:auto;padding-inline:var(--gut)}
+
+/* ═════════ WEBGL STAGE ═════════ */
+#gl{
+  position:fixed;inset:0;width:100%;height:100%;
+  z-index:0;opacity:var(--canvas-op);
+  transition:opacity .6s var(--e-out);
+  pointer-events:none;
+}
+#glfallback{
+  position:fixed;inset:0;z-index:0;display:none;
+  background:
+    radial-gradient(1200px 700px at 68% 26%,rgba(90,60,150,.34),transparent 62%),
+    radial-gradient(900px 600px at 22% 64%,rgba(20,90,120,.3),transparent 60%),
+    var(--bg);
+}
+html.nogl #glfallback{display:block}
+
+/* film grain + CCD scanlines, composited over everything */
+.overlay-fx{position:fixed;inset:0;z-index:6;pointer-events:none;mix-blend-mode:overlay;opacity:.5}
+.overlay-fx::after{
+  content:'';position:absolute;inset:-50%;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)' opacity='.5'/%3E%3C/svg%3E");
+  animation:grainShift 6s steps(6) infinite;
+}
+@keyframes grainShift{
+  0%{transform:translate(0,0)}16%{transform:translate(-3%,2%)}33%{transform:translate(2%,-3%)}
+  50%{transform:translate(-2%,-2%)}66%{transform:translate(3%,1%)}83%{transform:translate(-1%,3%)}100%{transform:translate(0,0)}
+}
+.scan{
+  position:fixed;inset:0;z-index:5;pointer-events:none;opacity:.35;
+  background:repeating-linear-gradient(to bottom,rgba(255,255,255,.035) 0 1px,transparent 1px 3px);
+  mix-blend-mode:soft-light;
+}
+html[data-theme="plate"] .overlay-fx{mix-blend-mode:multiply;opacity:.34}
+html[data-theme="plate"] .scan{opacity:.16;mix-blend-mode:multiply}
+
+/* ═════════ CUSTOM CURSOR ═════════ */
+.cur,.cur-dot{position:fixed;top:0;left:0;z-index:60;pointer-events:none;will-change:transform}
+.cur{
+  width:38px;height:38px;margin:-19px 0 0 -19px;
+  border:1px solid var(--cy);border-radius:50%;
+  opacity:.75;
+  transition:width .3s var(--e-out),height .3s var(--e-out),margin .3s var(--e-out),
+             opacity .3s,border-color .3s,border-radius .3s var(--e-out);
+}
+.cur::before,.cur::after{
+  content:'';position:absolute;background:var(--cy);opacity:.9;
+}
+.cur::before{left:50%;top:-7px;width:1px;height:5px;transform:translateX(-50%)}
+.cur::after{left:50%;bottom:-7px;width:1px;height:5px;transform:translateX(-50%)}
+.cur-dot{width:4px;height:4px;margin:-2px 0 0 -2px;border-radius:50%;background:var(--am)}
+.cur.is-hot{width:64px;height:64px;margin:-32px 0 0 -32px;opacity:1;border-color:var(--am)}
+.cur.is-hot::before,.cur.is-hot::after{background:var(--am)}
+.cur-read{
+  position:absolute;left:26px;top:20px;white-space:nowrap;
+  font-family:var(--ff-m);font-size:9px;letter-spacing:.14em;color:var(--cy);
+  opacity:0;transition:opacity .35s;text-transform:uppercase;
+}
+.cur.show-read .cur-read{opacity:.85}
+@media (hover:none),(pointer:coarse){.cur,.cur-dot{display:none}}
+
+/* ═════════ PRELOADER ═════════ */
+#pre{
+  position:fixed;inset:0;z-index:100;background:var(--bg);
+  display:grid;place-items:center;
+  transition:opacity .9s var(--e-out),visibility .9s;
+}
+#pre.done{opacity:0;visibility:hidden}
+.pre-in{display:grid;justify-items:center;gap:26px;width:min(420px,82vw)}
+.iris{width:118px;height:118px;overflow:visible}
+.iris .blade{fill:none;stroke:var(--cy);stroke-width:1.2;stroke-linecap:round}
+.iris .ring{fill:none;stroke:var(--line);stroke-width:1}
+.iris .tick{stroke:var(--ink-3);stroke-width:1}
+.pre-bar{width:100%;height:1px;background:var(--line);position:relative;overflow:hidden}
+.pre-bar i{position:absolute;inset:0 100% 0 0;background:var(--cy);transition:right .25s linear}
+.pre-meta{display:flex;justify-content:space-between;width:100%;font-family:var(--ff-m);font-size:10px;letter-spacing:.2em;color:var(--ink-3);text-transform:uppercase}
+.pre-meta b{color:var(--ink);font-weight:400;font-variant-numeric:tabular-nums}
+.pre-log{height:15px;overflow:hidden;font-family:var(--ff-m);font-size:10px;letter-spacing:.14em;color:var(--ink-2);text-transform:uppercase}
+.pre-title{font-family:var(--ff-m);font-size:11px;letter-spacing:.5em;color:var(--ink);text-transform:uppercase;padding-left:.5em}
+
+/* ═════════ FILE:// GUARD ═════════ */
+#fileGate{
+  position:fixed;inset:0;z-index:120;display:grid;place-items:center;
+  background:color-mix(in srgb,var(--bg) 78%,transparent);
+  backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);
+  padding:var(--gut);
+  animation:fgIn .4s var(--e-out);
+}
+#fileGate[hidden]{display:none}
+@keyframes fgIn{from{opacity:0}to{opacity:1}}
+.fg-card{
+  width:min(560px,100%);background:var(--card-2);border:1px solid var(--line);
+  padding:clamp(22px,3.2vw,34px);box-shadow:var(--shadow);
+  display:grid;gap:14px;
+}
+.fg-card h3{font-size:clamp(19px,2.1vw,26px);line-height:1.14;letter-spacing:-.02em;
+  font-variation-settings:'wght' 600,'wdth' 94}
+.fg-card p{color:var(--ink-2);font-size:13.5px;line-height:1.6}
+.fg-card code{font-family:var(--ff-m);font-size:.92em;color:var(--cy)}
+.fg-cmd{display:flex;align-items:center;gap:10px;border:1px solid var(--line);
+  padding:11px 13px;background:color-mix(in srgb,var(--cy) 5%,transparent)}
+.fg-cmd code{flex:1;font-size:13px;color:var(--ink)}
+.fg-cmd button{font-family:var(--ff-m);font-size:9.5px;letter-spacing:.18em;
+  text-transform:uppercase;color:var(--ink-3);border:1px solid var(--line);padding:5px 9px;
+  transition:color .3s,border-color .3s}
+.fg-cmd button:hover{color:var(--cy);border-color:var(--cy)}
+.fg-alt{font-size:12.5px}
+.fg-row{display:flex;gap:10px;flex-wrap:wrap;margin-top:4px}
+.fg-btn{font-family:var(--ff-m);font-size:10px;letter-spacing:.2em;text-transform:uppercase;
+  border:1px solid var(--cy);color:var(--cy);padding:12px 20px;
+  transition:background .35s var(--e-out),color .35s}
+.fg-btn:hover{background:var(--cy);color:var(--bg)}
+.fg-ghost{border-color:var(--line);color:var(--ink-3)}
+.fg-ghost:hover{background:transparent;border-color:var(--ink-3);color:var(--ink)}
+
+/* ═════════ NAV ═════════ */
+.nav{
+  position:fixed;top:0;left:0;right:0;z-index:40;
+  display:flex;align-items:center;gap:18px;
+  padding:16px var(--gut);
+  transition:background .4s,backdrop-filter .4s,border-color .4s;
+  border-bottom:1px solid transparent;
+}
+.nav.stuck{
+  background:color-mix(in srgb,var(--bg) 72%,transparent);
+  backdrop-filter:blur(16px) saturate(1.2);
+  -webkit-backdrop-filter:blur(16px) saturate(1.2);
+  border-bottom-color:var(--line-2);
+}
+.brand{display:flex;align-items:center;gap:10px;flex:0 0 auto}
+.brand svg{width:22px;height:22px;overflow:visible}
+.brand .b-r{fill:none;stroke:var(--cy);stroke-width:1.3}
+.brand .b-c{fill:var(--am)}
+.brand .b-x{stroke:var(--cy);stroke-width:1.3}
+.brand-txt{font-family:var(--ff-m);font-size:11px;letter-spacing:.28em;text-transform:uppercase;line-height:1}
+.brand-txt small{display:block;font-size:8.5px;letter-spacing:.2em;color:var(--ink-3);margin-top:3px}
+.nav-links{display:flex;gap:2px;margin-left:auto}
+.nav-links a{
+  font-family:var(--ff-m);font-size:10px;letter-spacing:.18em;text-transform:uppercase;
+  color:var(--ink-2);padding:7px 12px;position:relative;transition:color .3s;
+}
+.nav-links a span{position:relative;z-index:1}
+.nav-links a::after{
+  content:'';position:absolute;left:12px;right:12px;bottom:4px;height:1px;
+  background:var(--cy);transform:scaleX(0);transform-origin:0 50%;
+  transition:transform .45s var(--e-out);
+}
+.nav-links a:hover{color:var(--ink)}
+.nav-links a:hover::after,.nav-links a.on::after{transform:scaleX(1)}
+.nav-links a.on{color:var(--ink)}
+
+/* ── the app tab ─────────────────────────────────────────────────────
+   This one LEAVES the page for the real tool, so it is deliberately not
+   styled like the in-page tab: bordered, accented, with a live dot and an
+   egress arrow. Its ::after underline is suppressed — the border is the
+   affordance. */
+.tab{display:inline-flex;align-items:center;gap:8px}
+.tab-app{
+  border:1px solid var(--line);border-radius:2px;
+  color:var(--cy);padding:7px 13px;margin-left:8px;
+  background:color-mix(in srgb,var(--cy) 6%,transparent);
+  transition:color .3s,border-color .3s,background .3s;
+}
+.tab-app::after{display:none}
+.tab-app:hover{color:var(--bg);border-color:var(--cy);background:var(--cy)}
+.tab-app svg{width:13px;height:13px;fill:none;stroke:currentColor;stroke-width:1.6;
+  stroke-linecap:round;transition:transform .4s var(--e-out)}
+.tab-app:hover svg{transform:translateX(3px)}
+.tab-app .live{
+  width:5px;height:5px;border-radius:50%;background:var(--gr);flex:0 0 auto;
+  box-shadow:0 0 0 0 var(--gr);animation:pulse 2.2s infinite;
+}
+.tab-app:hover .live{background:var(--bg);box-shadow:none}
+@media (max-width:900px){
+  /* About and the viewer tab are real navigation — they must survive every
+     breakpoint. Only "Overview" is droppable: the brand mark already goes home. */
+  .nav-links{display:flex;margin-left:auto}
+  .nav-links .tab[href="#top"]{display:none}
+  .tab-app{margin-left:0}
+  .nav-links a{padding:7px 9px}
+}
+/* below this the wordmark has to go or the tabs run into the controls */
+@media (max-width:470px){ .brand-txt{display:none} }
+/* Shorten the label rather than dropping it — an unlabelled dot-and-arrow tab
+   tells the reader nothing about where it goes. */
+.tab-app .t-short{display:none}
+@media (max-width:560px){
+  .tab-app .t-long{display:none}
+  .tab-app .t-short{display:inline}
+  .tab-app{padding:7px 11px;gap:7px}
+}
+.ctrl{display:flex;gap:8px;align-items:center;margin-left:14px}
+/* A 4th real-nav tab (Cells) made narrow phones too tight: at 390px the sound/
+   theme buttons in .ctrl were pushed off the right edge of the viewport
+   entirely (measured ctrl right-edge 460px against a 390px viewport — not a
+   scroll, an invisible, unclickable overlap). Tighten spacing further rather
+   than drop a tab; verified this brings ctrl's right edge back under the
+   viewport width with room to spare. */
+@media (max-width:420px){
+  .nav{gap:6px}
+  .nav-links{gap:0}
+  .nav-links a{padding:6px 6px}
+  .tab-app{padding:6px 8px;gap:5px;margin-left:4px}
+  .ctrl{margin-left:6px;gap:4px}
+  .btn-i{width:28px;height:28px}
+}
+.btn-i{
+  width:34px;height:34px;display:grid;place-items:center;
+  border:1px solid var(--line);border-radius:2px;color:var(--ink-2);
+  transition:border-color .3s,color .3s,background .3s;
+}
+.btn-i:hover{border-color:var(--cy);color:var(--cy);background:color-mix(in srgb,var(--cy) 8%,transparent)}
+.btn-i svg{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:1.4;stroke-linecap:round}
+.btn-i .on-mark{opacity:0}
+.btn-i[aria-pressed="true"] .on-mark{opacity:1}
+.btn-i[aria-pressed="true"]{color:var(--cy);border-color:var(--cy)}
+
+/* ═════════ SECTION SHELL ═════════ */
+main{position:relative;z-index:1}
+section{position:relative}
+section[id]{scroll-margin-top:82px}   /* clear the fixed nav on anchor jumps */
+.shead{display:grid;gap:14px;margin-bottom:clamp(30px,4vw,58px)}
+.shead .num{
+  font-family:var(--ff-m);font-size:10px;letter-spacing:.3em;color:var(--am);
+}
+.shead h2{
+  font-size:clamp(30px,4.6vw,64px);line-height:.98;letter-spacing:-.025em;
+  font-variation-settings:'wght' 620,'wdth' 92;
+  max-width:19ch;
+}
+.shead p{max-width:56ch;color:var(--ink-2);font-size:clamp(14px,1.05vw,16.5px)}
+
+/* reveal */
+.rv{opacity:0;transform:translate3d(0,26px,0);transition:opacity .9s var(--e-out),transform 1.05s var(--e-out)}
+.rv.in{opacity:1;transform:none}
+.rv[data-d="1"]{transition-delay:.09s}.rv[data-d="2"]{transition-delay:.18s}
+.rv[data-d="3"]{transition-delay:.27s}.rv[data-d="4"]{transition-delay:.36s}
+.rv[data-d="5"]{transition-delay:.45s}.rv[data-d="6"]{transition-delay:.54s}
+
+/* ═════════ HERO ═════════ */
+.hero{min-height:100svh;display:flex;flex-direction:column;justify-content:flex-end;padding-bottom:clamp(28px,5vh,64px);position:relative}
+.hero-grid{
+  position:absolute;inset:0;pointer-events:none;z-index:-1;
+  background-image:linear-gradient(90deg,var(--line-2) 1px,transparent 1px);
+  background-size:calc(100%/6) 100%;
+  opacity:.6;
+  -webkit-mask-image:linear-gradient(to bottom,transparent,#000 22%,#000 76%,transparent);
+          mask-image:linear-gradient(to bottom,transparent,#000 22%,#000 76%,transparent);
+}
+/* NB: .wrap sets width:100%, so an absolutely-positioned .wrap must anchor at
+   left:0 — using left:var(--gut) would push the full-width box past the frame. */
+.hero-top{
+  position:absolute;top:clamp(84px,12vh,132px);left:0;right:0;
+  display:flex;justify-content:space-between;gap:20px;flex-wrap:wrap;
+}
+.hero-top .tag{line-height:1.7}
+.hero-h{
+  font-size:clamp(52px,12.4vw,196px);
+  line-height:.83;letter-spacing:-.045em;
+  font-variation-settings:'wght' 780,'wdth' 88;
+  margin-bottom:clamp(18px,2.4vw,32px);
+}
+.hero-h .ln{display:block;overflow:hidden;padding-bottom:.06em}
+.hero-h .ch{
+  display:inline-block;
+  transform:translate3d(0,110%,0) rotate(4deg);
+  opacity:0;
+  transition:transform 1.15s var(--e-out),opacity .8s var(--e-out),font-variation-settings .6s var(--e-out);
+}
+.hero-h .ch.sp{width:.28em}
+body.lit .hero-h .ch{transform:none;opacity:1}
+.hero-h em{font-style:normal;color:var(--am)}
+.hero-body{
+  display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);
+  gap:clamp(20px,4vw,64px);align-items:end;
+}
+.hero-lede{max-width:46ch;color:var(--ink-2);font-size:clamp(14.5px,1.15vw,18px);line-height:1.62}
+.hero-lede strong{color:var(--ink);font-variation-settings:'wght' 600}
+.hero-stats{display:grid;grid-template-columns:repeat(3,1fr);gap:clamp(10px,1.6vw,26px);border-top:1px solid var(--line);padding-top:16px}
+/* min-height keeps the three values on one baseline when a label wraps */
+.hero-stats dt{font-family:var(--ff-m);font-size:9px;letter-spacing:.18em;color:var(--ink-3);text-transform:uppercase;margin-bottom:5px;min-height:2.1em}
+.hero-stats dd{font-size:clamp(19px,2.1vw,30px);font-variation-settings:'wght' 500,'wdth' 84;letter-spacing:-.02em;font-variant-numeric:tabular-nums;line-height:1}
+.hero-stats dd small{font-size:.48em;color:var(--ink-3);margin-left:.3em;letter-spacing:.06em}
+@media (max-width:860px){.hero-body{grid-template-columns:1fr}.hero-stats{margin-top:22px}}
+
+/* Left rail rather than bottom-centre: the hero's bottom band is already
+   occupied by the lede, the stat row and the fixed telemetry. */
+.cue{
+  position:absolute;left:calc(var(--gut) - 34px);top:52%;
+  display:flex;align-items:center;gap:14px;z-index:2;
+  transform:rotate(-90deg);transform-origin:0 50%;
+}
+.cue span{font-family:var(--ff-m);font-size:9px;letter-spacing:.3em;color:var(--ink-3);text-transform:uppercase;white-space:nowrap}
+.cue i{display:block;width:56px;height:1px;background:linear-gradient(90deg,var(--cy),transparent);position:relative;overflow:hidden}
+.cue i::after{content:'';position:absolute;inset:0;background:var(--am);animation:cueRun 2.4s var(--e-io) infinite}
+@keyframes cueRun{0%{transform:translateX(-100%)}55%,100%{transform:translateX(100%)}}
+@media (max-width:1100px){.cue{display:none}}
+
+/* corner telemetry */
+.tele{position:fixed;z-index:8;font-family:var(--ff-m);font-size:9px;letter-spacing:.16em;color:var(--ink-3);text-transform:uppercase;pointer-events:none;transition:opacity .5s}
+.tele b{color:var(--cy);font-weight:400;font-variant-numeric:tabular-nums}
+.tele.tl{left:var(--gut);bottom:22px}
+.tele.tr{right:var(--gut);bottom:22px;text-align:right}
+/* Corner telemetry is a hero device. Past the hero it would sit on top of
+   whatever content happens to reach the viewport floor (the marquee, a table
+   row), so it retires rather than colliding. */
+body.past-hero .tele{opacity:0}
+@media (max-width:860px){.tele{display:none}}
+
+/* ═════════ SCRUB / SUBTRACTION ═════════ */
+.scrub{height:340svh;position:relative}
+.scrub-stick{position:sticky;top:0;height:100svh;display:flex;align-items:center;overflow:hidden}
+.scrub-inner{width:100%;max-width:var(--maxw);margin-inline:auto;padding-inline:var(--gut);
+  display:grid;grid-template-columns:minmax(0,.95fr) minmax(0,1.05fr);gap:clamp(24px,5vw,80px);align-items:center}
+.scrub-copy{position:relative;min-height:300px}
+.step{
+  position:absolute;inset:0;display:grid;align-content:center;gap:16px;
+  opacity:0;transform:translate3d(0,24px,0) scale(.99);
+  transition:opacity .55s var(--e-out),transform .7s var(--e-out);
+  pointer-events:none;
+}
+.step.on{opacity:1;transform:none;pointer-events:auto}
+.step .k{display:flex;align-items:center;gap:12px}
+.step .k b{font-family:var(--ff-m);font-size:10px;letter-spacing:.26em;color:var(--am);font-weight:400}
+.step .k i{flex:1;height:1px;background:var(--line);font-style:normal}
+.step h3{font-size:clamp(26px,3.4vw,50px);line-height:1.02;letter-spacing:-.03em;font-variation-settings:'wght' 600,'wdth' 90}
+.step p{color:var(--ink-2);max-width:44ch;font-size:clamp(14px,1.02vw,16.5px)}
+.step .kv{display:flex;gap:clamp(14px,2vw,30px);flex-wrap:wrap;margin-top:6px}
+.step .kv div{border-left:1px solid var(--line);padding-left:12px}
+.step .kv dt{font-family:var(--ff-m);font-size:8.5px;letter-spacing:.2em;color:var(--ink-3);text-transform:uppercase}
+.step .kv dd{font-family:var(--ff-m);font-size:14px;color:var(--ink);font-variant-numeric:tabular-nums;margin-top:3px}
+
+/* the framed viewport that the shader "shows through" */
+.port{
+  position:relative;aspect-ratio:4/3;width:100%;
+  border:1px solid var(--line);
+  box-shadow:var(--shadow), inset 0 0 90px rgba(0,0,0,.55);
+}
+html[data-theme="plate"] .port{box-shadow:var(--shadow), inset 0 0 90px rgba(120,100,60,.18)}
+.port::before,.port::after{content:'';position:absolute;pointer-events:none}
+.port::before{
+  inset:10px;
+  background:
+    linear-gradient(var(--cy),var(--cy)) 0 0/1px 18px no-repeat,
+    linear-gradient(90deg,var(--cy),var(--cy)) 0 0/18px 1px no-repeat,
+    linear-gradient(var(--cy),var(--cy)) 100% 0/1px 18px no-repeat,
+    linear-gradient(90deg,var(--cy),var(--cy)) 100% 0/18px 1px no-repeat,
+    linear-gradient(var(--cy),var(--cy)) 0 100%/1px 18px no-repeat,
+    linear-gradient(90deg,var(--cy),var(--cy)) 0 100%/18px 1px no-repeat,
+    linear-gradient(var(--cy),var(--cy)) 100% 100%/1px 18px no-repeat,
+    linear-gradient(90deg,var(--cy),var(--cy)) 100% 100%/18px 1px no-repeat;
+  opacity:.55;
+  z-index:2;
+}
+/* The port is a window onto the SAME live shader as the page background — so it
+   needs its own optical signature or the frame reads as arbitrary. A contrast
+   lift plus a detector-pixel grid makes the interior legibly "under analysis". */
+.port::after{
+  inset:0;
+  backdrop-filter:contrast(1.14) brightness(1.3) saturate(.88);
+  -webkit-backdrop-filter:contrast(1.14) brightness(1.3) saturate(.88);
+  background-image:
+    repeating-linear-gradient(90deg,var(--line-2) 0 1px,transparent 1px 44px),
+    repeating-linear-gradient(0deg, var(--line-2) 0 1px,transparent 1px 44px);
+  opacity:.9;
+}
+.port-lbl{
+  position:absolute;left:0;top:-1px;transform:translateY(-100%);
+  display:flex;gap:14px;align-items:baseline;padding-bottom:7px;
+  font-family:var(--ff-m);font-size:9px;letter-spacing:.2em;text-transform:uppercase;color:var(--ink-3);
+}
+.port-lbl b{color:var(--cy);font-weight:400;transition:color .4s}
+.port-foot{
+  position:absolute;left:0;right:0;bottom:-1px;transform:translateY(100%);padding-top:7px;
+  display:flex;justify-content:space-between;gap:12px;
+  font-family:var(--ff-m);font-size:9px;letter-spacing:.18em;text-transform:uppercase;color:var(--ink-3);
+}
+.port-scan{position:absolute;left:0;right:0;height:1px;background:var(--am);opacity:0;box-shadow:0 0 22px 3px var(--am)}
+/* reticles drawn over the port in difference mode */
+/* hidden, not visible: a reticle label near the right edge of a narrow port
+   would otherwise reach past the viewport. Clipping at the frame is also just
+   what a detector view should do. */
+.port-svg{position:absolute;inset:0;width:100%;height:100%;overflow:hidden;z-index:3}
+.port-scan{z-index:3}
+.ret{opacity:0;transition:opacity .5s}
+.ret.on{opacity:1}
+.ret rect{fill:none;stroke:var(--am);stroke-width:1;vector-effect:non-scaling-stroke}
+.ret line{stroke:var(--am);stroke-width:1;vector-effect:non-scaling-stroke}
+.ret text{font-family:var(--ff-m);font-size:7px;letter-spacing:.14em;fill:var(--am)}
+.ret.dim rect,.ret.dim line{stroke:var(--ink-3)}
+.ret.dim text{fill:var(--ink-3)}
+@media (max-width:960px){
+  .scrub{height:300svh}
+  .scrub-inner{grid-template-columns:1fr;gap:26px}
+  .scrub-copy{min-height:250px;order:2}
+  .port{order:1;aspect-ratio:16/11}
+}
+
+/* ═════════ GENERIC SECTION PAD ═════════ */
+.pad{padding-block:clamp(80px,12vh,180px)}
+.scrimmed{background:linear-gradient(to bottom,transparent,var(--scrim) 12%,var(--scrim) 88%,transparent)}
+
+/* ═════════ CASCADE ═════════ */
+.casc{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.25fr);gap:clamp(24px,4vw,64px);align-items:center}
+.casc-canvas-wrap{position:relative;border:1px solid var(--line);background:color-mix(in srgb,var(--bg-2) 72%,transparent);aspect-ratio:16/9}
+#cascadeCv{width:100%;height:100%}
+.gates{display:grid;gap:2px;margin-top:22px}
+.gate{
+  display:grid;grid-template-columns:auto 1fr auto;gap:16px;align-items:center;
+  padding:15px 16px;border:1px solid var(--line-2);
+  background:color-mix(in srgb,var(--card) 70%,transparent);
+  transition:border-color .4s,background .4s,transform .4s var(--e-out);
+}
+.gate:hover{border-color:var(--cy);transform:translateX(5px)}
+.gate .gid{font-family:var(--ff-m);font-size:10px;letter-spacing:.2em;color:var(--am);width:34px}
+.gate h4{font-size:15px;font-variation-settings:'wght' 560;letter-spacing:-.01em}
+.gate p{font-size:12.5px;color:var(--ink-3);line-height:1.45;margin-top:2px}
+.gate .gn{font-family:var(--ff-m);font-size:15px;color:var(--ink);font-variant-numeric:tabular-nums;text-align:right;white-space:nowrap}
+.gate .gn small{display:block;font-size:8.5px;color:var(--ink-3);letter-spacing:.16em;margin-top:3px}
+@media (max-width:960px){.casc{grid-template-columns:1fr}}
+
+/* ═════════ CANDIDATE STREAM ═════════ */
+.stream{border:1px solid var(--line);background:var(--card);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
+.stream-h{display:flex;align-items:center;gap:12px;padding:12px 16px;border-bottom:1px solid var(--line-2)}
+.stream-h .dotpulse{width:6px;height:6px;border-radius:50%;background:var(--gr);box-shadow:0 0 0 0 var(--gr);animation:pulse 2.2s infinite}
+@keyframes pulse{0%{box-shadow:0 0 0 0 color-mix(in srgb,var(--gr) 70%,transparent)}70%{box-shadow:0 0 0 9px transparent}100%{box-shadow:0 0 0 0 transparent}}
+.stream-h b{font-family:var(--ff-m);font-size:10px;letter-spacing:.2em;text-transform:uppercase;font-weight:400}
+.stream-h span{margin-left:auto;font-family:var(--ff-m);font-size:9px;letter-spacing:.18em;color:var(--ink-3);text-transform:uppercase}
+.stream-body{max-height:min(46vh,420px);overflow:hidden;position:relative}
+.stream-body::after{content:'';position:absolute;left:0;right:0;bottom:0;height:70px;background:linear-gradient(transparent,var(--bg));pointer-events:none}
+.srow{
+  display:grid;grid-template-columns:auto 1fr auto auto auto;gap:clamp(8px,1.4vw,20px);align-items:center;
+  padding:9px 16px;border-bottom:1px solid var(--line-2);
+  font-family:var(--ff-m);font-size:11px;font-variant-numeric:tabular-nums;
+  animation:rowIn .55s var(--e-out) both;
+}
+@keyframes rowIn{from{opacity:0;transform:translateX(-14px)}to{opacity:1;transform:none}}
+.srow .sid{color:var(--ink-2);letter-spacing:.06em}
+.srow .scoord{color:var(--ink-3);font-size:10px;letter-spacing:.04em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.srow .sbar{width:clamp(44px,7vw,92px);height:3px;background:var(--line);position:relative;overflow:hidden}
+.srow .sbar i{position:absolute;inset:0;transform-origin:0 50%;transform:scaleX(0);animation:barGrow .8s var(--e-out) .1s forwards}
+@keyframes barGrow{to{transform:scaleX(var(--v))}}
+.srow .sp{color:var(--ink);width:4.2em;text-align:right}
+.srow .sv{font-size:9px;letter-spacing:.16em;padding:2px 7px;border:1px solid currentColor;text-transform:uppercase;white-space:nowrap}
+.v-real{color:var(--gr)}.v-real i{background:var(--gr)}
+.v-fast{color:var(--am)}.v-fast i{background:var(--am)}
+.v-bog{color:var(--ink-3);opacity:.8}.v-bog i{background:var(--ink-3)}
+@media (max-width:620px){.srow .scoord{display:none}}
+
+/* ═════════ TRACK PLOT ═════════ */
+.track{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:clamp(24px,4vw,64px);align-items:center}
+.plot-wrap{border:1px solid var(--line);background:color-mix(in srgb,var(--bg-2) 66%,transparent);padding:clamp(14px,2vw,26px);position:relative}
+#plot{width:100%;height:auto;overflow:visible}
+.plot-grid{stroke:var(--line-2);stroke-width:1}
+.plot-ax{stroke:var(--line);stroke-width:1}
+.plot-fit{fill:none;stroke:var(--cy);stroke-width:1.2;stroke-dasharray:1000;stroke-dashoffset:1000;opacity:.85}
+.plot-fit.draw{transition:stroke-dashoffset 2s var(--e-out);stroke-dashoffset:0}
+.plot-res{stroke:var(--am);stroke-width:1;opacity:0;transition:opacity .5s}
+.plot-res.draw{opacity:.6}
+.plot-pt{fill:var(--am);opacity:0;transform-box:fill-box;transform-origin:center;transition:opacity .5s var(--e-out),transform .6s var(--e-out)}
+.plot-pt.draw{opacity:1}
+.plot-truth{fill:none;stroke:var(--vi);stroke-width:1;stroke-dasharray:3 3;opacity:0;transition:opacity .6s .8s}
+.plot-truth.draw{opacity:.8}
+#plot text.plot-lbl[opacity]{fill:var(--vi)}
+.plot-lbl{font-family:var(--ff-m);font-size:8px;letter-spacing:.14em;fill:var(--ink-3);text-transform:uppercase}
+.legend{display:flex;gap:18px;flex-wrap:wrap;margin-top:16px;font-family:var(--ff-m);font-size:9px;letter-spacing:.16em;text-transform:uppercase;color:var(--ink-3)}
+.legend i{display:inline-block;width:14px;height:0;border-top:1px solid currentColor;margin-right:6px;vertical-align:middle}
+.legend .l1{color:var(--am)}.legend .l2{color:var(--cy)}.legend .l3{color:var(--vi)}
+.readout{display:grid;gap:1px;border:1px solid var(--line);background:var(--line-2)}
+.readout div{background:var(--bg);padding:15px 16px;display:flex;justify-content:space-between;align-items:baseline;gap:14px;transition:background .4s}
+.readout dt{font-family:var(--ff-m);font-size:9px;letter-spacing:.2em;color:var(--ink-3);text-transform:uppercase}
+.readout dd{font-family:var(--ff-m);font-size:15px;font-variant-numeric:tabular-nums;color:var(--ink)}
+.readout dd.hi{color:var(--cy)}
+@media (max-width:960px){.track{grid-template-columns:1fr}}
+
+/* ═════════ COVERAGE ═════════ */
+.cover-wrap{position:relative;border:1px solid var(--line);background:color-mix(in srgb,var(--bg-2) 60%,transparent);overflow:hidden}
+#sky{width:100%;height:auto;display:block}
+.cover-legend{display:flex;gap:clamp(14px,2.4vw,34px);flex-wrap:wrap;margin-top:18px;font-family:var(--ff-m);font-size:9.5px;letter-spacing:.16em;text-transform:uppercase;color:var(--ink-3)}
+.cover-legend b{display:inline-block;width:8px;height:8px;margin-right:7px;vertical-align:-1px}
+
+/* ═════════ SPEC / NUMBERS ═════════ */
+.spec{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:1px;background:var(--line-2);border:1px solid var(--line)}
+.spec > div{background:var(--bg);padding:clamp(20px,2.4vw,34px);position:relative;overflow:hidden;transition:background .45s}
+.spec > div::after{
+  content:'';position:absolute;left:0;bottom:0;width:100%;height:1px;background:var(--cy);
+  transform:scaleX(0);transform-origin:0 50%;transition:transform .8s var(--e-out);
+}
+.spec > div.in::after{transform:scaleX(1)}
+.spec dt{font-family:var(--ff-m);font-size:9px;letter-spacing:.2em;color:var(--ink-3);text-transform:uppercase;margin-bottom:14px}
+.spec dd{font-size:clamp(30px,3.6vw,52px);line-height:.95;letter-spacing:-.035em;font-variation-settings:'wght' 480,'wdth' 80;font-variant-numeric:tabular-nums}
+.spec dd small{font-size:.36em;color:var(--ink-3);letter-spacing:.04em;margin-left:.24em;font-variation-settings:'wght' 400,'wdth' 100}
+.spec .note{margin-top:12px;font-size:12px;color:var(--ink-3);line-height:1.45;max-width:26ch}
+
+/* ═════════ MARQUEE ═════════ */
+.marq{overflow:hidden;border-block:1px solid var(--line);padding-block:14px;
+  -webkit-mask-image:linear-gradient(90deg,transparent,#000 8%,#000 92%,transparent);
+          mask-image:linear-gradient(90deg,transparent,#000 8%,#000 92%,transparent)}
+.marq-in{display:flex;gap:44px;width:max-content;animation:marq 42s linear infinite}
+.marq span{font-family:var(--ff-m);font-size:11px;letter-spacing:.28em;text-transform:uppercase;color:var(--ink-3);white-space:nowrap;display:flex;align-items:center;gap:44px}
+.marq span::after{content:'';width:4px;height:4px;background:var(--am);flex:0 0 auto}
+@keyframes marq{to{transform:translateX(-50%)}}
+
+/* ═════════ CTA ═════════ */
+.cta{text-align:center;display:grid;justify-items:center;gap:clamp(20px,3vw,38px);padding-block:clamp(90px,15vh,190px)}
+.cta h2{font-size:clamp(38px,8.2vw,124px);line-height:.88;letter-spacing:-.045em;font-variation-settings:'wght' 700,'wdth' 86;max-width:14ch}
+.cta p{color:var(--ink-2);max-width:50ch}
+.mag{
+  position:relative;display:inline-flex;align-items:center;gap:16px;
+  padding:19px 34px;border:1px solid var(--cy);color:var(--cy);
+  font-family:var(--ff-m);font-size:11px;letter-spacing:.26em;text-transform:uppercase;
+  overflow:hidden;will-change:transform;
+  transition:color .4s var(--e-out);
+}
+.mag span{position:relative;z-index:1}
+.mag svg{position:relative;z-index:1;width:16px;height:16px;stroke:currentColor;fill:none;stroke-width:1.4;transition:transform .5s var(--e-out)}
+.mag::before{
+  content:'';position:absolute;inset:0;background:var(--cy);
+  transform:translateY(101%);transition:transform .55s var(--e-out);
+}
+.mag:hover{color:var(--bg)}
+.mag:hover::before{transform:none}
+.mag:hover svg{transform:translateX(5px)}
+
+/* ═════════ FOOTER ═════════ */
+footer{border-top:1px solid var(--line);padding-block:clamp(34px,5vw,64px) 30px;background:color-mix(in srgb,var(--bg) 88%,transparent)}
+.foot-grid{display:grid;grid-template-columns:minmax(0,1.4fr) repeat(3,minmax(0,.8fr));gap:clamp(20px,3vw,48px)}
+.foot-grid h5{font-family:var(--ff-m);font-size:9px;letter-spacing:.24em;text-transform:uppercase;color:var(--ink-3);margin-bottom:14px}
+.foot-grid li{margin-bottom:8px}
+.foot-grid li a{font-size:13.5px;color:var(--ink-2);transition:color .3s;position:relative}
+.foot-grid li a:hover{color:var(--cy)}
+.foot-mark{font-size:clamp(30px,4.4vw,60px);line-height:.9;letter-spacing:-.04em;font-variation-settings:'wght' 700,'wdth' 80}
+.foot-mark small{display:block;font-size:11px;letter-spacing:.24em;color:var(--ink-3);margin-top:14px;font-family:var(--ff-m);font-variation-settings:'wght' 400,'wdth' 100;text-transform:uppercase;line-height:1.7}
+.foot-bot{display:flex;justify-content:space-between;gap:18px;flex-wrap:wrap;margin-top:clamp(34px,5vw,64px);padding-top:20px;border-top:1px solid var(--line-2);
+  font-family:var(--ff-m);font-size:9.5px;letter-spacing:.16em;text-transform:uppercase;color:var(--ink-3)}
+@media (max-width:860px){.foot-grid{grid-template-columns:1fr 1fr}}
+
+/* disclosure strip */
+.disc{border:1px solid var(--line-2);padding:16px 18px;display:flex;gap:14px;align-items:flex-start;
+  background:color-mix(in srgb,var(--card) 60%,transparent);max-width:70ch}
+.disc svg{flex:0 0 auto;width:16px;height:16px;stroke:var(--am);fill:none;stroke-width:1.4;margin-top:2px}
+.disc p{font-size:12.5px;color:var(--ink-3);line-height:1.55}
+.disc b{color:var(--ink-2);font-variation-settings:'wght' 600}
+
+/* view transition for theme swap */
+::view-transition-old(root),::view-transition-new(root){animation:none;mix-blend-mode:normal}
+::view-transition-old(root){z-index:1}
+::view-transition-new(root){z-index:2}
+
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation-duration:.001ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}
+  .rv{opacity:1;transform:none}
+  .hero-h .ch{opacity:1;transform:none}
+}
+</style>
+</head>
+<body>
+
+<!-- ═════════ WEBGL STAGE ═════════ -->
+<canvas id="gl" aria-hidden="true"></canvas>
+<div id="glfallback" aria-hidden="true"></div>
+<div class="scan" aria-hidden="true"></div>
+<div class="overlay-fx" aria-hidden="true"></div>
+
+<!-- ═════════ CURSOR ═════════ -->
+<div class="cur" aria-hidden="true"><div class="cur-read" id="curRead">—</div></div>
+<div class="cur-dot" aria-hidden="true"></div>
+
+<!-- ═════════ FILE:// GUARD ═════════ -->
+<div id="fileGate" hidden>
+  <div class="fg-card" role="dialog" aria-modal="true" aria-labelledby="fgTitle">
+    <span class="tag">Viewer needs a local server</span>
+    <h3 id="fgTitle">The difference viewer reads real FITS data.</h3>
+    <p>This page opens fine from the filesystem, but the viewer fetches ~144&nbsp;MB of FITS and
+       catalogue files — and browsers block <code>fetch()</code> over <code>file://</code>.
+       Serve the project once and both pages work:</p>
+    <div class="fg-cmd"><code id="fgCmd">./serve.sh</code><button id="fgCopy" type="button">copy</button></div>
+    <p class="fg-alt">Then open <code>http://localhost:8765/showcase/</code></p>
+    <div class="fg-row">
+      <button id="fgClose" type="button" class="fg-btn">Got it</button>
+      <a id="fgAnyway" href="../ui/index.html" class="fg-btn fg-ghost">Open anyway</a>
+    </div>
+  </div>
+</div>
+
+<!-- ═════════ PRELOADER ═════════ -->
+<div id="pre">
+  <div class="pre-in">
+    <svg class="iris" viewBox="0 0 120 120" aria-hidden="true">
+      <circle class="ring" cx="60" cy="60" r="52"/>
+      <circle class="ring" cx="60" cy="60" r="38" opacity=".5"/>
+      <g id="irisBlades"></g>
+      <g id="irisTicks"></g>
+      <circle cx="60" cy="60" r="2" fill="#ff8a3d"/>
+    </svg>
+    <div class="pre-title">NOCTIS ARRAY</div>
+    <div class="pre-bar"><i id="preFill"></i></div>
+    <div class="pre-meta"><span>Calibrating optics</span><b><span id="preNum">0</span>%</b></div>
+    <div class="pre-log" id="preLog">initialising aperture control</div>
+  </div>
+</div>
+
+<!-- ═════════ NAV ═════════ -->
+<header class="nav" id="nav">
+  <a class="brand" href="#top" data-magnet>
+    <svg viewBox="0 0 32 32" aria-hidden="true">
+      <circle class="b-r" cx="16" cy="16" r="12.5"/>
+      <circle class="b-c" cx="16" cy="16" r="2.6"/>
+      <path class="b-x" d="M16 1.5v6M16 24.5v6M1.5 16h6M24.5 16h6"/>
+    </svg>
+    <span class="brand-txt">NOCTIS<small>Array · Ops</small></span>
+  </a>
+  <nav class="nav-links" id="navLinks" aria-label="Primary">
+    <a class="tab on" href="#top" aria-current="page" data-magnet><span>Overview</span></a>
+    <a class="tab" href="about.html" data-magnet><span>About</span></a>
+    <a class="tab" href="../ui/survey.html" data-magnet
+       title="Every ZTF exposure our pipeline has processed, and how it classified each"><span>Survey</span></a>
+    <a class="tab" href="../ui/cells.html" data-magnet
+       title="Repeat-visit browser, one row per sky cell"><span>Cells</span></a>
+    <a class="tab tab-app" id="viewerTab" href="../ui/index.html" data-magnet
+       title="Open the real ZTF difference-image viewer">
+      <i class="live" aria-hidden="true"></i>
+      <span class="t-long">Difference viewer</span>
+      <span class="t-short">Viewer</span>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h13M12 6l6 6-6 6"/></svg>
+    </a>
+  </nav>
+  <div class="ctrl">
+    <button class="btn-i" id="sound" aria-pressed="false" aria-label="Toggle ambient audio" data-magnet>
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M4 9v6h4l5 4V5L8 9H4z"/>
+        <path class="on-mark" d="M16.5 8.5a5 5 0 010 7M19 6a8.5 8.5 0 010 12"/>
+      </svg>
+    </button>
+    <button class="btn-i" id="theme" aria-label="Switch between night and plate mode" data-magnet>
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <circle cx="12" cy="12" r="5"/>
+        <path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.5 1.5M17.6 17.6l1.5 1.5M19.1 4.9l-1.5 1.5M6.4 17.6l-1.5 1.5"/>
+      </svg>
+    </button>
+  </div>
+</header>
+
+<!-- ═════════ TELEMETRY ═════════ -->
+<div class="tele tl" id="teleL" aria-hidden="true">
+  FIELD <b id="tField">N–0468</b> &nbsp;·&nbsp; α <b id="tRa">10:00:12</b> &nbsp;·&nbsp; δ <b id="tDec">+02°11′</b>
+</div>
+<div class="tele tr" id="teleR" aria-hidden="true">
+  SEEING <b id="tSee">1.28″</b> &nbsp;·&nbsp; m<sub>lim</sub> <b id="tMag">20.9</b> &nbsp;·&nbsp; UTC <b id="tUtc">--:--:--</b>
+</div>
+
+<main id="top">
+
+<!-- ═════════════════════ HERO ═════════════════════ -->
+<section class="hero">
+  <div class="hero-grid" aria-hidden="true"></div>
+  <div class="wrap hero-top">
+    <div class="tag">Cerro&nbsp;Tácana · 24°37′S · 2 412 m<br>Array status — <span style="color:var(--gr)">■</span> nominal · 18 of 18 tubes</div>
+    <div class="tag" style="text-align:right">Survey epoch 2031.4<br>Cadence 4.2 min · zg/zr/zi</div>
+  </div>
+
+  <div class="wrap">
+    <h1 class="hero-h" id="heroH">
+      <span class="ln" data-text="THE STARS,"></span>
+      <span class="ln" data-text="ALIGNED."></span>
+    </h1>
+    <div class="hero-body">
+      <p class="hero-lede">
+        Every clear night NOCTIS reads <strong>nine gigapixels</strong> of sky, then removes the two hundred
+        million stars that were already there. What survives the subtraction is the only thing we care about:
+        <strong>what moved, what flared, what wasn&rsquo;t there yesterday.</strong>
+      </p>
+      <dl class="hero-stats">
+        <div><dt>Frames / night</dt><dd data-count="1148" data-dur="1900">0</dd></div>
+        <div><dt>Residuals / night</dt><dd data-count="41208" data-dur="2300">0</dd></div>
+        <div><dt>Median latency</dt><dd data-count="9.4" data-dec="1" data-dur="1600">0<small>s</small></dd></div>
+      </dl>
+    </div>
+  </div>
+
+  <div class="cue" aria-hidden="true"><span>Scroll to subtract</span><i></i></div>
+</section>
+
+<!-- ═════════════════════ 01 · SUBTRACTION SCRUB ═════════════════════ -->
+<section id="subtract" class="scrub" aria-label="How difference imaging works">
+  <div class="scrub-stick">
+    <div class="scrub-inner">
+
+      <div class="scrub-copy">
+        <article class="step" data-step="0">
+          <div class="k"><b>01 — Science frame</b><i></i></div>
+          <h3>A 30-second exposure of somewhere very boring.</h3>
+          <p>Two hundred thousand sources in a single quadrant. Almost all of them have been sitting in
+             exactly that pixel for ten thousand years. Looking for a moving rock here by eye is a
+             category error — the interesting object is four counts brighter than its neighbour.</p>
+          <dl class="kv">
+            <div><dt>Exposure</dt><dd>30.0 s</dd></div>
+            <div><dt>Sources</dt><dd>203 411</dd></div>
+            <div><dt>Seeing</dt><dd>1.28″</dd></div>
+          </dl>
+        </article>
+
+        <article class="step" data-step="1">
+          <div class="k"><b>02 — Deep reference</b><i></i></div>
+          <h3>Five years of the same sky, stacked until the noise gives up.</h3>
+          <p>Forty of the sharpest archival epochs, photometrically matched and median-combined.
+             Anything transient averages itself out of existence. What remains is the static sky —
+             a portrait of everything that <em>isn&rsquo;t</em> the story.</p>
+          <dl class="kv">
+            <div><dt>Epochs</dt><dd>40</dd></div>
+            <div><dt>Baseline</dt><dd>5.1 yr</dd></div>
+            <div><dt>Noise floor</dt><dd>2.99 ADU</dd></div>
+          </dl>
+        </article>
+
+        <article class="step" data-step="2">
+          <div class="k"><b>03 — Difference</b><i></i></div>
+          <h3>Subtract. The universe goes almost completely black.</h3>
+          <p>PSF-matched, photometrically scaled, then differenced. Ninety-nine point nine percent of the
+             frame cancels to noise. Every star you were looking at a moment ago is simply <em>gone</em> —
+             and the handful of residuals left behind are the entire night&rsquo;s worth of news.</p>
+          <dl class="kv">
+            <div><dt>Cancelled</dt><dd>99.94 %</dd></div>
+            <div><dt>Residual σ</dt><dd>6.9 ADU</dd></div>
+            <div><dt>Above 3σ</dt><dd>114</dd></div>
+          </dl>
+        </article>
+
+        <article class="step" data-step="3">
+          <div class="k"><b>04 — Detection</b><i></i></div>
+          <h3>One of those residuals is a rock, and it is not where it was.</h3>
+          <p>Segmentation at three sigma, deliberately over-inclusive — a missed faint mover is lost forever,
+             a false positive is merely cheap. Everything above threshold gets measured, stamped and handed
+             downstream. Judgement happens later, on purpose.</p>
+          <dl class="kv">
+            <div><dt>Detections</dt><dd>114</dd></div>
+            <div><dt>Elongated</dt><dd>61</dd></div>
+            <div><dt>Streak-like</dt><dd>4</dd></div>
+          </dl>
+        </article>
+      </div>
+
+      <figure class="port" id="port">
+        <figcaption class="port-lbl"><span>Quadrant view</span><b id="portMode">SCIENCE · zr</b></figcaption>
+        <div class="port-scan" id="portScan"></div>
+        <svg class="port-svg" viewBox="0 0 400 300" preserveAspectRatio="none" aria-hidden="true">
+          <g class="ret dim" data-ret="0" transform="translate(96,196)">
+            <rect x="-13" y="-13" width="26" height="26"/><line x1="-22" y1="0" x2="-16" y2="0"/><line x1="16" y1="0" x2="22" y2="0"/>
+            <text x="-13" y="-18">RES · 0.03</text>
+          </g>
+          <g class="ret dim" data-ret="1" transform="translate(311,84)">
+            <rect x="-11" y="-11" width="22" height="22"/><line x1="0" y1="-19" x2="0" y2="-14"/><line x1="0" y1="14" x2="0" y2="19"/>
+            <text x="-11" y="-16">RES · 0.11</text>
+          </g>
+          <g class="ret" data-ret="2" transform="translate(214,140)">
+            <rect x="-19" y="-19" width="38" height="38"/>
+            <line x1="-30" y1="0" x2="-22" y2="0"/><line x1="22" y1="0" x2="30" y2="0"/>
+            <line x1="0" y1="-30" x2="0" y2="-22"/><line x1="0" y1="22" x2="0" y2="30"/>
+            <text x="-19" y="-25">CAND · P 0.98 · SHORT</text>
+          </g>
+        </svg>
+        <figcaption class="port-foot"><span id="portL">Stretch · asinh</span><span id="portR">σ 6.9 · 3σ threshold</span></figcaption>
+      </figure>
+
+    </div>
+  </div>
+</section>
+
+<!-- ═════════════════════ CANDIDATE STREAM ═════════════════════ -->
+<section class="pad scrimmed" aria-label="Live candidate stream">
+  <div class="wrap">
+    <div class="shead rv">
+      <span class="num">— LIVE FEED</span>
+      <h2>Everything above three sigma, judged in nine milliseconds.</h2>
+      <p>The detector is deliberately credulous. The classifier is not. Each residual is cut into a
+         63×63 triplet — science, reference, difference — and pushed through a convolutional gate
+         before a human ever sees it.</p>
+    </div>
+    <div class="stream rv" data-d="1">
+      <div class="stream-h"><i class="dotpulse"></i><b>Detection stream</b><span id="streamMeta">quadrant n–0468 c03 q2 · 2031-05-18 08:42 UTC</span></div>
+      <div class="stream-body" id="streamBody"></div>
+    </div>
+  </div>
+</section>
+
+<!-- ═════════════════════ 02 · CASCADE ═════════════════════ -->
+<section id="cascade" class="pad" aria-label="Classification cascade">
+  <div class="wrap">
+    <div class="shead rv">
+      <span class="num">02 — CASCADE</span>
+      <h2>Forty-one thousand residuals. Four are objects.</h2>
+      <p>Three ensembles in series, each one an argument the candidate has to survive. Nothing is
+         thrown away silently — every rejection is written down, with the score that caused it.</p>
+    </div>
+    <div class="casc">
+      <div class="casc-canvas-wrap rv"><canvas id="cascadeCv" aria-label="Animated diagram: candidates flowing through three classification gates, most rejected"></canvas></div>
+      <div class="rv" data-d="1">
+        <div class="gates">
+          <div class="gate" data-magnet>
+            <span class="gid">rb</span>
+            <div><h4>Real / bogus</h4><p>Is this a source at all, or a cosmic ray, a dead column, a dipole from imperfect registration?</p></div>
+            <span class="gn" data-count="2914" data-dur="1800">0<small>surviving</small></span>
+          </div>
+          <div class="gate" data-magnet>
+            <span class="gid">kd</span>
+            <div><h4>Keep / ditch</h4><p>The cosmic-ray filter proper. Permissive upstream on purpose; this is where the sharp edges go.</p></div>
+            <span class="gn" data-count="61" data-dur="1900">0<small>surviving</small></span>
+          </div>
+          <div class="gate" data-magnet>
+            <span class="gid">sl</span>
+            <div><h4>Short / long</h4><p>A short trail is a fast asteroid. A long one is somebody&rsquo;s satellite. The array knows the difference.</p></div>
+            <span class="gn" data-count="4" data-dur="2000">0<small>candidates</small></span>
+          </div>
+        </div>
+        <div class="disc" style="margin-top:22px">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 9v5M12 17.5v.01"/><path d="M10.3 3.9L2.5 17.4A2 2 0 004.2 20.4h15.6a2 2 0 001.7-3L13.7 3.9a2 2 0 00-3.4 0z"/></svg>
+          <p><b>A candidate is not a discovery.</b> Three of those four will be resolved against the minor-planet
+             catalogue and turn out to be perfectly well-known rocks. The array reports recoveries and candidates
+             as separate categories, and never conflates them.</p>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ═════════════════════ MARQUEE ═════════════════════ -->
+<div class="marq" aria-hidden="true">
+  <div class="marq-in" id="marq"></div>
+</div>
+
+<!-- ═════════════════════ 03 · LINKING ═════════════════════ -->
+<section id="linking" class="pad scrimmed" aria-label="Tracklet linking">
+  <div class="wrap">
+    <div class="shead rv">
+      <span class="num">03 — LINKING</span>
+      <h2>A dot is nothing. Three dots on a line, in order, is an orbit.</h2>
+      <p>A single streak is unfalsifiable. The linker fuses detections across exposures — and across
+         adjacent fields, because a fast body leaves the frame between visits — into one track with a
+         measured rate and position angle. Two points always make a line. The third is what makes it true.</p>
+    </div>
+    <div class="track">
+      <div class="plot-wrap rv">
+        <svg id="plot" viewBox="0 0 640 380" role="img" aria-label="Tracklet plot: seven detections across two fields fitted to a linear motion model, with residuals under twelve arcseconds.">
+          <g id="plotGrid"></g>
+        </svg>
+        <div class="legend">
+          <span class="l1"><i></i>Our detections</span>
+          <span class="l2"><i></i>Fitted motion model</span>
+          <span class="l3"><i></i>Catalogue ephemeris</span>
+        </div>
+      </div>
+      <div class="rv" data-d="1">
+        <dl class="readout">
+          <div><dt>Track ID</dt><dd>NCT-2031-B119</dd></div>
+          <div><dt>Detections</dt><dd>7 across 2 fields</dd></div>
+          <div><dt>Arc length</dt><dd>70.2 min</dd></div>
+          <div><dt>Apparent rate</dt><dd class="hi">6 903 ″/hr</dd></div>
+          <div><dt>Position angle</dt><dd>282.8°</dd></div>
+          <div><dt>Fit residual</dt><dd class="hi">9.4″ rms</dd></div>
+          <div><dt>Catalogue match</dt><dd>rate ratio 1.04</dd></div>
+          <div><dt>Classification</dt><dd style="color:var(--gr)">RECOVERY</dd></div>
+        </dl>
+        <p style="margin-top:20px;color:var(--ink-3);font-size:12.5px;line-height:1.6;max-width:44ch">
+          Found blind — no ephemeris was supplied to the detector. Matched afterwards against the
+          minor-planet centre by <em>motion vector</em>, not position: the catalogue&rsquo;s own short-arc
+          solution was 430″ off, and only the measured rate confirmed identity.
+        </p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ═════════════════════ 04 · COVERAGE ═════════════════════ -->
+<section id="coverage" class="pad" aria-label="All-sky coverage">
+  <div class="wrap">
+    <div class="shead rv">
+      <span class="num">04 — COVERAGE</span>
+      <h2>Where we have already looked, and how recently.</h2>
+      <p>Equal-area Aitoff projection of the survey footprint. Cell brightness is time since last visit;
+         the galactic plane is deliberately deprioritised — too many stars, too little signal, too much
+         crowding for a clean subtraction.</p>
+    </div>
+    <div class="cover-wrap rv"><canvas id="sky"></canvas></div>
+    <div class="cover-legend rv" data-d="1">
+      <span><b style="background:var(--cy);opacity:.85"></b>Visited &lt; 24 h</span>
+      <span><b style="background:var(--cy);opacity:.32"></b>Visited &lt; 7 d</span>
+      <span><b style="background:var(--ink-3);opacity:.4"></b>Stale &gt; 30 d</span>
+      <span><b style="background:var(--am)"></b>Track recovered tonight</span>
+      <span><b style="background:var(--vi)"></b>Unresolved candidate</span>
+    </div>
+  </div>
+</section>
+
+<!-- ═════════════════════ SPEC ═════════════════════ -->
+<section class="pad scrimmed" aria-label="Instrument specification">
+  <div class="wrap">
+    <div class="shead rv">
+      <span class="num">— INSTRUMENT</span>
+      <h2>Eighteen tubes, one shutter, no moving mirrors.</h2>
+    </div>
+    <dl class="spec rv" data-d="1">
+      <div><dt>Aperture, effective</dt><dd data-count="1.83" data-dec="2" data-dur="1700">0<small>m</small></dd><p class="note">Eighteen 43 cm astrographs on a single equatorial platform, co-pointed.</p></div>
+      <div><dt>Field of view</dt><dd data-count="94" data-dur="1500">0<small>deg²</small></dd><p class="note">One pointing covers four hundred and seventy full moons.</p></div>
+      <div><dt>Focal plane</dt><dd data-count="9.1" data-dec="1" data-dur="1800">0<small>Gpx</small></dd><p class="note">Backside-illuminated CMOS, 1.01″ per pixel, read in 1.4 s.</p></div>
+      <div><dt>Limiting magnitude</dt><dd data-count="21.4" data-dec="1" data-dur="1600">0<small>r</small></dd><p class="note">Per 30 s exposure at airmass 1.2, dark time, 5σ.</p></div>
+      <div><dt>Nightly volume</dt><dd data-count="14.2" data-dec="1" data-dur="1900">0<small>TB</small></dd><p class="note">Differenced, catalogued and discarded before dawn. Only the stamps survive.</p></div>
+      <div><dt>Alert latency</dt><dd data-count="9.4" data-dec="1" data-dur="1700">0<small>s</small></dd><p class="note">Shutter close to public broker, median, including the classification cascade.</p></div>
+    </dl>
+  </div>
+</section>
+
+<!-- ═════════════════════ CTA ═════════════════════ -->
+<section class="cta wrap">
+  <span class="tag rv">Open data · no embargo · CC-BY-4.0</span>
+  <h2 class="rv" data-d="1">Nothing moves unseen.</h2>
+  <p class="rv" data-d="2">Everything above is an invented instrument. The viewer behind this button is not —
+     it is our real ZTF difference-imaging pipeline, rendering real data from field&nbsp;468.</p>
+  <a class="mag rv" data-d="3" href="../ui/index.html" data-magnet id="viewerCta">
+    <span>Open the difference viewer</span>
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h15M13 6l6 6-6 6"/></svg>
+  </a>
+</section>
+
+</main>
+
+<footer>
+  <div class="wrap">
+    <div class="foot-grid">
+      <div>
+        <div class="foot-mark">NOCTIS<small>Deep-sky object detection<br>Cerro Tácana · Región de Atacama</small></div>
+      </div>
+      <div><h5>Survey</h5><ul>
+        <li><a href="#subtract" data-magnet>Difference imaging</a></li>
+        <li><a href="#cascade" data-magnet>Classification</a></li>
+        <li><a href="#linking" data-magnet>Tracklet linking</a></li>
+        <li><a href="#coverage" data-magnet>Sky coverage</a></li>
+      </ul></div>
+      <div><h5>Data</h5><ul>
+        <li><a href="#top" data-magnet>Alert stream</a></li>
+        <li><a href="#top" data-magnet>Stamp archive</a></li>
+        <li><a href="#top" data-magnet>Cascade scores</a></li>
+        <li><a href="#top" data-magnet>Rejection log</a></li>
+      </ul></div>
+      <div><h5>Programme</h5><ul>
+        <li><a href="about.html" data-magnet>About the array</a></li>
+        <li><a href="variable-star.html" data-magnet>Variable stars</a></li>
+        <li><a href="agn.html" data-magnet>Active galactic nuclei</a></li>
+        <li><a href="../ui/index.html" data-magnet>Difference viewer</a></li>
+        <li><a href="#top" data-magnet>Instrument paper</a></li>
+        <li><a href="#top" data-magnet>Contact</a></li>
+      </ul></div>
+    </div>
+    <div class="foot-bot">
+      <span>NOCTIS ARRAY — a fictional observatory, built as a design demonstration by Claude</span>
+      <span id="footClock">— · —</span>
+    </div>
+  </div>
+</footer>
+
+<script>
+/* ═══════════════════════════════════════════════════════════════════════
+   NOCTIS ARRAY
+   Single-file, no build step. Everything below is hand-rolled:
+   raw WebGL2 (starfield + volumetric nebula + SDF raymarch + 2-level
+   bloom + chromatic aberration + grain), a smooth scroll scrubber,
+   canvas dataviz, and a WebAudio drone. No runtime dependencies.
+   ═══════════════════════════════════════════════════════════════════════ */
+(() => {
+'use strict';
+
+const RM = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const clamp = (v,a,b)=>v<a?a:v>b?b:v;
+const lerp  = (a,b,t)=>a+(b-a)*t;
+const smoothstep=(a,b,x)=>{const t=clamp((x-a)/(b-a),0,1);return t*t*(3-2*t);};
+const $  = s=>document.querySelector(s);
+const $$ = s=>Array.from(document.querySelectorAll(s));
+
+/* ───────────────────────────── shared state ───────────────────────────── */
+const S = {
+  t:0, scroll:0, scrollT:0, vh:innerHeight, vw:innerWidth,
+  mx:0, my:0, mxT:0, myT:0,
+  diff:0, diffT:0,      // 0 sky → 1 difference
+  ref:0,  refT:0,       // 0 science → 1 reference stack
+  plate:0, plateT:0,    // dark → plate negative
+  reveal:0,             // preloader iris open
+  det:0, detT:0,        // detection overlay strength
+  fade:1, fadeT:1,      // global canvas presence (dimmed under dense sections)
+  phase:0.30,           // the mover's position along its track, scroll-driven
+  quality:1
+};
+
+/* The moving object's track, in the shader's uv space. These three constants
+   are duplicated verbatim in the SCENE fragment shader — they are the contract
+   that keeps the DOM reticle welded to the WebGL-rendered streak. */
+const MOVER_A = [-0.62, -0.34];   // origin  (x scaled by aspect)
+const MOVER_B = [ 1.30,  0.72];   // travel  (x scaled by aspect)
+const MOVER_D = [ 0.055, 0.030];  // trail vector, head → tail
+
+/* ═══════════════════════════════════════════════════════════════════════
+   0 · AUDIO — procedurally generated drone + detection blips, opt-in.
+       Defined early: several modules below blip on state changes.
+   ═══════════════════════════════════════════════════════════════════════ */
+const audio = (() => {
+  let ac=null, on=false, master=null, drone=[], noiseGain=null;
+  function build(){
+    ac = new (window.AudioContext||window.webkitAudioContext)();
+    master = ac.createGain(); master.gain.value=0; master.connect(ac.destination);
+
+    const filt = ac.createBiquadFilter();
+    filt.type='lowpass'; filt.frequency.value=340; filt.Q.value=0.7;
+    filt.connect(master);
+
+    [55, 55.4, 82.5, 110.3].forEach((f,i)=>{
+      const o=ac.createOscillator(); o.type= i<2?'sawtooth':'sine'; o.frequency.value=f;
+      const g=ac.createGain(); g.gain.value = i<2?0.055:0.035;
+      const lfo=ac.createOscillator(); lfo.frequency.value=0.03+i*0.017;
+      const lg=ac.createGain(); lg.gain.value= i<2?0.03:0.02;
+      lfo.connect(lg); lg.connect(g.gain); lfo.start();
+      o.connect(g); g.connect(filt); o.start();
+      drone.push(o);
+    });
+
+    // faint pink-ish noise bed = detector read noise
+    const len = ac.sampleRate*2;
+    const buf = ac.createBuffer(1,len,ac.sampleRate);
+    const dat = buf.getChannelData(0);
+    let b0=0,b1=0,b2=0;
+    for(let i=0;i<len;i++){
+      const w=Math.random()*2-1;
+      b0=0.99765*b0+w*0.0990460; b1=0.96300*b1+w*0.2965164; b2=0.57000*b2+w*1.0526913;
+      dat[i]=(b0+b1+b2+w*0.1848)*0.06;
+    }
+    const src=ac.createBufferSource(); src.buffer=buf; src.loop=true;
+    const nf=ac.createBiquadFilter(); nf.type='bandpass'; nf.frequency.value=900; nf.Q.value=0.4;
+    noiseGain=ac.createGain(); noiseGain.gain.value=0.10;
+    src.connect(nf); nf.connect(noiseGain); noiseGain.connect(master); src.start();
+  }
+  function toggle(){
+    if(!ac) build();
+    if(ac.state==='suspended') ac.resume();
+    on=!on;
+    master.gain.cancelScheduledValues(ac.currentTime);
+    master.gain.setTargetAtTime(on?0.30:0, ac.currentTime, 0.5);
+    return on;
+  }
+  function blip(kind){
+    if(!on||!ac) return;
+    const t=ac.currentTime;
+    const o=ac.createOscillator(), g=ac.createGain();
+    const base=[520,660,880,1320][clamp(kind|0,0,3)];
+    o.type='sine'; o.frequency.setValueAtTime(base,t);
+    o.frequency.exponentialRampToValueAtTime(base*(kind===3?2.2:1.35), t+0.10);
+    g.gain.setValueAtTime(0,t);
+    g.gain.linearRampToValueAtTime(kind===3?0.10:0.055, t+0.008);
+    g.gain.exponentialRampToValueAtTime(0.0001, t+0.34);
+    const f=ac.createBiquadFilter(); f.type='bandpass'; f.frequency.value=base*1.2; f.Q.value=3;
+    o.connect(f); f.connect(g); g.connect(master);
+    o.start(t); o.stop(t+0.4);
+  }
+  return {toggle, blip, get on(){return on;}};
+})();
+
+/* ═══════════════════════════════════════════════════════════════════════
+   1 · WEBGL RENDERER
+   ═══════════════════════════════════════════════════════════════════════ */
+const GL = (() => {
+  const canvas = $('#gl');
+  const gl = canvas.getContext('webgl2',{antialias:false,alpha:false,depth:false,
+              stencil:false,powerPreference:'high-performance',preserveDrawingBuffer:false});
+  if(!gl){ document.documentElement.classList.add('nogl'); return null; }
+
+  const halfFloat = gl.getExtension('EXT_color_buffer_half_float');
+  const fullFloat = gl.getExtension('EXT_color_buffer_float');
+  gl.getExtension('OES_texture_float_linear');
+  const HDR = !!(halfFloat||fullFloat);
+  const IFMT = HDR ? gl.RGBA16F : gl.RGBA8;
+  const ITYPE= HDR ? gl.HALF_FLOAT : gl.UNSIGNED_BYTE;
+
+  /* ── shader plumbing ─────────────────────────────────────────────── */
+  const VS = `#version 300 es
+  in vec2 aPos; out vec2 vUv;
+  void main(){ vUv = aPos*0.5+0.5; gl_Position = vec4(aPos,0.,1.); }`;
+
+  function sh(type,src){
+    const s=gl.createShader(type); gl.shaderSource(s,src); gl.compileShader(s);
+    if(!gl.getShaderParameter(s,gl.COMPILE_STATUS)){
+      console.error('shader:',gl.getShaderInfoLog(s),src.split('\n').map((l,i)=>(i+1)+' '+l).join('\n'));
+      return null;
+    }
+    return s;
+  }
+  function prog(fs){
+    const p=gl.createProgram(); const v=sh(gl.VERTEX_SHADER,VS), f=sh(gl.FRAGMENT_SHADER,fs);
+    if(!v||!f) return null;
+    gl.attachShader(p,v); gl.attachShader(p,f); gl.bindAttribLocation(p,0,'aPos'); gl.linkProgram(p);
+    if(!gl.getProgramParameter(p,gl.LINK_STATUS)){ console.error('link:',gl.getProgramInfoLog(p)); return null; }
+    const u = new Proxy({},{get:(c,k)=> k in c ? c[k] : (c[k]=gl.getUniformLocation(p,k))});
+    return {p,u};
+  }
+
+  /* fullscreen triangle */
+  const vao = gl.createVertexArray(); gl.bindVertexArray(vao);
+  const vbo = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER,vbo);
+  gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1, 3,-1, -1,3]),gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0,2,gl.FLOAT,false,0,0);
+
+  /* ── COMMON GLSL: hashes, noise, colour ──────────────────────────── */
+  const COMMON = `
+  precision highp float;
+  #define TAU 6.28318530718
+  mat2 rot(float a){float c=cos(a),s=sin(a);return mat2(c,-s,s,c);}
+  float hash11(float p){p=fract(p*.1031);p*=p+33.33;p*=p+p;return fract(p);}
+  float hash12(vec2 p){vec3 p3=fract(vec3(p.xyx)*.1031);p3+=dot(p3,p3.yzx+33.33);return fract((p3.x+p3.y)*p3.z);}
+  vec2  hash22(vec2 p){vec3 p3=fract(vec3(p.xyx)*vec3(.1031,.1030,.0973));p3+=dot(p3,p3.yzx+33.33);return fract((p3.xx+p3.yz)*p3.zy);}
+  vec3  hash32(vec2 p){vec3 p3=fract(vec3(p.xyx)*vec3(.1031,.1030,.0973));p3+=dot(p3,p3.yxz+33.33);return fract((p3.xxy+p3.yzz)*p3.zyx);}
+  float hash13(vec3 p3){p3=fract(p3*.1031);p3+=dot(p3,p3.zyx+31.32);return fract((p3.x+p3.y)*p3.z);}
+  float vnoise(vec3 x){
+    vec3 i=floor(x), f=fract(x); f=f*f*(3.0-2.0*f);
+    float a=hash13(i), b=hash13(i+vec3(1,0,0)), c=hash13(i+vec3(0,1,0)), d=hash13(i+vec3(1,1,0));
+    float e=hash13(i+vec3(0,0,1)), g=hash13(i+vec3(1,0,1)), h=hash13(i+vec3(0,1,1)), k=hash13(i+vec3(1,1,1));
+    return mix(mix(mix(a,b,f.x),mix(c,d,f.x),f.y),mix(mix(e,g,f.x),mix(h,k,f.x),f.y),f.z);
+  }
+  float fbm3(vec3 p){
+    float s=0.0,a=0.5; mat2 m=rot(0.62);
+    for(int i=0;i<3;i++){ s+=a*vnoise(p); p.xy=m*p.xy; p.yz=m*p.yz; p*=2.03; a*=0.5; }
+    return s;
+  }
+  // blackbody-ish stellar colour, t=0 cool → t=1 hot
+  vec3 stellar(float t){
+    vec3 c = mix(vec3(1.00,0.55,0.30), vec3(1.00,0.92,0.80), smoothstep(0.0,0.52,t));
+    return mix(c, vec3(0.66,0.80,1.00), smoothstep(0.52,1.0,t));
+  }`;
+
+  /* ── SCENE PASS ──────────────────────────────────────────────────── */
+  const SCENE_FS = `#version 300 es
+  ${COMMON}
+  in vec2 vUv; out vec4 outColor;
+  uniform vec2  uRes;
+  uniform float uTime, uScroll, uDiff, uRef, uReveal, uDet, uFade, uPhase;
+  uniform vec2  uMouse;
+
+  /* ------------------------------------------------------------------
+     STARFIELD — cell-hashed, 3 parallax layers, airy core +
+     4-point diffraction spikes on the bright ones + scintillation.
+     ------------------------------------------------------------------ */
+  vec3 starLayer(vec2 uv, float scale, float seed, float dim, float sharp){
+    vec2 g = uv*scale;
+    vec2 id = floor(g), f = fract(g);
+    vec3 col = vec3(0.0);
+    for(int y=-1;y<=1;y++){
+      for(int x=-1;x<=1;x++){
+        vec2 o = vec2(float(x),float(y));
+        vec2 cid = id+o;
+        vec3 h = hash32(cid+seed);
+        float mag = pow(h.z, 5.5);                 // magnitude distribution: many faint, few bright
+        if(mag < 0.0022) continue;
+        vec2 p = o + h.xy - f;
+        float d = length(p)*scale/ (uRes.y*0.0016);// convert to ~pixel units
+        float core = mag * 3.0/(1.0 + d*d*sharp);
+        float tt = hash12(cid+seed*3.17);
+        float tw = 0.78 + 0.22*sin(uTime*(0.9+tt*2.6) + h.x*41.0);
+        float sp = 0.0;
+        if(mag > 0.22){
+          vec2 q = p*scale/(uRes.y*0.0016);
+          sp = (exp(-abs(q.x)*0.55)*exp(-abs(q.y)*7.0)
+              + exp(-abs(q.y)*0.55)*exp(-abs(q.x)*7.0)) * mag*0.42;
+        }
+        col += stellar(tt)*(core+sp)*tw;
+      }
+    }
+    return col*dim;
+  }
+
+  /* ------------------------------------------------------------------
+     NEBULA — three depth slices of a domain-warped 3-D fbm, composited
+     with independent parallax. Cheap volumetric feel, real depth.
+     ------------------------------------------------------------------ */
+  vec3 nebula(vec2 uv){
+    vec3 acc = vec3(0.0);
+    for(int i=0;i<3;i++){
+      float fi = float(i);
+      float dep = 1.0 + fi*0.85;
+      vec2 p = uv/dep + uMouse*(0.035*(3.0-fi)) + vec2(uTime*0.0035*(1.0+fi), uScroll*0.30*(1.0+fi*0.45));
+      vec3 q = vec3(p*1.55, uTime*0.012 + fi*7.3);
+      // fbm3 of value-noise lives in ~[0,0.875] with a mean near 0.44 — the
+      // smoothstep window has to sit ON that range or the nebula never appears.
+      float w = fbm3(q + fbm3(q*0.55 + vec3(3.1,1.7,5.2))*1.35);
+      w = smoothstep(0.40, 0.80, w);
+      w *= w;                                  // tighten the filaments
+      vec3 a = mix(vec3(0.13,0.20,0.52), vec3(0.48,0.14,0.44), fi*0.5);
+      vec3 b = mix(vec3(0.07,0.38,0.48), vec3(0.66,0.32,0.17), fi*0.5);
+      vec3 c = mix(a, b, smoothstep(0.2,0.9,fbm3(q*0.32 + 11.0)));
+      acc += c * w * (0.50/(1.0+fi*1.05));
+    }
+    return acc;
+  }
+
+  /* ------------------------------------------------------------------
+     SDF INSTRUMENT — a ring of 18 apertures. Sphere-traced, bounded by
+     an analytic bounding sphere so off-object pixels cost ~nothing.
+     ------------------------------------------------------------------ */
+  float sdTorus(vec3 p, vec2 t){ vec2 q=vec2(length(p.xz)-t.x,p.y); return length(q)-t.y; }
+  float mapSDF(vec3 p){
+    p.xz = rot(uTime*0.055)*p.xz;
+    p.yz = rot(1.02)*p.yz;   // tilt enough to read as an ellipse, not an edge-on bar
+    float d = sdTorus(p, vec2(1.30, 0.008));
+    float an = atan(p.z,p.x), rr = length(p.xz);
+    float k = TAU/18.0;
+    an = mod(an + k*0.5, k) - k*0.5;
+    vec3 q = vec3(rr*cos(an), p.y, rr*sin(an));
+    d = min(d, length(q - vec3(1.30,0.0,0.0)) - 0.034);
+    d = min(d, sdTorus(p, vec2(0.62, 0.004)));
+    return d;
+  }
+  vec3 instrument(vec3 ro, vec3 rd){
+    // bounding sphere r=1.5
+    float b = dot(ro,rd), c = dot(ro,ro) - 2.25;
+    float h = b*b - c;
+    if(h < 0.0) return vec3(0.0);
+    h = sqrt(h);
+    float t0 = max(-b - h, 0.0), t1 = -b + h;
+    if(t1 <= 0.0) return vec3(0.0);
+    float t = t0, glow = 0.0, hit = -1.0;
+    for(int i=0;i<64;i++){
+      vec3 p = ro + rd*t;
+      float d = mapSDF(p);
+      // tight falloff + a hard cap: an uncapped 1/d² accumulator over 64 steps
+      // blows the ring out into a solid bar once bloom gets hold of it.
+      glow += 0.0009/(0.004 + d*d*110.0);
+      if(d < 0.0016){ hit = t; break; }
+      t += max(d*0.85, 0.004);
+      if(t > t1) break;
+    }
+    glow = min(glow, 0.9);
+    vec3 col = vec3(0.0);
+    if(hit > 0.0){
+      vec3 p = ro + rd*hit;
+      vec2 e = vec2(0.0012,0.0);
+      vec3 n = normalize(vec3(mapSDF(p+e.xyy)-mapSDF(p-e.xyy),
+                              mapSDF(p+e.yxy)-mapSDF(p-e.yxy),
+                              mapSDF(p+e.yyx)-mapSDF(p-e.yyx)));
+      float fres = pow(1.0 - max(dot(n,-rd),0.0), 2.4);
+      float lam  = max(dot(n, normalize(vec3(0.5,0.8,-0.4))), 0.0);
+      col = mix(vec3(0.16,0.55,0.80), vec3(1.0,0.62,0.28), fres) * (0.22 + lam*0.6);
+      col += fres*vec3(0.5,0.9,1.2)*0.55;
+    }
+    col += glow * mix(vec3(0.24,0.62,0.95), vec3(1.0,0.58,0.26), 0.35+0.35*sin(uTime*0.3));
+    return col;
+  }
+
+  /* ------------------------------------------------------------------
+     DIFFERENCE IMAGE — what the pipeline actually sees. Correlated
+     noise + a few residual dipoles + one moving streak.
+     ------------------------------------------------------------------ */
+  float corrNoise(vec2 uv){
+    // sum of two scales of value noise = spatially correlated grain.
+    // Fine and quiet on purpose — a real difference frame is a whisper, and
+    // loud static here eats the overlaid microtype alive.
+    vec3 p = vec3(uv*520.0, uTime*0.5);
+    return (vnoise(p) - 0.5) + 0.5*(vnoise(p*2.3+17.0) - 0.5);
+  }
+  float capsule(vec2 p, vec2 a, vec2 b, float r){
+    vec2 pa = p-a, ba = b-a;
+    float h = clamp(dot(pa,ba)/dot(ba,ba), 0.0, 1.0);
+    return length(pa - ba*h) - r;
+  }
+  vec3 difference(vec2 uv, float asp){
+    float n = corrNoise(uv);
+    vec3 col = vec3(0.5 + n*0.075);
+
+    // residual dipoles at hashed positions — imperfect star subtraction
+    for(int i=0;i<9;i++){
+      float fi = float(i);
+      vec2 c = (hash22(vec2(fi*13.7, 4.1))*2.0-1.0)*vec2(asp*0.92,0.92);
+      float amp = 0.30 + 0.55*hash11(fi*3.3);
+      float ang = hash11(fi*7.7)*TAU;
+      vec2 off = vec2(cos(ang),sin(ang))*0.0085;
+      float dp = exp(-dot(uv-c-off,uv-c-off)/0.00006)
+               - exp(-dot(uv-c+off,uv-c+off)/0.00006);
+      col += dp*amp*0.55;
+    }
+    // three genuine point residuals — real transients
+    for(int i=0;i<3;i++){
+      float fi=float(i);
+      vec2 c = (hash22(vec2(fi*29.3+2.0, 9.9))*2.0-1.0)*vec2(asp*0.8,0.78);
+      float d = dot(uv-c,uv-c);
+      col += vec3(1.0,0.98,0.94)*exp(-d/0.000045)*0.85;
+    }
+    // THE MOVER — a short trail. Its phase is driven from JS (uPhase) rather
+    // than uTime so the HUD reticle can solve the identical equation and stay
+    // genuinely locked to it. MOVER_A / MOVER_B / MOVER_D are mirrored there.
+    float ph = uPhase;
+    vec2 m0 = vec2(-asp*0.62, -0.34) + vec2(1.30*asp, 0.72)*ph;
+    vec2 m1 = m0 + vec2(0.055, 0.030);
+    float sd = capsule(uv, m0, m1, 0.0008);
+    col += vec3(1.0,0.94,0.86) * exp(-max(sd,0.0)*max(sd,0.0)/0.0000055) * 1.5;
+    col += vec3(1.0,0.72,0.35) * exp(-max(sd,0.0)/0.010) * 0.16 * uDet;
+
+    return clamp(col,0.0,4.0);
+  }
+
+  void main(){
+    vec2 fc = vUv*uRes;
+    vec2 uv = (fc - 0.5*uRes)/uRes.y;
+    float asp = uRes.x/uRes.y;
+
+    /* --- SKY --------------------------------------------------------- */
+    vec2 par = uMouse*0.012 + vec2(0.0, uScroll*0.55);
+    vec3 sky = nebula(uv);
+
+    // the reference stack is deeper & smoother: crush the nebula, keep stars
+    sky *= mix(1.0, 0.42, uRef);
+
+    sky += starLayer(uv + par*0.30, 13.0, 0.0,  1.00, 190.0);
+    sky += starLayer(uv + par*0.62, 24.0, 41.7, 0.70, 300.0);
+    sky += starLayer(uv + par*1.00, 42.0, 91.3, 0.42, 460.0);
+    // deep stack pulls out fainter stars and tightens the PSF
+    sky += starLayer(uv + par*1.00, 62.0, 137.9, 0.30*uRef, 720.0);
+
+    /* --- INSTRUMENT -------------------------------------------------- */
+    // Park the ring in the negative space above-right of the headline. A larger
+    // z-divisor MAGNIFIES (same uv ⇒ narrower angle), so 0.95 is what keeps it
+    // subject-sized instead of sprawling across the type. The offset is clamped
+    // by aspect so it doesn't sail off a portrait viewport.
+    vec3 ro = vec3(0.0, 0.34, 5.40);
+    vec3 rd = normalize(vec3((uv - vec2(min(0.47, asp*0.31), 0.10))*1.0, -0.95));
+    float instOn = (1.0-uDiff)*(1.0-uRef)*smoothstep(0.10,0.0,uScroll);
+    if(instOn > 0.001) sky += instrument(ro, rd)*instOn*0.62;
+
+    // horizon glow / airglow gradient
+    sky += vec3(0.05,0.10,0.20) * smoothstep(0.55,-0.55,uv.y) * 0.34 * (1.0-uRef);
+
+    /* --- DIFFERENCE -------------------------------------------------- */
+    vec3 col = sky;
+    if(uDiff > 0.001){
+      vec3 d = difference(uv, asp);
+      // the subtraction: sky cancels, leaving residual
+      col = mix(sky, d - 0.5 + 0.5*0.06, uDiff);
+      col = mix(col, (d-0.5)*1.15 + 0.045, smoothstep(0.55,1.0,uDiff));
+    }
+
+    /* --- reveal / vignette ------------------------------------------- */
+    float r = length(uv*vec2(0.86,1.0));
+    col *= mix(1.0, smoothstep(1.35,0.18,r), 0.55);
+    // preloader focus-pull: bloom the field out, then snap in
+    col *= mix(0.0, 1.0, smoothstep(0.0,0.35,uReveal));
+    col *= mix(0.35, 1.0, uReveal);
+    col *= uFade;
+
+    outColor = vec4(max(col,0.0), 1.0);
+  }`;
+
+  /* ── POST PASSES ─────────────────────────────────────────────────── */
+  const BRIGHT_FS = `#version 300 es
+  precision highp float; in vec2 vUv; out vec4 o;
+  uniform sampler2D uT; uniform float uThresh;
+  void main(){
+    vec3 c = texture(uT,vUv).rgb;
+    float l = dot(c, vec3(0.2126,0.7152,0.0722));
+    float k = max(l-uThresh,0.0)/max(l,1e-4);
+    o = vec4(c*k, 1.0);
+  }`;
+
+  const BLUR_FS = `#version 300 es
+  precision highp float; in vec2 vUv; out vec4 o;
+  uniform sampler2D uT; uniform vec2 uDir;
+  void main(){
+    vec3 s = texture(uT,vUv).rgb*0.227027;
+    s += (texture(uT,vUv+uDir*1.3846).rgb + texture(uT,vUv-uDir*1.3846).rgb)*0.316216;
+    s += (texture(uT,vUv+uDir*3.2308).rgb + texture(uT,vUv-uDir*3.2308).rgb)*0.070270;
+    o = vec4(s,1.0);
+  }`;
+
+  const DOWN_FS = `#version 300 es
+  precision highp float; in vec2 vUv; out vec4 o;
+  uniform sampler2D uT; uniform vec2 uTexel;
+  void main(){
+    vec3 s = texture(uT,vUv+uTexel*vec2(-1,-1)).rgb + texture(uT,vUv+uTexel*vec2(1,-1)).rgb
+           + texture(uT,vUv+uTexel*vec2(-1, 1)).rgb + texture(uT,vUv+uTexel*vec2(1, 1)).rgb;
+    o = vec4(s*0.25,1.0);
+  }`;
+
+  const COMP_FS = `#version 300 es
+  ${COMMON}
+  in vec2 vUv; out vec4 o;
+  uniform sampler2D uScene, uB1, uB2;
+  uniform vec2 uRes; uniform float uTime, uPlate, uReveal, uDiff;
+
+  vec3 aces(vec3 x){
+    return clamp((x*(2.51*x+0.03))/(x*(2.43*x+0.59)+0.14), 0.0, 1.0);
+  }
+  void main(){
+    vec2 uv = vUv;
+    vec2 d  = uv-0.5;
+    float r2 = dot(d,d);
+
+    // chromatic aberration: grows toward frame edge, exaggerated during reveal
+    float ca = (0.0013 + 0.030*(1.0-uReveal)) * (0.25 + r2*3.2);
+    vec3 c;
+    c.r = texture(uScene, uv + d*ca).r;
+    c.g = texture(uScene, uv).g;
+    c.b = texture(uScene, uv - d*ca).b;
+
+    c += texture(uB1,uv).rgb * 0.86;
+    c += texture(uB2,uv).rgb * 0.62;
+
+    c = aces(c*1.06);
+
+    // ── PLATE MODE: photographic glass-plate negative ──────────────
+    if(uPlate > 0.001){
+      vec3 inv = 1.0 - c;
+      // emulsion: warm paper base, slightly crushed blacks-as-whites
+      vec3 pl = inv * vec3(0.94,0.90,0.82);
+      pl = pow(pl, vec3(1.12,1.14,1.22));
+      pl = mix(pl, vec3(dot(pl,vec3(0.33,0.5,0.17))), 0.42);
+      pl = pl*vec3(1.02,0.99,0.90) + vec3(0.035,0.028,0.012);
+      // edge fog, like a real plate
+      pl -= smoothstep(0.28,0.72,length((uv-0.5)*vec2(1.0,0.94)))*0.10;
+      c = mix(c, pl, uPlate);
+    }
+
+    // film grain (animated, luminance-weighted so shadows stay clean)
+    float g = hash12(uv*uRes + fract(uTime)*913.7) - 0.5;
+    float lum = dot(c, vec3(0.2126,0.7152,0.0722));
+    c += g * (0.030 + 0.055*(1.0-lum)) * mix(1.0,1.12,uDiff);
+
+    // scanline-ish CCD readout modulation
+    c *= 1.0 - 0.020*sin(uv.y*uRes.y*1.5708);
+
+    // vignette
+    c *= 1.0 - smoothstep(0.32,0.92,length(d*vec2(1.0,1.08)))*0.55;
+
+    // ordered dither to kill banding on the deep gradients
+    float dth = (hash12(floor(uv*uRes)) - 0.5)/255.0;
+    o = vec4(c + dth, 1.0);
+  }`;
+
+  const pScene = prog(SCENE_FS), pBright=prog(BRIGHT_FS), pBlur=prog(BLUR_FS),
+        pDown  = prog(DOWN_FS),  pComp  = prog(COMP_FS);
+  if(!pScene||!pBright||!pBlur||!pDown||!pComp){
+    document.documentElement.classList.add('nogl'); return null;
+  }
+
+  /* ── framebuffers ────────────────────────────────────────────────── */
+  function mkTarget(){
+    const fb = gl.createFramebuffer(), tx = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D,tx);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
+    gl.bindFramebuffer(gl.FRAMEBUFFER,fb);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,tx,0);
+    return {fb,tx,w:0,h:0};
+  }
+  function sizeTarget(t,w,h){
+    if(t.w===w&&t.h===h) return;
+    t.w=w; t.h=h;
+    gl.bindTexture(gl.TEXTURE_2D,t.tx);
+    gl.texImage2D(gl.TEXTURE_2D,0,IFMT,w,h,0,gl.RGBA,ITYPE,null);
+  }
+  const T = { scene:mkTarget(), a1:mkTarget(), a2:mkTarget(), b1:mkTarget(), b2:mkTarget() };
+
+  let W=1,H=1,DPR=1,scale=1;
+  function resize(){
+    DPR = Math.min(devicePixelRatio||1, 1.75);
+    scale = S.quality;
+    W = Math.max(2, Math.round(innerWidth  * DPR * scale));
+    H = Math.max(2, Math.round(innerHeight * DPR * scale));
+    canvas.width=W; canvas.height=H;
+    canvas.style.width=innerWidth+'px'; canvas.style.height=innerHeight+'px';
+    sizeTarget(T.scene,W,H);
+    const hw=Math.max(2,W>>1), hh=Math.max(2,H>>1);
+    sizeTarget(T.a1,hw,hh); sizeTarget(T.a2,hw,hh);
+    const qw=Math.max(2,W>>2), qh=Math.max(2,H>>2);
+    sizeTarget(T.b1,qw,qh); sizeTarget(T.b2,qw,qh);
+  }
+
+  function draw(){ gl.drawArrays(gl.TRIANGLES,0,3); }
+  function bindTex(unit,tex,loc){ gl.activeTexture(gl.TEXTURE0+unit); gl.bindTexture(gl.TEXTURE_2D,tex); gl.uniform1i(loc,unit); }
+  function to(t){ gl.bindFramebuffer(gl.FRAMEBUFFER,t?t.fb:null); gl.viewport(0,0,t?t.w:W,t?t.h:H); }
+
+  function render(){
+    gl.bindVertexArray(vao);
+
+    /* scene */
+    to(T.scene);
+    gl.useProgram(pScene.p);
+    gl.uniform2f(pScene.u.uRes, W, H);
+    gl.uniform1f(pScene.u.uTime, S.t);
+    gl.uniform2f(pScene.u.uMouse, S.mx, S.my);
+    gl.uniform1f(pScene.u.uScroll, S.scroll);
+    gl.uniform1f(pScene.u.uDiff, S.diff);
+    gl.uniform1f(pScene.u.uRef,  S.ref);
+    gl.uniform1f(pScene.u.uDet,  S.det);
+    gl.uniform1f(pScene.u.uReveal, S.reveal);
+    gl.uniform1f(pScene.u.uFade, S.fade);
+    gl.uniform1f(pScene.u.uPhase, S.phase);
+    draw();
+
+    /* bright pass → half */
+    to(T.a1);
+    gl.useProgram(pBright.p);
+    bindTex(0,T.scene.tx,pBright.u.uT);
+    gl.uniform1f(pBright.u.uThresh, 0.42);
+    draw();
+
+    /* blur half H,V */
+    gl.useProgram(pBlur.p);
+    to(T.a2); bindTex(0,T.a1.tx,pBlur.u.uT); gl.uniform2f(pBlur.u.uDir, 1/T.a1.w, 0); draw();
+    to(T.a1); bindTex(0,T.a2.tx,pBlur.u.uT); gl.uniform2f(pBlur.u.uDir, 0, 1/T.a2.h); draw();
+
+    /* downsample → quarter, blur wide */
+    to(T.b1);
+    gl.useProgram(pDown.p);
+    bindTex(0,T.a1.tx,pDown.u.uT); gl.uniform2f(pDown.u.uTexel, 1/T.a1.w, 1/T.a1.h); draw();
+    gl.useProgram(pBlur.p);
+    to(T.b2); bindTex(0,T.b1.tx,pBlur.u.uT); gl.uniform2f(pBlur.u.uDir, 1.6/T.b1.w, 0); draw();
+    to(T.b1); bindTex(0,T.b2.tx,pBlur.u.uT); gl.uniform2f(pBlur.u.uDir, 0, 1.6/T.b2.h); draw();
+
+    /* composite → screen */
+    to(null);
+    gl.useProgram(pComp.p);
+    bindTex(0,T.scene.tx,pComp.u.uScene);
+    bindTex(1,T.a1.tx,   pComp.u.uB1);
+    bindTex(2,T.b1.tx,   pComp.u.uB2);
+    gl.uniform2f(pComp.u.uRes, W, H);
+    gl.uniform1f(pComp.u.uTime, S.t);
+    gl.uniform1f(pComp.u.uPlate, S.plate);
+    gl.uniform1f(pComp.u.uReveal, S.reveal);
+    gl.uniform1f(pComp.u.uDiff, S.diff);
+    draw();
+  }
+
+  resize();
+  return {resize, render, get ready(){return true;}};
+})();
+
+/* ═══════════════════════════════════════════════════════════════════════
+   2 · PRELOADER — iris blades + fake-but-honest boot log
+   ═══════════════════════════════════════════════════════════════════════ */
+(function preloader(){
+  const blades = $('#irisBlades'), ticks = $('#irisTicks');
+  const NS='http://www.w3.org/2000/svg';
+  /* A real iris: 8 blades, each a chord tangent to an inner circle of radius d.
+     Growing d opens the aperture — the same geometry a physical diaphragm uses,
+     and it reads unmistakably as one (8 rotating arcs just look like a ring). */
+  const N_BLADE = 8, R_BLADE = 46;
+  for(let i=0;i<N_BLADE;i++){
+    const l=document.createElementNS(NS,'line');
+    l.setAttribute('class','blade');
+    blades.appendChild(l);
+  }
+  const bladeLines = Array.from(blades.children);
+  function setIris(open, spin){
+    const d = 3 + open*40;
+    const L = Math.sqrt(Math.max(0, R_BLADE*R_BLADE - d*d));
+    for(let i=0;i<N_BLADE;i++){
+      const a = (i/N_BLADE)*Math.PI*2 + spin;
+      const cx = 60 + Math.cos(a)*d, cy = 60 + Math.sin(a)*d;
+      const tx = -Math.sin(a)*L,    ty = Math.cos(a)*L;
+      const el = bladeLines[i];
+      el.setAttribute('x1',(cx-tx).toFixed(2)); el.setAttribute('y1',(cy-ty).toFixed(2));
+      el.setAttribute('x2',(cx+tx).toFixed(2)); el.setAttribute('y2',(cy+ty).toFixed(2));
+      el.setAttribute('opacity', (0.95 - open*0.45).toFixed(3));
+    }
+  }
+  for(let i=0;i<36;i++){
+    const l=document.createElementNS(NS,'line');
+    const a=i*10*Math.PI/180, r0=54, r1=i%3===0?60:57;
+    l.setAttribute('x1',60+Math.cos(a)*r0); l.setAttribute('y1',60+Math.sin(a)*r0);
+    l.setAttribute('x2',60+Math.cos(a)*r1); l.setAttribute('y2',60+Math.sin(a)*r1);
+    l.setAttribute('class','tick'); l.setAttribute('opacity', i%3===0?'.7':'.3');
+    ticks.appendChild(l);
+  }
+  const LOG=[
+    'initialising aperture control','homing 18 tube encoders','loading deep reference stack',
+    'photometric zero-point lock','warming classification cascade','building sky index · aitoff',
+    'shutter armed — array nominal'
+  ];
+  const fill=$('#preFill'), num=$('#preNum'), log=$('#preLog'), pre=$('#pre');
+  let p=0, done=false, li=-1;
+  const t0=performance.now();
+
+  const tick=()=>{
+    const el=(performance.now()-t0)/1000;
+    // approach 100 asymptotically, then finish once assets are actually ready
+    const target = document.fonts && document.fonts.status==='loaded' ? 100 : 92;
+    p = Math.min(target, p + (target-p)*0.055 + 0.55);
+    const shown = Math.floor(p);
+    num.textContent = shown;
+    fill.style.right = (100-p)+'%';
+    const idx = Math.min(LOG.length-1, Math.floor(p/100*LOG.length));
+    if(idx!==li){ li=idx; log.textContent = LOG[idx]; }
+    // iris opens with progress, with a slow counter-rotation of the blade set
+    const open = p/100;
+    setIris(open, el*0.16);
+    S.reveal = Math.pow(open, 1.6);
+    if(p >= 99.4 && el > 1.5 && !done){
+      done = true;
+      num.textContent='100';
+      fill.style.right='0%';
+      setIris(1, el*0.16);
+      log.textContent='shutter armed — array nominal';
+      setTimeout(()=>{
+        pre.classList.add('done');
+        document.body.classList.add('lit');
+        S.reveal = 1;
+        setTimeout(()=>pre.remove(), 1000);
+      }, 380);
+    }
+    if(!done) requestAnimationFrame(tick);
+  };
+  if(document.fonts) document.fonts.ready.catch(()=>{});
+  requestAnimationFrame(tick);
+})();
+
+/* ═══════════════════════════════════════════════════════════════════════
+   3 · SPLIT HEADLINE — per-character kinetic entry
+   ═══════════════════════════════════════════════════════════════════════ */
+(function splitHead(){
+  $$('#heroH .ln').forEach((ln,li)=>{
+    const txt = ln.dataset.text || '';
+    let i=0;
+    [...txt].forEach(ch=>{
+      const s=document.createElement('span');
+      s.className='ch'+(ch===' '?' sp':'');
+      s.textContent = ch===' '?' ':ch;
+      s.style.transitionDelay = (0.35 + li*0.10 + i*0.028)+'s';
+      ln.appendChild(s);
+      i++;
+    });
+  });
+})();
+
+/* ═══════════════════════════════════════════════════════════════════════
+   4 · SMOOTH SCROLL STATE + SECTION DRIVERS
+   ═══════════════════════════════════════════════════════════════════════ */
+const scrub = (() => {
+  const sec   = $('#subtract');
+  const steps = $$('.step');
+  const portMode = $('#portMode'), portL=$('#portL'), portR=$('#portR');
+  const scanEl = $('#portScan');
+  const rets = $$('.ret');
+  let cur = -1;
+
+  const MODES = [
+    ['SCIENCE · zr','Stretch · asinh','203 411 sources · 30 s'],
+    ['REFERENCE · deep coadd','40 epochs · median','baseline 5.1 yr · σ 2.99'],
+    ['DIFFERENCE · sci − ref','PSF-matched · Alard–Lupton','σ 6.9 · 99.94 % cancelled'],
+    ['DIFFERENCE · detections','segmentation · 3σ · npix 5','114 above threshold']
+  ];
+
+  const port = $('#port'), svg = $('.port-svg'), ret2 = $('.ret[data-ret="2"]');
+
+  /* Solve the shader's uv→screen mapping in reverse, so the HUD reticle sits
+     exactly on the streak the fragment shader drew. uv = (frag - res/2)/res.y
+     with y pointing UP, so in CSS pixels:  sx = uv.x*H + W/2,  sy = H/2 - uv.y*H. */
+  function trackMover(p){
+    if(!port || !ret2) return;
+    const W = innerWidth, H = innerHeight, asp = W/H;
+    const ph = S.phase;
+    const ux = MOVER_A[0]*asp + MOVER_B[0]*asp*ph + MOVER_D[0]*0.5;
+    const uy = MOVER_A[1]     + MOVER_B[1]    *ph + MOVER_D[1]*0.5;
+    const sx = ux*H + W/2, sy = H/2 - uy*H;
+    const r = port.getBoundingClientRect();
+    if(!r.width) return;
+    // viewBox is 400×300 with preserveAspectRatio="none" → plain linear map
+    const vx = (sx - r.left)/r.width*400, vy = (sy - r.top)/r.height*300;
+    const inside = vx > 26 && vx < 374 && vy > 30 && vy < 274;
+    ret2.setAttribute('transform', `translate(${vx.toFixed(1)},${vy.toFixed(1)})`);
+    ret2.classList.toggle('on', inside && p > 0.60);
+  }
+
+  function update(){
+    const r = sec.getBoundingClientRect();
+    const total = r.height - innerHeight;
+    if(total <= 0) return;
+    const p = clamp(-r.top/total, 0, 1);
+    // four steps mapped across the scroll length
+    const raw = p*3.999;
+    const idx = clamp(Math.floor(raw), 0, 3);
+
+    // shader targets
+    S.refT  = smoothstep(0.16,0.30,p) * (1 - smoothstep(0.42,0.56,p));
+    S.diffT = smoothstep(0.44,0.62,p);
+    S.detT  = smoothstep(0.70,0.84,p);
+    // the rock advances as you read — "it is not where it was"
+    S.phase = 0.30 + p*0.44;
+    trackMover(p);
+
+    if(idx !== cur){
+      cur = idx;
+      steps.forEach((s,i)=>s.classList.toggle('on', i===idx));
+      portMode.textContent = MODES[idx][0];
+      portL.textContent    = MODES[idx][1];
+      portR.textContent    = MODES[idx][2];
+      portMode.style.color = idx>=2 ? 'var(--am)' : 'var(--cy)';
+      // shutter-wipe scan line on every mode change
+      if(!RM){
+        scanEl.style.transition='none'; scanEl.style.top='0%'; scanEl.style.opacity='.95';
+        requestAnimationFrame(()=>{
+          scanEl.style.transition='top .75s cubic-bezier(.16,1,.3,1),opacity .75s';
+          scanEl.style.top='100%'; scanEl.style.opacity='0';
+        });
+      }
+      audio.blip(idx);
+    }
+    // the static residual markers; ret[2] is owned by trackMover()
+    rets.forEach((g,i)=>{ if(i!==2) g.classList.toggle('on', p > 0.80); });
+  }
+  return {update, el:sec};
+})();
+
+/* fade the canvas back under the reading-dense sections */
+const canvasFade = (() => {
+  const dense = ['#cascade','#linking','#coverage'].map($).filter(Boolean);
+  return function(){
+    let f = 1;
+    dense.forEach(el=>{
+      const r = el.getBoundingClientRect();
+      const vis = clamp(Math.min(r.bottom, innerHeight) - Math.max(r.top,0), 0, innerHeight)/innerHeight;
+      f = Math.min(f, 1 - vis*0.62);
+    });
+    S.fadeT = f;
+    document.documentElement.style.setProperty('--canvas-op', String(clamp(f+0.25,0,1)));
+  };
+})();
+
+/* ═══════════════════════════════════════════════════════════════════════
+   5 · CURSOR (spring) + MAGNETIC ELEMENTS
+   ═══════════════════════════════════════════════════════════════════════ */
+const cursor = (() => {
+  const ring = $('.cur'), dot = $('.cur-dot'), read = $('#curRead');
+  let x=innerWidth/2,y=innerHeight/2,rx=x,ry=y,dx=x,dy=y;
+  let magnets=[];
+  const refresh = ()=>{ magnets = $$('[data-magnet]'); };
+  refresh();
+
+  addEventListener('pointermove', e=>{
+    x=e.clientX; y=e.clientY;
+    S.mxT = (x/innerWidth)*2-1;
+    S.myT = -((y/innerHeight)*2-1);
+    // fake but self-consistent equatorial readout
+    const ra  = (150.02 + S.mxT*0.42 + 360)%360;
+    const dec = 2.18 + S.myT*0.24;
+    const h = Math.floor(ra/15), m = Math.floor((ra/15-h)*60), s=Math.floor((((ra/15-h)*60)-m)*60);
+    const dd = Math.floor(Math.abs(dec)), dm = Math.floor((Math.abs(dec)-dd)*60);
+    read.textContent = `α ${String(h).padStart(2,'0')}:${String(m).padStart(2,'0')}:${String(s).padStart(2,'0')}  δ ${dec<0?'−':'+'}${String(dd).padStart(2,'0')}°${String(dm).padStart(2,'0')}′`;
+    $('#tRa').textContent = `${String(h).padStart(2,'0')}:${String(m).padStart(2,'0')}:${String(s).padStart(2,'0')}`;
+    $('#tDec').textContent = `${dec<0?'−':'+'}${String(dd).padStart(2,'0')}°${String(dm).padStart(2,'0')}′`;
+  }, {passive:true});
+
+  function frame(){
+    rx=lerp(rx,x,0.16); ry=lerp(ry,y,0.16);
+    dx=lerp(dx,x,0.42); dy=lerp(dy,y,0.42);
+    let hot=false, tx=rx, ty=ry;
+    for(const m of magnets){
+      const r=m.getBoundingClientRect();
+      if(!r.width) continue;
+      const cx=r.left+r.width/2, cy=r.top+r.height/2;
+      const d=Math.hypot(x-cx,y-cy);
+      const reach=Math.max(r.width,r.height)*0.78+38;
+      if(d<reach){
+        hot=true;
+        const k=1-d/reach;
+        tx=lerp(rx,cx,k*0.72); ty=lerp(ry,cy,k*0.72);
+        m.style.transform=`translate(${(x-cx)*0.20*k}px,${(y-cy)*0.26*k}px)`;
+        m.dataset.pulled='1';
+      } else if(m.dataset.pulled==='1'){
+        m.style.transform=''; m.dataset.pulled='';
+      }
+    }
+    ring.style.transform=`translate3d(${tx}px,${ty}px,0)`;
+    dot.style.transform =`translate3d(${dx}px,${dy}px,0)`;
+    ring.classList.toggle('is-hot',hot);
+    ring.classList.toggle('show-read', !hot);
+  }
+  return {frame, refresh};
+})();
+
+/* ═══════════════════════════════════════════════════════════════════════
+   6 · REVEAL OBSERVER + COUNTERS
+   ═══════════════════════════════════════════════════════════════════════ */
+(function reveals(){
+  const io = new IntersectionObserver(es=>{
+    es.forEach(e=>{ if(e.isIntersecting){ e.target.classList.add('in'); io.unobserve(e.target);} });
+  // threshold must stay small: several .rv blocks are taller than the viewport
+  // and would never reach a 14 % intersection ratio.
+  },{threshold:.02, rootMargin:'0px 0px -5% 0px'});
+  $$('.rv, .spec > div').forEach(el=>io.observe(el));
+
+  /* A jump — anchor link, browser find, restored scroll position — can carry an
+     element from below the fold to above it without ever intersecting, leaving
+     it stuck at opacity 0. Sweep anything we've scrolled past. */
+  let sweepT = 0;
+  addEventListener('scroll', ()=>{
+    clearTimeout(sweepT);
+    sweepT = setTimeout(()=>{
+      $$('.rv:not(.in), .spec > div:not(.in)').forEach(el=>{
+        if(el.getBoundingClientRect().bottom < 0){ el.classList.add('in'); io.unobserve(el); }
+      });
+    }, 90);
+  }, {passive:true});
+
+  const ease = t=>1-Math.pow(1-t,3);
+  const cio = new IntersectionObserver(es=>{
+    es.forEach(e=>{
+      if(!e.isIntersecting) return;
+      cio.unobserve(e.target);
+      const el=e.target;
+      const to=parseFloat(el.dataset.count), dec=parseInt(el.dataset.dec||'0',10);
+      const dur=parseInt(el.dataset.dur||'1600',10);
+      const small = el.querySelector('small');
+      const suffix = small ? small.outerHTML : '';
+      const t0=performance.now();
+      const step=()=>{
+        const k=clamp((performance.now()-t0)/dur,0,1);
+        const v=to*ease(k);
+        el.innerHTML = (dec? v.toFixed(dec) : Math.round(v).toLocaleString('en-US')) + suffix;
+        if(k<1) requestAnimationFrame(step);
+      };
+      requestAnimationFrame(step);
+    });
+  },{threshold:.4});
+  $$('[data-count]').forEach(el=>cio.observe(el));
+})();
+
+/* ═══════════════════════════════════════════════════════════════════════
+   7 · CANDIDATE STREAM
+   ═══════════════════════════════════════════════════════════════════════ */
+(function stream(){
+  const body = $('#streamBody');
+  if(!body) return;
+  let n = 0, timer = null;
+  const rnd = (a,b)=>a+Math.random()*(b-a);
+
+  function row(){
+    n++;
+    const p = Math.random();
+    let cls,label,score;
+    if(p<0.06){ cls='v-fast'; label='fast · short'; score=rnd(.90,.999); }
+    else if(p<0.30){ cls='v-real'; label='real'; score=rnd(.55,.97); }
+    else { cls='v-bog'; label='bogus'; score=rnd(.001,.42); }
+    const d=document.createElement('div');
+    d.className='srow '+cls;
+    const ra=(149.6+Math.random()*0.9), dec=(1.8+Math.random()*0.8);
+    d.innerHTML =
+      `<span class="sid">src_${(p<0.5?'p':'m')}1_${String(n%1000).padStart(3,'0')}</span>`+
+      `<span class="scoord">α ${ra.toFixed(4)}  δ +${dec.toFixed(4)}  ·  snr ${rnd(3.1,142).toFixed(1)}  ·  elong ${rnd(1.02,6.4).toFixed(2)}</span>`+
+      `<span class="sbar" style="--v:${score.toFixed(3)}"><i></i></span>`+
+      `<span class="sp">${score.toFixed(3)}</span>`+
+      `<span class="sv">${label}</span>`;
+    body.prepend(d);
+    while(body.children.length>26) body.lastElementChild.remove();
+    if(cls==='v-fast') audio.blip(3);
+  }
+  for(let i=0;i<14;i++) row();
+
+  const io=new IntersectionObserver(es=>{
+    es.forEach(e=>{
+      if(e.isIntersecting && !timer && !RM){ timer=setInterval(row, 780); }
+      else if(!e.isIntersecting && timer){ clearInterval(timer); timer=null; }
+    });
+  },{threshold:.05});
+  io.observe(body);
+})();
+
+/* ═══════════════════════════════════════════════════════════════════════
+   8 · CASCADE — particle funnel through three gates
+   ═══════════════════════════════════════════════════════════════════════ */
+(function cascade(){
+  const cv=$('#cascadeCv'); if(!cv) return;
+  const ctx=cv.getContext('2d');
+  let W=0,H=0,D=1,parts=[],run=false,raf=0;
+  const GATES=[.30,.545,.79];
+  /* Cumulative survival probability, tested against ONE per-particle random so a
+     particle that fails an early gate can never reappear later. The true survey
+     ratios (41208 → 2914 → 61 → 4) are far too brutal to read as motion, so
+     these are the legible stand-ins — the honest numbers live in the gate list
+     beside the canvas. */
+  const CUM = [.34,.105,.030];
+
+  function css(v){ return getComputedStyle(document.documentElement).getPropertyValue(v).trim(); }
+  let COL={cy:'#7ae2ff',am:'#ff8a3d',dim:'#59647e',line:'rgba(160,185,235,.16)',gr:'#5ff2b4'};
+  function refreshCol(){
+    COL.cy=css('--cy')||COL.cy; COL.am=css('--am')||COL.am;
+    COL.dim=css('--ink-2')||COL.dim; COL.line=css('--line')||COL.line; COL.gr=css('--gr')||COL.gr;
+  }
+
+  function size(){
+    const r=cv.getBoundingClientRect();
+    D=Math.min(devicePixelRatio||1,2);
+    W=Math.max(2,Math.round(r.width*D)); H=Math.max(2,Math.round(r.height*D));
+    cv.width=W; cv.height=H;
+  }
+  function spawn(){
+    // gaussian-ish spawn (sum of 3 uniforms) → a beam with soft edges rather
+    // than a flat cloud, so the funnel narrowing is legible
+    const gy = (Math.random()+Math.random()+Math.random())/3;
+    parts.push({x:-0.02, y:0.06+gy*0.88, v:0.0017+Math.random()*0.0022,
+                s:0, dead:0, r:Math.random(), wob:Math.random()*6.28,
+                dx:0, dy:0});
+  }
+  /* A particle needs ~5 s to cross the canvas, so without pre-seeding the right
+     half sits empty for the whole time a reader is first looking at it. Fill the
+     field with particles already at the stage their x position implies. */
+  function prefill(n){
+    for(let i=0;i<n;i++){
+      spawn();
+      const p = parts[parts.length-1];
+      p.x = Math.random()*1.02;
+      let s=0;
+      for(let gi=0; gi<3 && p.x>GATES[gi]; gi++){
+        if(p.r < CUM[gi]) s = gi+1;
+        else { p.dead = 0.15+Math.random()*0.7; break; }
+      }
+      p.s = s;
+      if(s>0) p.y = lerp(p.y, 0.5, Math.min(1, s*0.42));
+    }
+  }
+
+  function frame(){
+    raf=requestAnimationFrame(frame);
+    if(!W) return;
+    ctx.clearRect(0,0,W,H);
+
+    // gate walls
+    ctx.lineWidth=1*D;
+    GATES.forEach((g,i)=>{
+      ctx.strokeStyle=COL.line;
+      ctx.beginPath(); ctx.moveTo(g*W,0.06*H); ctx.lineTo(g*W,0.94*H); ctx.stroke();
+      ctx.fillStyle=COL.am; ctx.font=`${9*D}px 'JetBrains Mono',monospace`;
+      ctx.fillText(['rb','kd','sl'][i], g*W-6*D, 0.045*H);
+      // aperture slot that survivors pass through
+      const gy=0.5, gh=[0.26,0.14,0.07][i];
+      ctx.strokeStyle=COL.cy; ctx.globalAlpha=.55;
+      ctx.beginPath(); ctx.moveTo(g*W,(gy-gh)*H); ctx.lineTo(g*W,(gy+gh)*H); ctx.stroke();
+      ctx.globalAlpha=1;
+    });
+
+    for(let i=parts.length-1;i>=0;i--){
+      const p=parts[i];
+      const prevX=p.x;
+      if(!p.dead){
+        p.x+=p.v;
+        p.y+=Math.sin(p.wob+p.x*9)*0.00055;
+        // survivors converge on the axis, so the beam visibly narrows
+        if(p.s>0) p.y=lerp(p.y,0.5,0.020*p.s);
+
+        for(let g=0;g<3;g++){
+          if(prevX<GATES[g] && p.x>=GATES[g] && p.s===g){
+            if(p.r < CUM[g]) p.s = g+1;
+            else {           // rejected: kick sideways and fade out at the gate
+              p.dead=1;
+              p.dx = -0.0007 - Math.random()*0.0010;
+              p.dy = (p.y<0.5?-1:1)*(0.0016+Math.random()*0.0034);
+            }
+            break;
+          }
+        }
+      } else {
+        p.x+=p.dx; p.y+=p.dy; p.dead+=0.035;
+      }
+
+      const alive = !p.dead;
+      const a = alive? (p.s===3?1:0.34+p.s*0.22) : Math.max(0,1.0-p.dead)*0.40;
+      const rad = (alive? (p.s===3?2.7:1.05+p.s*0.5) : 1.0)*D;
+      const col = p.s===3? COL.am : (p.s>0? COL.cy : COL.dim);
+      // survivors carry a short motion trail so the surviving stream reads as
+      // a beam rather than as scattered dots
+      if(alive && p.s>0){
+        ctx.globalAlpha=a*0.30; ctx.strokeStyle=col; ctx.lineWidth=rad*0.85;
+        ctx.beginPath();
+        ctx.moveTo((p.x-p.v*7)*W, p.y*H); ctx.lineTo(p.x*W, p.y*H); ctx.stroke();
+      }
+      ctx.globalAlpha=a; ctx.fillStyle=col;
+      ctx.beginPath(); ctx.arc(p.x*W,p.y*H,rad,0,6.2832); ctx.fill();
+      if(p.s===3){
+        ctx.globalAlpha=a*0.20;
+        ctx.beginPath(); ctx.arc(p.x*W,p.y*H,rad*4.6,0,6.2832); ctx.fill();
+      }
+      ctx.globalAlpha=1;
+
+      if(p.x>1.05 || p.dead>1.0 || p.y<-0.1 || p.y>1.1) parts.splice(i,1);
+    }
+    if(parts.length<900 && run) for(let i=0;i<9;i++) spawn();
+  }
+  size(); refreshCol();
+  addEventListener('resize', size, {passive:true});
+  document.addEventListener('noctis:theme', refreshCol);
+
+  let seeded=false;
+  const io=new IntersectionObserver(es=>{
+    es.forEach(e=>{
+      if(e.isIntersecting){
+        if(!seeded){ seeded=true; prefill(620); }
+        if(!run){ run=true; if(!raf) frame(); }
+      }
+      else { run=false; if(raf && parts.length===0){ cancelAnimationFrame(raf); raf=0; } }
+    });
+  },{threshold:.08});
+  io.observe(cv);
+  // reduced motion: draw the funnel once, statically, and stop
+  if(RM){ seeded=true; prefill(620); run=false; frame(); cancelAnimationFrame(raf); raf=0; }
+})();
+
+/* ═══════════════════════════════════════════════════════════════════════
+   9 · TRACKLET PLOT — 7 detections, linear fit, residuals, ephemeris
+   ═══════════════════════════════════════════════════════════════════════ */
+(function plot(){
+  const svg=$('#plot'); if(!svg) return;
+  const NS='http://www.w3.org/2000/svg';
+  const W=640,H=380,L=58,R=22,T=22,B=44;
+  const g=(n,a)=>{const e=document.createElementNS(NS,n);for(const k in a)e.setAttribute(k,a[k]);return e;};
+  const grid=$('#plotGrid');
+
+  // synthetic-but-consistent track: 7 points on a line + small scatter
+  const pts=[
+    {t:0.00, o:  0.9}, {t:0.09, o: -1.3}, {t:0.17, o:  0.4},
+    {t:0.52, o: -0.7}, {t:0.60, o:  1.4}, {t:0.93, o: -0.5}, {t:1.00, o: 0.8}
+  ];
+  const x = t=>L + t*(W-L-R);
+  const y = v=>T + (1-v)*(H-T-B);
+
+  // axes + grid
+  for(let i=0;i<=5;i++){
+    const yy=T+(i/5)*(H-T-B);
+    grid.appendChild(g('line',{x1:L,y1:yy,x2:W-R,y2:yy,class:'plot-grid'}));
+  }
+  for(let i=0;i<=6;i++){
+    const xx=L+(i/6)*(W-L-R);
+    grid.appendChild(g('line',{x1:xx,y1:T,x2:xx,y2:H-B,class:'plot-grid'}));
+  }
+  grid.appendChild(g('line',{x1:L,y1:H-B,x2:W-R,y2:H-B,class:'plot-ax'}));
+  grid.appendChild(g('line',{x1:L,y1:T,x2:L,y2:H-B,class:'plot-ax'}));
+
+  const tl=(t,l)=>{const e=g('text',{x:x(t),y:H-B+16,'text-anchor':'middle',class:'plot-lbl'});e.textContent=l;grid.appendChild(e);};
+  tl(0,'08:02'); tl(0.25,'08:20'); tl(0.5,'08:37'); tl(0.75,'08:54'); tl(1,'09:12');
+  const yl=(v,l)=>{const e=g('text',{x:L-9,y:y(v)+3,'text-anchor':'end',class:'plot-lbl'});e.textContent=l;grid.appendChild(e);};
+  yl(0,'0.0'); yl(0.5,'1.1'); yl(1,'2.25');
+  const ax1=g('text',{x:(L+W-R)/2,y:H-8,'text-anchor':'middle',class:'plot-lbl'}); ax1.textContent='UTC  ·  2031-05-18  ·  arc 70.2 min'; grid.appendChild(ax1);
+  const ax2=g('text',{x:14,y:(T+H-B)/2,'text-anchor':'middle',class:'plot-lbl',transform:`rotate(-90 14 ${(T+H-B)/2})`}); ax2.textContent='great-circle offset  (deg)'; grid.appendChild(ax2);
+
+  // field boundary marker — the track crosses into an adjacent field
+  const fb=g('line',{x1:x(0.34),y1:T,x2:x(0.34),y2:H-B,stroke:'currentColor',class:'plot-grid','stroke-dasharray':'2 4'});
+  grid.appendChild(fb);
+  const fbt=g('text',{x:x(0.345),y:T+12,class:'plot-lbl'}); fbt.textContent='field boundary'; grid.appendChild(fbt);
+
+  // Catalogue ephemeris, deliberately offset from the fit — that gap IS the
+  // story: position disagreed, the measured rate is what confirmed identity.
+  const eph=g('path',{class:'plot-truth',d:`M${x(0)},${y(0.095)} L${x(1)},${y(1.045)}`});
+  grid.appendChild(eph);
+  const ephT=g('text',{x:x(0.30),y:y(0.70),class:'plot-lbl',fill:'currentColor'});
+  ephT.setAttribute('class','plot-lbl');
+  ephT.textContent='catalogue offset 430″';
+  ephT.setAttribute('opacity','0');
+  grid.appendChild(ephT);
+  // fitted model
+  const fit=g('path',{class:'plot-fit',d:`M${x(0)},${y(0.02)} L${x(1)},${y(0.98)}`});
+  grid.appendChild(fit);
+
+  const dots=[], resid=[];
+  pts.forEach(p=>{
+    const base = 0.02 + p.t*0.96;
+    const yv = base + p.o*0.012;
+    const r=g('line',{class:'plot-res',x1:x(p.t),y1:y(base),x2:x(p.t),y2:y(yv)});
+    grid.appendChild(r); resid.push(r);
+    const c=g('circle',{class:'plot-pt',cx:x(p.t),cy:y(yv),r:4.2});
+    grid.appendChild(c); dots.push(c);
+  });
+
+  const io=new IntersectionObserver(es=>{
+    es.forEach(e=>{
+      if(!e.isIntersecting) return; io.unobserve(e.target);
+      const len = Math.hypot(x(1)-x(0), y(0.98)-y(0.02));
+      // NB: drive dashoffset inline too — an inline dasharray/offset outranks
+      // the .draw class rule, which silently leaves the line undrawn.
+      fit.style.strokeDasharray = len; fit.style.strokeDashoffset = len;
+      fit.style.transition = 'stroke-dashoffset 2s cubic-bezier(.16,1,.3,1)';
+      requestAnimationFrame(()=>{ fit.style.strokeDashoffset = '0'; });
+      eph.classList.add('draw');
+      ephT.style.transition='opacity .6s 1.4s';
+      requestAnimationFrame(()=>{ ephT.setAttribute('opacity','.8'); });
+      dots.forEach((d,i)=>setTimeout(()=>d.classList.add('draw'), 320+i*130));
+      resid.forEach((r,i)=>setTimeout(()=>r.classList.add('draw'), 900+i*90));
+    });
+  },{threshold:.1});
+  io.observe(svg);
+})();
+
+/* ═══════════════════════════════════════════════════════════════════════
+   10 · ALL-SKY COVERAGE — Aitoff equal-area projection, procedural
+   ═══════════════════════════════════════════════════════════════════════ */
+(function sky(){
+  const cv=$('#sky'); if(!cv) return;
+  const ctx=cv.getContext('2d');
+  let W=0,H=0,D=1,t0=performance.now(),raf=0,run=false;
+
+  function css(v){ return getComputedStyle(document.documentElement).getPropertyValue(v).trim(); }
+  let COL={};
+  function refreshCol(){
+    COL.cy=css('--cy')||'#7ae2ff'; COL.am=css('--am')||'#ff8a3d';
+    COL.vi=css('--vi')||'#a68bfa'; COL.dim=css('--ink-3')||'#59647e';
+    COL.line=css('--line-2')||'rgba(160,185,235,.075)';
+    COL.ink=css('--ink-2')||'#96a1bb';
+  }
+  // Aitoff: lam ∈ [-π,π], phi ∈ [-π/2,π/2]
+  function aitoff(lam,phi){
+    const a = Math.acos(Math.cos(phi)*Math.cos(lam/2));
+    const s = a===0 ? 1 : Math.sin(a)/a;
+    return [ 2*Math.cos(phi)*Math.sin(lam/2)/s, Math.sin(phi)/s ];
+  }
+  /* Aitoff's own ranges are x ∈ [−π, π] and y ∈ [−π/2, π/2] — normalising by
+     anything else (2, or 1) throws the whole sphere off the canvas and the
+     ellipse degenerates into a cropped rectangle. */
+  const PAD = 14;
+  let RX = 1, RY = 1;
+  function scales(){ RX = (W*0.5 - PAD*D)/Math.PI; RY = (H*0.5 - PAD*D)/(Math.PI*0.5); }
+  function px(lam,phi){
+    const [ax,ay]=aitoff(lam,phi);
+    return [ W*0.5 + ax*RX, H*0.5 - ay*RY ];
+  }
+
+  // deterministic pseudo-random so the map is stable across resizes
+  let seed=1337;
+  const rnd=()=>{ seed=(seed*1664525+1013904223)&0x7fffffff; return seed/0x7fffffff; };
+
+  let cells=[], marks=[];
+  function build(){
+    seed=1337; cells=[]; marks=[];
+    for(let dec=-78; dec<=78; dec+=6){
+      const phi=dec*Math.PI/180;
+      const step = 6/Math.max(0.18, Math.cos(phi));
+      for(let ra=-180; ra<180; ra+=step){
+        const lam=ra*Math.PI/180;
+        // galactic-plane exclusion: crude great circle inclined 62°
+        const gb = Math.asin(Math.sin(phi)*Math.cos(1.0821) - Math.cos(phi)*Math.sin(lam-3.36)*Math.sin(1.0821));
+        const nearPlane = Math.abs(gb) < 0.22;
+        // declination limit of the site
+        const visible = dec > -88 && dec < 42;
+        let age;
+        if(!visible) age = 3;                 // never observed
+        else if(nearPlane) age = 2;           // deprioritised
+        else age = rnd()<0.42?0:(rnd()<0.6?1:2);
+        cells.push({lam,phi,age,w:step*Math.PI/180});
+      }
+    }
+    for(let i=0;i<26;i++){
+      let lam,phi;
+      do{ lam=(rnd()*2-1)*Math.PI; phi=(rnd()*1.4-0.75); }
+      while(Math.abs(phi)>1.25);
+      marks.push({lam,phi,kind: rnd()<0.72?'rec':'cand', ph:rnd()*6.28});
+    }
+  }
+
+  function size(){
+    const r=cv.getBoundingClientRect();
+    D=Math.min(devicePixelRatio||1,2);
+    W=Math.max(2,Math.round(r.width*D));
+    H=Math.max(2,Math.round(r.width*0.52*D));
+    cv.width=W; cv.height=H;
+    cv.style.height=(H/D)+'px';
+    scales();
+  }
+
+  function frame(){
+    raf=requestAnimationFrame(frame);
+    if(!W) return;
+    const tt=(performance.now()-t0)/1000;
+    ctx.clearRect(0,0,W,H);
+
+    // footprint cells
+    // clip the footprint to the projection boundary so no tile spills outside
+    ctx.save();
+    ctx.beginPath();
+    for(let dec=-90;dec<=90;dec+=1){ const [sx,sy]=px(-Math.PI+1e-4,dec*Math.PI/180); dec===-90?ctx.moveTo(sx,sy):ctx.lineTo(sx,sy); }
+    for(let dec=90;dec>=-90;dec-=1){ const [sx,sy]=px(Math.PI-1e-4,dec*Math.PI/180); ctx.lineTo(sx,sy); }
+    ctx.closePath(); ctx.clip();
+
+    const CELL_H = RY*(6*Math.PI/180)*0.74;
+    for(const c of cells){
+      const [sx,sy]=px(c.lam,c.phi);
+      // ∂x/∂λ ≈ cos φ near the centre line, so a constant-sky-area cell keeps a
+      // near-constant screen width once the aspect term cancels the λ step
+      const w = Math.max(1.2, RX*c.w*Math.cos(c.phi)*0.74);
+      const h = Math.max(1.2, CELL_H);
+      if(c.age===0){ ctx.fillStyle=COL.cy; ctx.globalAlpha=0.62; }
+      else if(c.age===1){ ctx.fillStyle=COL.cy; ctx.globalAlpha=0.22; }
+      else if(c.age===2){ ctx.fillStyle=COL.dim; ctx.globalAlpha=0.26; }
+      else { ctx.fillStyle=COL.dim; ctx.globalAlpha=0.07; }
+      ctx.fillRect(sx-w/2, sy-h/2, w, h);
+    }
+    ctx.restore();
+    ctx.globalAlpha=1;
+
+    // graticule
+    ctx.strokeStyle=COL.line; ctx.lineWidth=1*D;
+    for(let ra=-180; ra<=180; ra+=30){
+      ctx.beginPath();
+      for(let dec=-90; dec<=90; dec+=2){
+        const [sx,sy]=px(ra*Math.PI/180, dec*Math.PI/180);
+        dec===-90?ctx.moveTo(sx,sy):ctx.lineTo(sx,sy);
+      }
+      ctx.stroke();
+    }
+    for(let dec=-60; dec<=60; dec+=30){
+      ctx.beginPath();
+      for(let ra=-180; ra<=180; ra+=2){
+        const [sx,sy]=px(ra*Math.PI/180, dec*Math.PI/180);
+        ra===-180?ctx.moveTo(sx,sy):ctx.lineTo(sx,sy);
+      }
+      ctx.stroke();
+    }
+    // outline
+    ctx.strokeStyle=COL.ink; ctx.globalAlpha=.4;
+    ctx.beginPath();
+    for(let dec=-90;dec<=90;dec+=1){ const [sx,sy]=px(-Math.PI+1e-4,dec*Math.PI/180); dec===-90?ctx.moveTo(sx,sy):ctx.lineTo(sx,sy);}
+    for(let dec=90;dec>=-90;dec-=1){ const [sx,sy]=px(Math.PI-1e-4,dec*Math.PI/180); ctx.lineTo(sx,sy);}
+    ctx.closePath(); ctx.stroke(); ctx.globalAlpha=1;
+
+    // sweeping "current pointing" beam
+    const lam0 = ((tt*0.16)%2-1)*Math.PI;
+    ctx.strokeStyle=COL.cy; ctx.globalAlpha=.5; ctx.lineWidth=1.4*D;
+    ctx.beginPath();
+    for(let dec=-88;dec<=88;dec+=2){ const [sx,sy]=px(lam0,dec*Math.PI/180); dec===-88?ctx.moveTo(sx,sy):ctx.lineTo(sx,sy);}
+    ctx.stroke(); ctx.globalAlpha=1;
+
+    // detections
+    for(const m of marks){
+      const [sx,sy]=px(m.lam,m.phi);
+      const pu = 0.5+0.5*Math.sin(tt*1.6+m.ph);
+      const col = m.kind==='rec'?COL.am:COL.vi;
+      ctx.globalAlpha=0.16+0.16*pu;
+      ctx.fillStyle=col;
+      ctx.beginPath(); ctx.arc(sx,sy,(5+pu*5)*D,0,6.2832); ctx.fill();
+      ctx.globalAlpha=1; ctx.fillStyle=col;
+      ctx.beginPath(); ctx.arc(sx,sy,1.9*D,0,6.2832); ctx.fill();
+      if(m.kind==='cand'){
+        ctx.strokeStyle=col; ctx.globalAlpha=.75; ctx.lineWidth=1*D;
+        ctx.beginPath(); ctx.arc(sx,sy,7*D,0,6.2832); ctx.stroke(); ctx.globalAlpha=1;
+      }
+    }
+
+    // labels
+    ctx.fillStyle=COL.dim; ctx.font=`${9*D}px 'JetBrains Mono',monospace`;
+    ctx.textAlign='center';
+    [[-180,'12h'],[-90,'18h'],[0,'0h'],[90,'6h'],[180,'12h']].forEach(([ra,l])=>{
+      const [sx]=px(ra*Math.PI/180,0);
+      ctx.fillText(l, sx, H-4*D);
+    });
+    ctx.textAlign='left';
+    ctx.fillText('+60°', px(0,Math.PI/3)[0]+6*D, px(0,Math.PI/3)[1]-4*D);
+    ctx.fillText('−60°', px(0,-Math.PI/3)[0]+6*D, px(0,-Math.PI/3)[1]+12*D);
+  }
+
+  refreshCol(); size(); build();
+  addEventListener('resize', ()=>{ size(); build(); }, {passive:true});
+  document.addEventListener('noctis:theme', refreshCol);
+  const io=new IntersectionObserver(es=>{
+    es.forEach(e=>{
+      if(e.isIntersecting){ if(!raf) frame(); run=true; }
+      else if(raf){ cancelAnimationFrame(raf); raf=0; run=false; }
+    });
+  },{threshold:.05});
+  io.observe(cv);
+})();
+
+/* ═══════════════════════════════════════════════════════════════════════
+   11 · MARQUEE CONTENT
+   ═══════════════════════════════════════════════════════════════════════ */
+(function marquee(){
+  const el=$('#marq'); if(!el) return;
+  const items=['9.1 gigapixel focal plane','4.2 minute cadence','difference imaging · Alard–Lupton',
+    '3σ segmentation · deliberately inclusive','real / bogus · keep / ditch · short / long',
+    'tracklet linking across adjacent fields','9.4 second alert latency','no embargo · CC-BY-4.0',
+    'Cerro Tácana · 2 412 m'];
+  const make=()=>items.map(i=>`<span>${i}</span>`).join('');
+  el.innerHTML = make()+make();
+})();
+
+/* ═══════════════════════════════════════════════════════════════════════
+   12 · AUDIO WIRING — see the module defined near the top of the file
+   ═══════════════════════════════════════════════════════════════════════ */
+$('#sound').addEventListener('click', function(){
+  const s = audio.toggle();
+  this.setAttribute('aria-pressed', String(s));
+});
+
+/* ═══════════════════════════════════════════════════════════════════════
+   13 · THEME — art-directed night ⇄ plate, via View Transitions
+   ═══════════════════════════════════════════════════════════════════════ */
+(function theme(){
+  const btn=$('#theme'); const root=document.documentElement;
+  function apply(next){
+    root.dataset.theme=next;
+    document.dispatchEvent(new CustomEvent('noctis:theme'));
+  }
+  btn.addEventListener('click', e=>{
+    const next = root.dataset.theme==='night' ? 'plate' : 'night';
+    S.plateT = next==='plate' ? 1 : 0;
+    const r=btn.getBoundingClientRect();
+    const cx=r.left+r.width/2, cy=r.top+r.height/2;
+    const rad=Math.hypot(Math.max(cx,innerWidth-cx), Math.max(cy,innerHeight-cy));
+    if(document.startViewTransition && !RM){
+      const vt=document.startViewTransition(()=>apply(next));
+      vt.ready.then(()=>{
+        root.animate(
+          {clipPath:[`circle(0px at ${cx}px ${cy}px)`, `circle(${rad}px at ${cx}px ${cy}px)`]},
+          {duration:760, easing:'cubic-bezier(.76,0,.24,1)', pseudoElement:'::view-transition-new(root)'}
+        );
+      }).catch(()=>{});
+    } else apply(next);
+    audio.blip(1);
+  });
+})();
+
+/* ═══════════════════════════════════════════════════════════════════════
+   13b · FILE:// GUARD — the viewer needs http, this page does not
+   ═══════════════════════════════════════════════════════════════════════ */
+(function fileGate(){
+  const gate=$('#fileGate'); if(!gate) return;
+  // Only file:// is a problem. Served over http(s) the links just work.
+  if(location.protocol !== 'file:') return;
+
+  const open = e=>{ e.preventDefault(); gate.hidden=false; document.body.style.overflow='hidden'; };
+  // Gate EVERY link into ui/, not a hardcoded id list: both ui/ pages need http
+  // (fetch() is blocked on file://), and an id list silently misses any tab added
+  // later — which is exactly what happened when the Survey tab was added.
+  document.querySelectorAll('a[href^="../ui/"]').forEach(el=>el.addEventListener('click', open));
+
+  const close=()=>{ gate.hidden=true; document.body.style.overflow=''; };
+  $('#fgClose').addEventListener('click', close);
+  gate.addEventListener('click', e=>{ if(e.target===gate) close(); });
+  addEventListener('keydown', e=>{ if(e.key==='Escape' && !gate.hidden) close(); });
+
+  $('#fgCopy').addEventListener('click', async function(){
+    const txt=$('#fgCmd').textContent;
+    try{ await navigator.clipboard.writeText(txt); this.textContent='copied'; }
+    catch{ this.textContent='select it'; }          // clipboard is blocked on file:// in some browsers
+    setTimeout(()=>{ this.textContent='copy'; }, 1600);
+  });
+})();
+
+/* ═══════════════════════════════════════════════════════════════════════
+   14 · NAV STATE + CLOCK + TELEMETRY
+   ═══════════════════════════════════════════════════════════════════════ */
+(function chrome(){
+  // NB: the nav now holds an EXTERNAL link (../ui/index.html). Feeding that to
+  // querySelector throws, so anything selector-shaped must filter on href^="#".
+  const nav=$('#nav');
+  const utc=$('#tUtc'), foot=$('#footClock'), see=$('#tSee'), mag=$('#tMag');
+  let k=0;
+  function tick(){
+    const d=new Date();
+    const s=d.toISOString().slice(11,19);
+    if(utc) utc.textContent=s;
+    if(foot) foot.textContent=`${d.toISOString().slice(0,10)}  ·  ${s} UTC`;
+    if(++k%4===0){
+      if(see) see.textContent=(1.16+Math.random()*0.28).toFixed(2)+'″';
+      if(mag) mag.textContent=(20.8+Math.random()*0.5).toFixed(1);
+    }
+  }
+  tick(); setInterval(tick,1000);
+
+  function onScroll(){
+    nav.classList.toggle('stuck', scrollY>60);
+    document.body.classList.toggle('past-hero', scrollY > innerHeight*0.82);
+  }
+  addEventListener('scroll', onScroll, {passive:true});
+  onScroll();
+
+  // smooth anchor scrolling
+  $$('a[href^="#"]').forEach(a=>{
+    a.addEventListener('click', e=>{
+      const id=a.getAttribute('href');
+      if(id==='#') return;
+      const t=$(id); if(!t) return;
+      e.preventDefault();
+      t.scrollIntoView({behavior:RM?'auto':'smooth', block:'start'});
+    });
+  });
+})();
+
+/* ═══════════════════════════════════════════════════════════════════════
+   15 · MAIN LOOP
+   ═══════════════════════════════════════════════════════════════════════ */
+let last=performance.now(), fpsAcc=0, fpsN=0, degraded=false;
+function loop(now){
+  requestAnimationFrame(loop);
+  const dt = Math.min(0.05, (now-last)/1000); last=now;
+  S.t += dt;
+
+  // scroll
+  const max = Math.max(1, document.documentElement.scrollHeight - innerHeight);
+  S.scrollT = clamp(scrollY/max, 0, 1);
+  S.scroll  = lerp(S.scroll, S.scrollT, 1-Math.pow(0.001, dt));
+
+  scrub.update();
+  canvasFade();
+
+  const k = 1-Math.pow(0.0009, dt);
+  S.mx    = lerp(S.mx, S.mxT, k);
+  S.my    = lerp(S.my, S.myT, k);
+  S.diff  = lerp(S.diff, S.diffT, k);
+  S.ref   = lerp(S.ref, S.refT, k);
+  S.det   = lerp(S.det, S.detT, k);
+  S.fade  = lerp(S.fade, S.fadeT, k);
+  S.plate = lerp(S.plate, S.plateT, 1-Math.pow(0.004, dt));
+
+  cursor.frame();
+  if(GL) GL.render();
+
+  // adaptive quality: if we're consistently slow, drop the render scale once
+  if(!degraded){
+    fpsAcc += dt; fpsN++;
+    if(fpsN>110){
+      const avg = fpsAcc/fpsN;
+      if(avg > 0.026){ S.quality = 0.68; degraded=true; if(GL) GL.resize(); }
+      fpsAcc=0; fpsN=0;
+      if(!degraded && S.t>9) degraded=true; // stop measuring after warm-up
+    }
+  }
+}
+requestAnimationFrame(loop);
+
+/* resize */
+let rt=0;
+addEventListener('resize', ()=>{
+  clearTimeout(rt);
+  rt=setTimeout(()=>{ if(GL) GL.resize(); cursor.refresh(); }, 120);
+}, {passive:true});
+
+/* keyboard: T toggles theme, S toggles sound — small nicety, announced nowhere */
+addEventListener('keydown', e=>{
+  if(e.target.matches('input,textarea')) return;
+  if(e.key==='t'||e.key==='T') $('#theme').click();
+  if(e.key==='s'||e.key==='S') $('#sound').click();
+});
+
+})();
+</script>
+</body>
+</html>
