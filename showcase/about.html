@@ -255,6 +255,32 @@ html[data-theme="plate"] .scan{opacity:.16;mix-blend-mode:multiply}
   box-shadow:0 0 0 0 var(--gr);animation:pulse 2.2s infinite;
 }
 .tab-app:hover .live{background:var(--bg);box-shadow:none}
+/* The explainer pages share ONE grouped tab. Two more flat tabs do not fit:
+   five already forced a drop at 390px (see the nav breakpoint note below).
+   <details> keeps it usable on touch, where a :hover menu never opens, and
+   needs no JS. */
+.tab-group{position:relative}
+.tab-group>summary{
+  list-style:none;cursor:pointer;display:inline-flex;align-items:center;gap:7px;
+  font-family:var(--ff-m);font-size:10px;letter-spacing:.18em;text-transform:uppercase;
+  color:var(--ink-2);padding:7px 12px;transition:color .3s;
+}
+.tab-group>summary::-webkit-details-marker{display:none}
+.tab-group>summary::marker{content:''}
+.tab-group>summary:hover,.tab-group[open]>summary,.tab-group.here>summary{color:var(--ink)}
+.tab-group>summary .caret{
+  width:6px;height:6px;border-right:1px solid currentColor;border-bottom:1px solid currentColor;
+  transform:rotate(45deg) translateY(-2px);transition:transform .3s var(--e-out);
+}
+.tab-group[open]>summary .caret{transform:rotate(-135deg) translateY(1px)}
+.tab-menu{
+  position:absolute;top:calc(100% + 4px);right:0;z-index:70;min-width:210px;
+  display:flex;flex-direction:column;padding:5px;
+  background:var(--card-2);border:1px solid var(--line);border-radius:4px;
+  box-shadow:var(--shadow);backdrop-filter:blur(10px);
+}
+.tab-menu a{padding:9px 11px;white-space:nowrap;letter-spacing:.12em}
+.tab-menu a::after{left:11px;right:11px;bottom:5px}
 @keyframes pulse{0%{box-shadow:0 0 0 0 color-mix(in srgb,var(--gr) 70%,transparent)}70%{box-shadow:0 0 0 9px transparent}100%{box-shadow:0 0 0 0 transparent}}
 @media (max-width:900px){
   /* Symmetric with index.html: drop only the CURRENT page's own tab (it is
@@ -269,6 +295,13 @@ html[data-theme="plate"] .scan{opacity:.16;mix-blend-mode:multiply}
    tells the reader nothing about where it goes. */
 .tab-app .t-short{display:none}
 /* below this the wordmark has to go or the tabs run into the controls */
+/* Below this the grouped tab has to go, or .ctrl is pushed off the right edge
+   with NO scrollbar - invisible, unclickable, and it looks fine (measured
+   ctrl right edge 486px against a 390px viewport). Both explainer pages stay
+   reachable from every footer, the same trade the Cells tab already makes.
+   Dropping it here restores exactly the tab set the 390px layout was
+   originally verified against. */
+@media (max-width:700px){ .nav-links .tab-group{display:none} }
 @media (max-width:470px){ .brand-txt{display:none} }
 @media (max-width:560px){
   .tab-app .t-long{display:none}
@@ -286,7 +319,11 @@ html[data-theme="plate"] .scan{opacity:.16;mix-blend-mode:multiply}
 @media (max-width:420px){
   .nav{gap:6px}
   .nav-links{gap:0}
-  .nav-links a{padding:6px 6px}
+  /* 6px of side padding still left ctrl's right edge at 394px against a 390px
+     viewport - a 4px clip of the last button, which the earlier note claimed
+     was "under the viewport with room to spare". Measured, it was not. 4px
+     here trims ~8px across the remaining tabs and actually clears it. */
+  .nav-links a{padding:6px 4px}
   .tab-app{padding:6px 8px;gap:5px;margin-left:4px}
   .ctrl{margin-left:6px;gap:4px}
   .btn-i{width:28px;height:28px}
@@ -596,6 +633,15 @@ footer{border-top:1px solid var(--line);padding-block:clamp(34px,5vw,64px) 30px;
   <nav class="nav-links" id="navLinks" aria-label="Primary">
     <a class="tab" href="index.html" data-magnet><span>Overview</span></a>
     <a class="tab on" href="about.html" aria-current="page" data-magnet><span>About</span></a>
+    <details class="tab-group" id="objTab">
+      <summary class="tab" role="button" aria-label="Object explainers"><span>Objects</span><i class="caret" aria-hidden="true"></i></summary>
+      <nav class="tab-menu" aria-label="Object explainers">
+        <a class="tab" href="variable-star.html" data-magnet
+           title="What a variable star is, and how the pipeline types one"><span>Variable stars</span></a>
+        <a class="tab" href="agn.html" data-magnet
+           title="What an active galactic nucleus is, and how the pipeline types one"><span>Active galactic nuclei</span></a>
+      </nav>
+    </details>
     <a class="tab" href="../ui/survey.html" data-magnet
        title="Every ZTF exposure our pipeline has processed, and how it classified each"><span>Survey</span></a>
     <a class="tab" href="../ui/cells.html" data-magnet
