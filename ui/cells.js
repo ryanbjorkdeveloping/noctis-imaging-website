@@ -36,6 +36,9 @@
   var BASE = "data/survey/";
   var VIEW_URL = function (id) { return BASE + "views/" + id + ".json"; };
   var EXPOSURE_URL = function (id) { return BASE + "exposures/" + id + ".json"; };
+  var STACK_URL = function (k) { return BASE + "cells/" + k + "/manifest.json"; };
+  var STACK_DIR = function (k) { return BASE + "cells/" + k + "/"; };
+  var STACK_INDEX_URL = BASE + "cells/index.json";
   var SUMMARY_URL = BASE + "summary.json";
   var LS_VIEW = "ztf-survey-view";
   var LS_THEME = "ztf-survey-theme";
@@ -373,6 +376,7 @@
 
   /* ═══════════════════════════════════════════════════ the view body ══ */
   function renderView() {
+    stopStack();   // any running blink belongs to the view being replaced
     var v = viewById(activeView);
     var noteHost = $("viewNote"), countHost = $("viewCount"), body = $("viewBody");
     if (!v || !body) return;
@@ -609,7 +613,15 @@
         : '<span class="notrun">not recorded</span>');
     det.appendChild(grid);
 
-    det.appendChild(el("div", "stitle", "Epoch timeline — the aligned image stack"));
+    /* The stack itself — the reason a cell is worth opening. Placed above the
+       timeline: the timeline says WHEN the visits happened, this shows WHAT
+       changed between them. */
+    det.appendChild(el("div", "stitle", "The aligned stack — blink through the visits"));
+    var stackHost = el("div", null, null);
+    stackHost.id = "stackHost";
+    det.appendChild(stackHost);
+
+    det.appendChild(el("div", "stitle", "Epoch timeline"));
     det.appendChild(el("div", "hint",
       cell.n_epochs > 1
         ? "Each card is one visit to this patch, placed by its observation time — " +
@@ -636,6 +648,330 @@
 
     host.appendChild(det);
     renderTimeline(cell);
+    renderStack(cell);
+  }
+
+  /* ═══════════════════════════════════════════ the aligned image stack ══
+     N visits to one patch of sky, every one resampled onto the SAME pixel
+     grid at build time (ZTF dithers between visits, so the raw frames are not
+     aligned and blinking them would show fake motion).
+
+     Two layers: ZTF's deep reference co-add as the static sky, and this
+     epoch's difference as a change overlay - transparent where nothing
+     changed, amber where something brightened, cyan where something faded.
+     Step or blink through the epochs and the changes are what move. */
+  var stack = null;      // the live viewer state, or null when none is mounted
+
+  function renderStack(cell) {
+    var host = $("stackHost");
+    if (!host) return;
+    host.innerHTML = "";
+    stack = null;
+
+    if ((cell.n_epochs || 0) < 2) {
+      host.appendChild(el("div", "hint",
+        "One visit on file for this cell, so there is nothing to blink it against. " +
+        "A stack needs at least two epochs of the same patch."));
+      return;
+    }
+
+    var status = el("div", "hint", "Loading the image stack…");
+    host.appendChild(status);
+
+    fetchJSON(STACK_URL(cell.cell_key)).then(function (man) {
+      host.innerHTML = "";
+      mountStack(host, cell, man);
+    })["catch"](function () {
+      /* Why there is no stack matters. "Not built yet" and "these frames
+         cannot be trusted to be the same patch of sky" are very different
+         statements, and the builder already recorded which one applies. */
+      return stackIndex().then(function (idx) {
+        var why = null;
+        (((idx || {}).skipped) || []).forEach(function (s) {
+          if (s.cell_key === cell.cell_key) why = s.reason;
+        });
+        host.innerHTML = "";
+        host.appendChild(el("div", "hint", why
+          ? "No image stack for this cell — " + esc(why) + "."
+          : "No baked image stack for this cell yet. The pictures are a separate " +
+            "build step from the catalog: <code>.venv/bin/python ui/build_cell_stacks.py</code>. " +
+            "The epoch timeline and detections below are unaffected."));
+      });
+    })["catch"](function () { /* index missing too - the note above already stands */ });
+  }
+
+  var stackIdx = null;
+  function stackIndex() {
+    if (stackIdx) return stackIdx;
+    stackIdx = fetchJSON(STACK_INDEX_URL)["catch"](function () { return null; });
+    return stackIdx;
+  }
+
+  function mountStack(host, cell, man) {
+    var W = man.grid.width, H = man.grid.height;
+    var dir = STACK_DIR(cell.cell_key);
+    var epochs = man.epochs || [];
+
+    var view = el("div", "stk-view", null);
+    /* Size the box to the DATA's aspect so the quadrant fills it. A fixed-height
+       box leaves ~300px of dead black either side of a square ZTF quadrant. */
+    view.style.aspectRatio = W + " / " + H;
+    var pan = el("div", "stk-pan", null);
+    var sky = null;
+    if (man.sky) {
+      sky = el("img", "stk-img stk-sky", null);
+      sky.src = dir + man.sky;
+      sky.alt = "Deep reference co-add for " + cell.cell_key;
+      pan.appendChild(sky);
+    }
+    var ov = el("img", "stk-img stk-ov", null);
+    ov.alt = "Change overlay";
+    pan.appendChild(ov);
+    view.appendChild(pan);
+    var marks = el("div", "stk-marks", null);
+    view.appendChild(marks);
+    var tip = el("div", "stk-tip", null);
+    view.appendChild(tip);
+    host.appendChild(view);
+
+    /* preload every overlay before blinking, or the first pass through the
+       epochs stutters as each PNG arrives and reads as the data being jumpy */
+    epochs.forEach(function (e) { var i = new Image(); i.src = dir + e.image; });
+
+    var S = {
+      i: 0, scale: 1, tx: 0, ty: 0, playing: false, timer: null,
+      showSky: !!man.sky, showMarks: true, opacity: 1
+    };
+    stack = S;
+
+    /* ── layout: pan/zoom in view coordinates ─────────────────────────── */
+    /* Fit the WHOLE quadrant, not just its width: this is a survey cell, and
+       the first question is what the patch looks like as a patch. Fitting to
+       width crops ~40% of the frame off the bottom at this aspect. */
+    function fit() {
+      var vw = view.clientWidth || W, vh = view.clientHeight || H;
+      S.scale = Math.min(vw / W, vh / H);
+      S.tx = 0;
+      S.ty = 0;
+      layout();
+    }
+    function clamp() {
+      var vw = view.clientWidth, vh = view.clientHeight;
+      var iw = W * S.scale, ih = H * S.scale;
+      S.tx = iw <= vw ? (vw - iw) / 2 : Math.min(0, Math.max(vw - iw, S.tx));
+      S.ty = ih <= vh ? (vh - ih) / 2 : Math.min(0, Math.max(vh - ih, S.ty));
+    }
+    function layout() {
+      clamp();
+      pan.style.width = W + "px";
+      pan.style.height = H + "px";
+      pan.style.transform = "translate(" + S.tx + "px," + S.ty + "px) scale(" + S.scale + ")";
+      placeMarks();
+    }
+
+    /* Markers live in an UNSCALED layer and are positioned from the image
+       coordinates every frame, so a zoomed-in view gets more separation
+       between reticles rather than fatter reticles. */
+    function placeMarks() {
+      var kids = marks.children;
+      for (var i = 0; i < kids.length; i++) {
+        var m = kids[i];
+        var x = Number(m.getAttribute("data-x")), y = Number(m.getAttribute("data-y"));
+        m.style.left = (S.tx + x * S.scale) + "px";
+        m.style.top = (S.ty + y * S.scale) + "px";
+      }
+    }
+
+    function showMarks(ep) {
+      marks.innerHTML = "";
+      if (!S.showMarks) return;
+      (ep.markers || []).forEach(function (k) {
+        var cls = "stk-m" + (k.route === "SHORT_NEA_CANDIDATE" ? " short" : "") +
+                  (k.sign < 0 ? " neg" : "");
+        var m = el("button", cls, null);
+        m.type = "button";
+        m.setAttribute("data-x", k.x);
+        m.setAttribute("data-y", k.y);
+        m.setAttribute("aria-label", k.row_id);
+        m.addEventListener("mouseenter", function () { showTip(k, m); });
+        m.addEventListener("mouseleave", hideTip);
+        m.addEventListener("focus", function () { showTip(k, m); });
+        m.addEventListener("blur", hideTip);
+        m.addEventListener("click", function (e) {
+          e.stopPropagation();
+          selectEpoch(ep.exposure_id);
+        });
+        marks.appendChild(m);
+      });
+      placeMarks();
+    }
+
+    function showTip(k, node) {
+      var bits = [
+        "<b>" + esc(k.row_id) + "</b>",
+        "S/N " + esc(num(k.snr, 1)),
+        k.sign < 0 ? "faded" : "brightened"
+      ];
+      if (k.elongation != null) bits.push("elong " + esc(num(k.elongation, 2)));
+      if (k.route) bits.push(esc(ROUTE_TEXT[k.route] || k.route));
+      if (k.verdict) bits.push(esc(k.verdict));
+      tip.innerHTML = bits.join(" · ");
+      tip.style.left = node.style.left;
+      tip.style.top = node.style.top;
+      tip.classList.add("on");
+    }
+    function hideTip() { tip.classList.remove("on"); }
+
+    /* ── epoch selection ──────────────────────────────────────────────── */
+    function setEpoch(i, tellPage) {
+      S.i = (i + epochs.length) % epochs.length;
+      var ep = epochs[S.i];
+      ov.src = dir + ep.image;
+      showMarks(ep);
+      label.innerHTML =
+        "<b>" + esc(fmtTimeOfDay(ep.obsjd)) + "</b> · " + esc(ep.ut_date) +
+        " · visit " + (S.i + 1) + " of " + epochs.length +
+        ' <span class="stk-sub">' + intf(ep.n_detections) + " detections" +
+        (ep.n_short ? " · " + intf(ep.n_short) + " fast-mover" : "") + "</span>";
+      slider.value = String(S.i);
+      if (tellPage) selectEpoch(ep.exposure_id);
+    }
+
+    function play(on) {
+      S.playing = on;
+      playBtn.textContent = on ? "❚❚  pause" : "▶  blink";
+      playBtn.setAttribute("aria-pressed", String(on));
+      if (S.timer) { clearInterval(S.timer); S.timer = null; }
+      if (on) S.timer = setInterval(function () { setEpoch(S.i + 1, false); }, 700);
+    }
+
+    /* ── controls ─────────────────────────────────────────────────────── */
+    var bar = el("div", "stk-bar", null);
+    var label = el("div", "stk-label", null);
+
+    var prev = el("button", "stk-b", "◀");
+    prev.type = "button"; prev.title = "previous visit";
+    prev.addEventListener("click", function () { play(false); setEpoch(S.i - 1, false); });
+
+    var playBtn = el("button", "stk-b stk-play", "▶  blink");
+    playBtn.type = "button";
+    playBtn.addEventListener("click", function () { play(!S.playing); });
+
+    var next = el("button", "stk-b", "▶");
+    next.type = "button"; next.title = "next visit";
+    next.addEventListener("click", function () { play(false); setEpoch(S.i + 1, false); });
+
+    var slider = el("input", "stk-range", null);
+    slider.type = "range"; slider.min = "0"; slider.max = String(epochs.length - 1);
+    slider.step = "1"; slider.value = "0";
+    slider.setAttribute("aria-label", "visit");
+    slider.addEventListener("input", function () { play(false); setEpoch(Number(slider.value), false); });
+
+    bar.appendChild(prev); bar.appendChild(playBtn); bar.appendChild(next);
+    bar.appendChild(slider); bar.appendChild(label);
+    host.appendChild(bar);
+
+    /* second row: what is drawn, and how strongly */
+    var bar2 = el("div", "stk-bar stk-bar2", null);
+    function toggle(txt, on, fn) {
+      var b = el("button", "stk-t", esc(txt));
+      b.type = "button";
+      b.setAttribute("aria-pressed", String(on));
+      b.addEventListener("click", function () {
+        on = !on;
+        b.setAttribute("aria-pressed", String(on));
+        fn(on);
+      });
+      bar2.appendChild(b);
+      return b;
+    }
+    if (man.sky) {
+      toggle("deep sky", true, function (on) { sky.style.display = on ? "" : "none"; });
+    }
+    toggle("markers", true, function (on) { S.showMarks = on; showMarks(epochs[S.i]); });
+
+    var op = el("input", "stk-range stk-op", null);
+    op.type = "range"; op.min = "0"; op.max = "100"; op.value = "100";
+    op.setAttribute("aria-label", "change overlay strength");
+    op.addEventListener("input", function () { ov.style.opacity = String(Number(op.value) / 100); });
+    bar2.appendChild(el("span", "stk-oplab", "changes"));
+    bar2.appendChild(op);
+
+    var rst = el("button", "stk-t", "reset view");
+    rst.type = "button";
+    rst.addEventListener("click", fit);
+    bar2.appendChild(rst);
+    host.appendChild(bar2);
+
+    /* ── legend + provenance. The picture must carry its own caveats. ─── */
+    var lg = el("div", "stk-legend", null);
+    var sd = man.sky_display, dd = man.display;
+    lg.innerHTML =
+      '<span class="stk-key"><i class="sw pos"></i>brightened / appeared</span>' +
+      '<span class="stk-key"><i class="sw neg"></i>faded</span>' +
+      '<span class="stk-key"><i class="sw base"></i>deep sky (unchanged)</span>' +
+      '<span class="stk-key"><i class="sw mk"></i>catalogued detection</span>';
+    host.appendChild(lg);
+
+    var prov = el("div", "stk-prov", null);
+    prov.innerHTML =
+      "Every visit is resampled onto one shared pixel grid — ZTF dithers " +
+      "between visits by a few pixels, and without that step a blink shows " +
+      "motion that is not there. " +
+      (sd ? "The sky underneath is <b>" + esc(sd.product) + "</b>" +
+            (sd.n_frames ? " (" + intf(sd.n_frames) + " frames" +
+              (sd.maglimit ? ", limiting mag " + esc(num(sd.maglimit, 1)) : "") + ")" : "") +
+            " — the static sky each difference was measured against, not one of the visits. "
+          : "No deep reference is baked for this cell, so only the changes are drawn. ") +
+      "Colour marks where <b>" + esc(dd.product) + "</b> departs from zero, fading in at the " +
+      "pipeline's own " + esc(dd.floor_sigma) + "σ detection threshold so the picture lights up the " +
+      "same population the catalog was drawn from. One shared stretch across all " +
+      "visits — per-frame autoscaling would erase the brightness changes this exists to show. " +
+      "Display only: detection and measurement ran on the full-resolution difference.";
+    host.appendChild(prov);
+
+    /* ── pan / zoom ───────────────────────────────────────────────────── */
+    view.addEventListener("wheel", function (e) {
+      e.preventDefault();
+      var r = view.getBoundingClientRect();
+      var cx = e.clientX - r.left, cy = e.clientY - r.top;
+      var min = (view.clientWidth || W) / W;
+      var s2 = Math.min(8, Math.max(min, S.scale * (e.deltaY < 0 ? 1.15 : 1 / 1.15)));
+      // keep the sky under the cursor fixed while zooming
+      S.tx = cx - (cx - S.tx) * (s2 / S.scale);
+      S.ty = cy - (cy - S.ty) * (s2 / S.scale);
+      S.scale = s2;
+      layout();
+    }, { passive: false });
+
+    var drag = null;
+    view.addEventListener("pointerdown", function (e) {
+      if (e.target.classList.contains("stk-m")) return;
+      drag = { x: e.clientX, y: e.clientY, tx: S.tx, ty: S.ty };
+      view.setPointerCapture(e.pointerId);
+      view.classList.add("grabbing");
+    });
+    view.addEventListener("pointermove", function (e) {
+      if (!drag) return;
+      S.tx = drag.tx + (e.clientX - drag.x);
+      S.ty = drag.ty + (e.clientY - drag.y);
+      layout();
+    });
+    function endDrag() { drag = null; view.classList.remove("grabbing"); }
+    view.addEventListener("pointerup", endDrag);
+    view.addEventListener("pointercancel", endDrag);
+
+    window.addEventListener("resize", fit);
+
+    setEpoch(0, false);
+    fit();
+  }
+
+  /* Stop a running blink when the page moves on, or the timer keeps firing
+     against detached nodes for the rest of the session. */
+  function stopStack() {
+    if (stack && stack.timer) { clearInterval(stack.timer); stack.timer = null; }
+    stack = null;
   }
 
   /* ── the timeline: positioned by obsjd, lanes from MEASURED heights ──
@@ -852,6 +1188,13 @@
     table.appendChild(tb);
     scroll.appendChild(table);
     return scroll;
+  }
+
+  function fetchJSON(url) {
+    return fetch(url).then(function (r) {
+      if (!r.ok) throw new Error("HTTP " + r.status);
+      return r.json();
+    });
   }
 
   function fetchExposure(id) {

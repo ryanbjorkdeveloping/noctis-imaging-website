@@ -2197,6 +2197,7 @@ A research agent ran primary-source lookups to decide FITS-in-the-browser method
 ui/
 ├── index.html               # the page: boots Aladin Lite + calls displayFITS() on the .fits.fz; <script>s catalog-overlay.js + panel.js
 ├── bootstrap.sh              # fetch vendored aladin.js + copy FITS/catalog into ui/data/ (gitignored assets)
+├── build_cell_stacks.py      # per-CELL aligned image stack: deep reference (kind="ref") as the static sky + one RGBA change overlay per epoch, all reprojected onto ONE shared grid → data/survey/cells/<cell_key>/
 ├── build_color_layers.py     # Phase 7: deep per-band ZTF stacks (30 zr + 29 zg, common MAGZP, median, TAN grid) → deep_{r,g}_tan.fits; photometry PRESERVED (SKYMU/SKYSIG/SKYMODE), 128px NaN edge mask
 ├── catalog-overlay.js        # parses 2 .ecsv, joins on row_id → ONE Aladin catalog with a custom per-source canvas draw (Phase 7; the old 4-catalog sign×braai_pass split is gone), hover tooltip, click → emit CustomEvent
 ├── overlay-emphasis.css      # Phase 7: reticle + emphasis-pill styling (ztf-* prefixed)
@@ -2966,6 +2967,68 @@ the offline path to become real.
 patch of sky; its exposures are repeat visits reduced against a shared deep reference, and that
 stack is what "N images aligned on top of each other" means concretely. Carries `n_epochs`,
 `span_hours`, per-epoch `obsjd`/`n_detections`/`n_short`/`stage_mask`, and `quadrant_ambiguous`.
+
+### The aligned image stack — `ui/build_cell_stacks.py` + the stack viewer in `ui/cells.js` (2026-08-13)
+`views/cells.json` reassembled a cell's repeat visits as NUMBERS; this turns them into PICTURES.
+Clicking a cell on `ui/cells.html` now opens **N visits to that patch, on one shared pixel grid**,
+steppable/blinkable, with the catalogued detections overlaid. This is the concrete answer to
+"10 images aligned on top of each other, for 10 areas".
+
+**THE LOAD-BEARING FACT — the epochs are NOT already aligned.** ZTF's official diff is built on the
+SCIENCE frame's grid and consecutive visits are dithered. Measured on 516/c14/q1 by
+`phase_cross_correlation`: **raw arrays 3.04″ apart (3 px) → 0.00″ after reprojection** onto the
+first epoch's WCS. Stacking the raw arrays would shift every star a few px per frame, so a blink
+would manufacture apparent MOTION on sources that never moved — precisely the false-positive class
+the motion pipeline exists to reject. `downsampled_grid()` builds the shared TAN grid from
+`wcs.pixel_scale_matrix` (never a CD/PC/CDELT keyword whitelist — the `ui/bootstrap.sh` 3600″/px bug).
+
+**Two layers, and the second is why the first is needed.**
+- `sky.png` — **ZTF's deep reference co-add** (`kind="ref"`, `refimg.fits`), ONE download per
+  quadrant (~40 MB, cached in `$ZTFDATA/ref`), asinh, black point at sky+1.5σ. This is literally the
+  static sky each difference was measured against, and it is deeper than any single visit (e.g. 22
+  frames, maglimit 22.9). One file per cell, not one per epoch — 1/6 the download of science frames,
+  and conceptually the correct base.
+- `<ffd>.png` — that epoch's **change overlay**, RGBA: transparent where nothing changed, amber
+  where flux appeared, cyan where it faded. Alpha fades in from `OVER_FLOOR_SIGMA = 3.0` — the
+  pipeline's own `detect.N_SIGMA` — so the picture lights up the same population the catalog was
+  drawn from and image and numbers cannot tell different stories.
+
+**Three display findings, each from rendering and LOOKING, not from reasoning:**
+1. **Flat greyscale diff is unreadable.** First attempt rendered the raw difference at ±4σ: the
+   pixel noise fills the whole ramp and the frame reads as static. ±15σ fixed it (same lesson and
+   direction as `cut_streak_stamp`'s span 3.5 → 12), but the two-layer overlay is better still and
+   is what shipped. **asinh is WORSE than linear here** — it re-amplifies the low-σ noise.
+2. **A linear alpha ramp left the overlay nearly invisible.** Measured on the live page: mean
+   contribution **2 of 255 levels**, only 286 px with legible hue. `OVER_GAMMA = 0.5` lifts a
+   marginal 4σ residual from alpha 0.11 → 0.33 while preserving ordering → mean 7.4, **1517 px of
+   legible amber/cyan (5×)**.
+3. **Fit the whole quadrant, not its width.** Fit-to-width cropped ~40% of the frame (75 of 150
+   markers off-screen); fit-to-contain plus an inline `aspect-ratio` on the box → 150/150 visible.
+
+**A quadrant_ambiguous cell gets NO stack, deliberately.** Its `(ccdid, qid)` predates the
+`resolve_local` fix, so `resolve_local` finds 0 hits — and the frame that a relaxed glob WOULD find
+belongs to a different quadrant, i.e. **a different patch of sky**. Stacking that would fabricate an
+aligned sequence out of unrelated frames. Verified: `20190131342072` for 516/c13/**q1** exists only
+as c13/**q2**. The builder records the reason in `cells/index.json` `skipped[]` and the page prints
+it, so "not built yet" and "these frames cannot be trusted" never read the same.
+
+**Viewer** (`renderStack`/`mountStack` in `cells.js`, `.stk-*` in `cells.css`): pan/zoom (wheel
+zooms about the cursor), prev/next/slider, **blink** at 700 ms, toggles for the sky layer and
+markers, an overlay-strength slider, reset. Markers live in an **unscaled** layer positioned from
+image coordinates each frame, so zooming separates reticles instead of fattening them; fast-mover
+candidates get size AND colour, not colour alone. Every overlay is preloaded on mount or the first
+blink pass stutters and reads as the data being jumpy. `stopStack()` runs at the top of
+`renderView()` — otherwise the blink timer keeps firing against detached nodes for the session.
+
+**Verified over CDP on the live page**, not statically: sky and overlay both `naturalWidth > 0`,
+150/150 markers inside the frame and none stacked at the origin, stepping CHANGES the overlay `src`,
+blink advances on its own, zoom transforms and markers track it, `overflowX 0` at 390 px, **0
+console errors, 0 failed requests**. Blink shows real change: ~430 screen px differ between visit 1
+and visit 2, strongest delta `(235,171,78)` = the amber ramp.
+
+Run: `.venv/bin/python ui/build_cell_stacks.py [--force] [--cell KEY] [--no-sky]` (needs IRSA for
+the references; `--no-sky` is fully offline). Output `ui/data/survey/cells/<cell_key>/`, ~0.3 MB per
+epoch + ~0.17 MB sky.
 
 **New: `enqueue --spread`** — one cell per DISTINCT field. Ranking purely by visit count returns
 quadrants of a SINGLE field (a ZTF field reads out as 64 quadrants sharing a visit count), i.e. ten

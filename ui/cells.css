@@ -527,3 +527,80 @@ footer{
   *,*::before,*::after{animation-duration:.001ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}
   .rv{opacity:1;transform:none}
 }
+
+/* ═══════════════════════════════════════════ the aligned image stack ══
+   Two stacked layers (deep-reference sky, per-epoch change overlay) inside a
+   pan/zoom viewport, with the detection markers in an UNSCALED layer above so
+   zooming separates them rather than fattening them. */
+.stk-view{
+  position:relative;overflow:hidden;margin:14px 0 0;
+  /* aspect-ratio is set inline from the baked grid; the cap keeps a tall
+     quadrant from pushing the controls off-screen */
+  max-height:min(74vh,760px);max-width:100%;
+  border:1px solid var(--line);border-radius:4px;
+  background:#000;cursor:grab;touch-action:none;
+}
+.stk-view.grabbing{cursor:grabbing}
+.stk-pan{position:absolute;left:0;top:0;transform-origin:0 0;will-change:transform}
+.stk-img{
+  position:absolute;left:0;top:0;width:100%;height:100%;
+  /* the honest pixel: no browser smoothing between ZTF pixels */
+  image-rendering:pixelated;-ms-interpolation-mode:nearest-neighbor;
+}
+.stk-ov{mix-blend-mode:screen}
+
+.stk-marks{position:absolute;inset:0;pointer-events:none}
+.stk-m{
+  position:absolute;width:16px;height:16px;margin:-8px 0 0 -8px;padding:0;
+  border:1px solid rgba(122,226,255,.75);border-radius:50%;
+  background:transparent;cursor:pointer;pointer-events:auto;
+  box-shadow:0 0 0 1px rgba(0,0,0,.55);
+}
+.stk-m.neg{border-color:rgba(255,255,255,.5)}
+/* a fast-mover candidate is the one thing worth spotting from across the
+   frame, so it gets size AND a different colour, not colour alone */
+.stk-m.short{width:26px;height:26px;margin:-13px 0 0 -13px;border-width:2px;border-color:var(--am)}
+.stk-m:hover,.stk-m:focus{border-color:#fff;outline:none;box-shadow:0 0 8px rgba(255,255,255,.6)}
+
+.stk-tip{
+  position:absolute;transform:translate(14px,-50%);pointer-events:none;
+  background:var(--card-2);border:1px solid var(--line);border-radius:3px;
+  padding:5px 9px;font-family:var(--ff-m);font-size:11px;color:var(--ink);
+  white-space:nowrap;opacity:0;transition:opacity .12s;z-index:4;max-width:none;
+}
+.stk-tip.on{opacity:1}
+.stk-tip b{color:var(--cy);font-weight:400}
+
+.stk-bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:10px}
+.stk-bar2{margin-top:7px}
+.stk-b,.stk-t{
+  font-family:var(--ff-m);font-size:11px;letter-spacing:.06em;color:var(--ink-2);
+  background:var(--card);border:1px solid var(--line);border-radius:3px;
+  padding:6px 11px;cursor:pointer;transition:color .15s,border-color .15s;
+}
+.stk-b:hover,.stk-t:hover{color:var(--ink);border-color:var(--cy)}
+.stk-play{min-width:92px;color:var(--cy)}
+.stk-t[aria-pressed="false"]{color:var(--ink-3);opacity:.55}
+.stk-range{flex:1 1 160px;min-width:120px;accent-color:var(--cy)}
+.stk-op{flex:0 1 110px}
+.stk-oplab{font-family:var(--ff-m);font-size:11px;color:var(--ink-3);letter-spacing:.06em}
+.stk-label{font-family:var(--ff-m);font-size:11px;color:var(--ink-2);flex:1 1 100%}
+.stk-label b{color:var(--ink);font-weight:400}
+.stk-sub{color:var(--ink-3)}
+
+.stk-legend{display:flex;flex-wrap:wrap;gap:16px;margin:12px 0 6px}
+.stk-key{display:inline-flex;align-items:center;gap:7px;font-size:11.5px;color:var(--ink-2);
+  font-family:var(--ff-m);letter-spacing:.04em}
+.stk-key .sw{width:11px;height:11px;border-radius:2px;display:inline-block}
+.stk-key .sw.pos{background:#ffb047}
+.stk-key .sw.neg{background:#5ec8ff}
+.stk-key .sw.base{background:#c9d3e6}
+.stk-key .sw.mk{background:transparent;border:1px solid rgba(122,226,255,.85);border-radius:50%}
+.stk-prov{color:var(--ink-3);font-size:12px;line-height:1.65;max-width:90ch;margin-top:4px}
+.stk-prov b{color:var(--ink-2);font-weight:400}
+.stk-prov code{font-family:var(--ff-m);font-size:11px;color:var(--cy)}
+
+@media (max-width:700px){
+  .stk-view{max-height:min(56vh,440px)}
+  .stk-label{font-size:10.5px}
+}
