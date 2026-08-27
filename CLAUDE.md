@@ -2199,6 +2199,10 @@ ui/
 ├── bootstrap.sh              # fetch vendored aladin.js + copy FITS/catalog into ui/data/ (gitignored assets)
 ├── build_cell_stacks.py      # per-CELL aligned image stack: deep reference (kind="ref") as the static sky + one RGBA change overlay per epoch, all reprojected onto ONE shared grid → data/survey/cells/<cell_key>/
 ├── build_color_layers.py     # Phase 7: deep per-band ZTF stacks (30 zr + 29 zg, common MAGZP, median, TAN grid) → deep_{r,g}_tan.fits; photometry PRESERVED (SKYMU/SKYSIG/SKYMODE), 128px NaN edge mask
+├── cell-detections.js        # the difference viewer's detections sidebar: this epoch's rows, each with its own difference cutout; listens `ztf:cell-epoch`, emits `ztf:detection-click`
+├── cell-detections.css       # its styling (cd-* prefixed; self-injected by the JS)
+├── det_stamps.py             # cut a (sci|ref|diff) 63px stamp for ANY harvested detection, straight from the run's own FITS (used by build_survey.py); WCS-positioned, frame-sigma scaled, quadrant-label-independent
+├── detail-drawer.css         # the per-detection drawer + the five honesty-category hues; linked by survey.html, cell.html and cell-aladin.html (pairs with survey-detail.js)
 ├── catalog-overlay.js        # parses 2 .ecsv, joins on row_id → ONE Aladin catalog with a custom per-source canvas draw (Phase 7; the old 4-catalog sign×braai_pass split is gone), hover tooltip, click → emit CustomEvent
 ├── overlay-emphasis.css      # Phase 7: reticle + emphasis-pill styling (ztf-* prefixed)
 ├── panel.js                  # Worker F3: listens for `ztf:detection-click` event, slides in right drawer with 1x3 tinted triplet + verdict
@@ -2772,6 +2776,84 @@ errors, `overflowX` 0 everywhere**, mobile `visibleTabs=4` and `ctrlRight≈394`
 (previously 445 on `agn.html`), all cross-page links (`index.html`↔`about.html`↔`variable-star.html`
 ↔`agn.html`↔`../ui/*`) return HTTP 200. Untracked like the rest of `showcase/` until committed.
 
+**2026-08-17 — close-up / difference-image stamp figures added to both pages, closing part of the
+"prose-only, no figures" gap flagged above.** Each page gained a `.figs` row of 3 hand-authored
+inline SVG "postage stamp" panels (viewBox `0 0 120 120`, styled to read as a 63×63 px CCD cutout —
+faint pixel grid, a few fixed field-star dots, a corner-cross reticle), inserted additively inside an
+existing section (`variable-star.html`'s `#how-found`, `agn.html`'s `#the-signature`) so no section
+was renumbered and no anchor IDs changed. No new JS: pure declarative SVG, revealed by the page's
+existing generic `.rv` scroll-observer, no procedural generator (`mulberry32`/`el()`) needed.
+- **Variable-star page:** close-up (single bright point + faint field stars) → difference·brightening
+  (amber residual, same fixed pixel, background stars cancelled to black) → difference·fading (cyan
+  residual, same pixel) — the amber/cyan pair visualizes the pulsation itself as a sign flip at a
+  position that never moves.
+- **AGN page:** close-up (a violet-tinted elliptical host-galaxy glow with a tight bright point
+  exactly at centre — the "AGN looks like a star" point made visually literal) → two difference
+  panels at unrelated visits with deliberately UNEQUAL residual amplitude (large amber, small cyan)
+  and no shared rhythm, to draw stochastic variability as visibly different from the variable-star
+  page's clean regular alternation.
+- **Load-bearing colour decision:** all stamp-panel colours (`.stamp-*`, `.stop-*` classes) are fixed
+  hex, deliberately NOT the site's theme tokens (`var(--am)`/`var(--cy)` swap to muted, dark-on-light
+  values in "plate" theme that would go near-invisible against a fixed near-black image background) —
+  the reasoning is stated inline in a CSS comment: a rendered instrument photograph shouldn't repaint
+  itself when a reader flips night⇄plate, unlike the surrounding UI chrome (card border/background/
+  labels), which stays on theme tokens and re-themes normally.
+- **Verified over CDP** (both pages, both themes, `serve.sh` + headless Chrome via
+  `--remote-debugging-port` + `--remote-allow-origins=*`, the same recipe as the Phase-7/About-page
+  verification above): 3/3 figures + 3/3 svgs present per page, zero console errors, correct render in
+  both night and plate theme (screenshot-checked, not just asserted).
+
+### `showcase/about.html` + `showcase/about-timeline.js` — rewritten as the REAL project's About page (2026-08-17)
+Every other page in `showcase/` stays inside the NOCTIS ARRAY fiction (with real "in this project"
+callouts). About is now the deliberate exception: at the user's request it was rewritten to be an
+honest overview of the real capstone project — content pulled from the user's own written abstract
+(Introduction/Motivation/Problem Statement/Approach/Result, stored in a Google Doc) plus this file's
+own documented build history — using the page's existing NOCTIS design chrome (nav, procedural sky,
+`.truth` disclosure pattern, timeline component, card grid, principles list) as the container, not
+as more fiction. The design/CSS/JS scaffolding is untouched; only copy (and the timeline's data
+array) changed.
+- **Disclosure section** now states plainly that NOCTIS ARRAY itself (the Overview page's invented
+  instrument/site/numbers) is a design skin, but *this page* is the real project — including the
+  abstract's own honest self-assessment: the realistic goal was never "discover something new," it
+  was assembling existing pretrained systems (braai, ALeRCE, DeepStreaks) and existing subtraction
+  methods (ois/ZOGY) into one working, validated pipeline behind a public interface, and it has made
+  zero novel discoveries (recoveries / candidates / verdicts only, per the site-wide honesty rule).
+- **Mission section** (why survey / why subtract / why be inclusive) needed almost no content
+  change — it already described the real Stage 2/3 engineering accurately; only the fictional
+  opening stat line was swapped for a real one.
+- **Site section renamed "The data"** — the fictional Cerro Tácana ridge description (with three
+  procedural SVG charts of invented seeing/elevation/nights statistics) was replaced with real facts
+  about ZTF/Palomar (48″ Oschin Schmidt, IRSA/NASA-IPAC, field 468 · RA150/Dec2 inside the COSMOS
+  footprint, the 40-epoch 1.3–1.7″ reference set) — no fabricated-looking charts, text + a real stat
+  list only. The three now-orphaned figure-drawing IIFEs (`ridge`/`seeing`/`nights`, ~170 lines) plus
+  the now-unused `mulberry32`/`el`/`SVGNS` helpers were deleted rather than left dead.
+- **Construction timeline (`about-timeline.js`)** — the `ENTRIES` array was replaced wholesale: six
+  real build stages (alignment → subtraction → detection → classification → motion/linking →
+  survey+UI), each with real `[[Stage,braai recall/threshold/etc.]]` meta facts instead of invented
+  telescope-tube counts. The `tubes` field (drives the ring-tick marker glyph) was repurposed
+  as "stages complete" (1→6) rather than renamed, to minimize risk to the rendering code. Only the
+  final entry (survey harvester + UI, 2026-08) has a real `datetime`; `buildItem()` was changed to
+  skip the `<time datetime>` attribute when an entry doesn't supply one, rather than invent a date
+  for stages 1–4 that aren't individually dated in this file.
+- **"Six disciplines" people section → "Six real problems, one pipeline"** — reframed from a
+  fictional observatory staff list into the six real technical areas (data acquisition, alignment,
+  difference imaging, classification, motion/linking, data & delivery), naming the actual
+  tools/libraries used in each. Existing SVG glyphs kept (generic enough to still fit).
+- **Principles section** — four of five commitments were already accurate to this project's real
+  engineering philosophy (publish rejections, error bars, reproducibility, inclusive-threshold
+  detection) and needed only light editing; "No embargo" (a public alert-broker concept that doesn't
+  apply here) was replaced with "Never claim discovery" — the single most load-bearing honesty rule
+  in the whole `ztf_data`/Stage-4 track, made explicit as its own principle for the first time.
+- **Footer** — "This site" column gained the Survey/Cells links (nav already had them; footer had
+  drifted out of sync), and the bottom disclosure line was reworded to match the page's real content.
+- **Also fixed in the same pass:** `showcase/variable-star.html`'s footer disclosure line was missing
+  the "...astrophysics and results described above are real" parity clause that `agn.html` already
+  had (flagged by an accuracy-audit subagent run first over all `showcase/`+`ui/` pages, which found
+  the rest of the site's numeric claims and honesty framing already correct — no other fixes needed).
+- **Verified over CDP** (not statically): all 6 timeline entries render with the real titles, zero
+  console errors on load and reload, `overflowX` 0 at both 1440px and 390px, mobile `.ctrl` right
+  edge inside the viewport, theme toggle still works, the real stat list renders correctly.
+
 ---
 
 ## Survey Harvester + Results Store + Survey UI (WORKING — 2026-08-11, branch `feat/survey-harvester`)
@@ -2968,6 +3050,59 @@ patch of sky; its exposures are repeat visits reduced against a shared deep refe
 stack is what "N images aligned on top of each other" means concretely. Carries `n_epochs`,
 `span_hours`, per-epoch `obsjd`/`n_detections`/`n_short`/`stage_mask`, and `quadrant_ambiguous`.
 
+### `ztf_data/classify.py` — the stationary branch, finally wired in (bounded pilot, 2026-08-17)
+**The gap this closes:** `_harvest_one` imports `STAGE_BRAAI`/`STAGE_TYPE_B` and checks them, but
+NOTHING in the harvester ever SET those bits — confirmed by reading the code, not assumed. Every one
+of the 288,953 detections in `survey.db` had gone through the MOTION branch (181,207 scored by the
+streak cascade) but ZERO had ever been through real/bogus + object-type classification. "Which star,
+AGN, SN, or asteroid is this?" had literally never been asked of any of our harvested data.
+
+**Why a separate ENRICHMENT module, not a patch inside `_harvest_one`:** the existing harvester
+re-runs `run_field` (IRSA queries, downloads, detection) — none of that needs to happen again; the
+detections already exist in `detections`. `classify.py` reads rows already in the DB and only adds
+columns to them; it never touches `exposures`/`targets` bookkeeping beyond OR-ing the two new stage
+bits in, and it deliberately does NOT call `store.ingest()` (that function's `exposures` UPSERT sets
+several columns unconditionally, not via COALESCE — passing it a partial `res` for an enrichment-only
+pass would have silently NULLed out `run_dir`/`ref_key`/`corners_json`/etc. on every touched exposure).
+
+**Native-ALeRCE-ONLY, no local-cutout fallback (unlike the old `pipeline.run_braai_gate_native`,
+which this deliberately does NOT reuse).** A `streaks_only` harvest never writes the `(3,63,63)`
+stamp triplets (`STAGE_STAMPS` unset), so there is no local stamp to fall back to — and per the
+already-documented [[braai-cutout-investigation]], our own cutouts carry a registration dipole that
+caps recall at ~0.05–0.14 versus ~0.68–0.96 on ZTF's native stamps, so native-only isn't a compromise,
+it's the more accurate choice anyway. **No ALeRCE match → every classification field stays NULL
+("not run"), never "bogus"** — same three-state discipline as `novelty.py`'s `unchecked`.
+
+**`pick_candidates(con, per_cell=20, min_snr=5.0)`** — the volume math forced a bounded pilot, not a
+full run: classifying all 288,953 detections at ALeRCE's ~1–3 network-round-trips-per-candidate rate
+would take well over a day (user-confirmed tradeoff, see the AskUserQuestion in this session). Per
+sky cell, picks the `per_cell` brightest **DISTINCT** sources — deduplicated by `ROUND(ra,3)`/
+`ROUND(dec,3)` (~1.3″ bins) so a star seen across 16 repeat visits costs ONE lookup, not sixteen —
+restricted to `streak_route IS NULL` (point-source-shaped; the streak branch already answered
+mover/cosmic-ray/bogus for the elongated ones, a different question). 580 candidates across the 29
+harvested cells at `per_cell=20`.
+
+**`classify_one` + `store_result`** — `classify_detection` (resolve + ALeRCE type) is cached via the
+ALREADY-EXISTING (never-used-until-now) `store.alerce_get`/`alerce_put` + `alerce_cache` table, so a
+re-run or a later wider `--per-cell` pass doesn't re-pay resolved positions. On a match, native stamps
+(`client.get_stamps(oid)`) feed `braai_score` directly — no cutout fallback per above. **The result
+is propagated to EVERY `det_uid` sharing that cell + rounded position**, not just the one
+representative row: object identity belongs to the SOURCE, not to one noisy epoch's measurement, so
+all of a star's rows across every visit get the same answer in one `UPDATE`. Verified live: 3 resolved
+candidates propagated to 39 detection rows across repeat epochs, correct `pathB_type`/`braai_p_real`
+on every one. A braai-disagrees-with-ALeRCE-type case is surfaced honestly, not hidden: the type
+stands (it's ALeRCE's own answer) and `final_verdict` gets a `" (braai: low confidence real)"` suffix
+rather than silently trusting either signal over the other.
+
+**Run:** `python -m ztf_data.classify --dry-run` (prints the selection, zero network calls) or
+`python -m ztf_data.classify --per-cell 20 --sleep 0.2` (the real run; `--limit`/`--min-snr` as
+additional levers). CPU/network only — no GPU anywhere in this pipeline (braai is a 6-layer CNN,
+ALeRCE lookups are HTTP calls), so this runs on a MacBook exactly like everything else in the
+project. Launched 2026-08-17 as a background process (`nohup`, survives the chat session) over the
+580-candidate pilot; `ui/build_survey.py` picks up the new `pathB_type`/`braai_p_real`/`final_verdict`
+values on its next export, and `cell.html`'s epoch detection table already renders `final_verdict`
+(was always "not run" until this).
+
 ### The aligned image stack — `ui/build_cell_stacks.py` + the stack viewer in `ui/cells.js` (2026-08-13)
 `views/cells.json` reassembled a cell's repeat visits as NUMBERS; this turns them into PICTURES.
 Clicking a cell on `ui/cells.html` now opens **N visits to that patch, on one shared pixel grid**,
@@ -3017,8 +3152,9 @@ zooms about the cursor), prev/next/slider, **blink** at 700 ms, toggles for the 
 markers, an overlay-strength slider, reset. Markers live in an **unscaled** layer positioned from
 image coordinates each frame, so zooming separates reticles instead of fattening them; fast-mover
 candidates get size AND colour, not colour alone. Every overlay is preloaded on mount or the first
-blink pass stutters and reads as the data being jumpy. `stopStack()` runs at the top of
-`renderView()` — otherwise the blink timer keeps firing against detached nodes for the session.
+blink pass stutters and reads as the data being jumpy. (As of the cell.html split below, the stack
+now lives on its own page with nothing else to switch away from, so the blink timer is simply
+abandoned on navigation — the browser tears down the page and the interval with it.)
 
 **Verified over CDP on the live page**, not statically: sky and overlay both `naturalWidth > 0`,
 150/150 markers inside the frame and none stacked at the origin, stepping CHANGES the overlay `src`,
@@ -3029,6 +3165,371 @@ and visit 2, strongest delta `(235,171,78)` = the amber ramp.
 Run: `.venv/bin/python ui/build_cell_stacks.py [--force] [--cell KEY] [--no-sky]` (needs IRSA for
 the references; `--no-sky` is fully offline). Output `ui/data/survey/cells/<cell_key>/`, ~0.3 MB per
 epoch + ~0.17 MB sky.
+
+### `ui/cell.html` + `ui/cell.js` — the cell detail split off `cells.html` (2026-08-17)
+The Sky cells tab used to drill inline: clicking a block replaced the tab grid with that cell's
+stack/timeline/detections, tracked via `activeCellKey` + a `#cells/<key>` hash. That meant "the
+cells page" could land on a stale drill-down (bookmarked hash, or a remembered tab from
+`localStorage`) instead of the plain grid. **Fixed by making the drill-down a REAL separate page.**
+- **`cell.html?key=<cell_key>` + `cell.js`** — a genuine page navigation (`location.href=...`), not
+  a hash/SPA transition. Owns everything `renderCellDetail`/`renderStack`/`mountStack`/
+  `renderTimeline`/`selectEpoch` used to (moved verbatim, unchanged behaviour): identity grid, the
+  aligned sky+overlay stack, the obsjd-positioned epoch timeline, and the selected epoch's
+  detection table. Self-contained like every other page in this UI (own boot chrome, own file://
+  guard) — the established pattern (`panel.js`/`sidebar.js`/`survey-*.js`), not a shared module.
+- **`cells.js` lost the whole drill-down block** (`findCell`/`renderCellDetail`/the stack+timeline
+  functions/`selectEpoch`, ~545 lines) plus `activeCellKey`. `cellCard()`'s click handler now
+  navigates to `cell.html?key=...` instead of setting hash state. **`initialView()` is now the
+  one-liner `return "cells"`** — the page ALWAYS lands on the plain grid on load, ignoring hash and
+  the (now-removed) `LS_VIEW` localStorage key entirely. Other tabs (candidates/recoveries/etc.)
+  are still reachable by clicking after landing; only the *first-load* state is pinned.
+- **The "go deeper" prompt (`cell.js::godeepCard`)** — a CTA card on the cell page offering to open
+  `index.html`, the interactive difference viewer. **Load-bearing honesty check:** that viewer has
+  full-resolution FITS baked for exactly ONE field (`000468_c03_q2_f2` = field 468 · ccd 3 · q2,
+  per `ui/bootstrap.sh`) — it is NOT per-cell dynamic. `REFERENCE_CELL_KEY` in `cell.js` names that
+  cell; the CTA and its confirm dialog (`#viewerGate`, styled off the existing `#fileGate` pattern
+  in `cells.css`) write different, honest copy depending on whether the opened cell matches it — a
+  match promises "this same field"; a non-match explicitly says the viewer will open the reference
+  field instead, not this cell's own pixels, before the user confirms.
+- **Verified:** both pages 200 over `./serve.sh`, `node --check` clean on both scripts,
+  `cell.html?key=000468_c03_q2_f2` resolves against a real manifest (the CTA's "match" branch is
+  exercised on live data, not just the honest-fallback copy).
+
+**Follow-up (2026-08-17, same day): `cells.html` cut down to ONLY the sky-cell grid, and cell blocks
+are now real `<a>` links.** Two corrections on top of the split above:
+- **The 8-tab browser is gone from `cells.html`.** It used to let you switch into Candidates /
+  Recoveries / Tracks / Verdicts / Brightest / Nights / Novelty-unchecked — full tables of hundreds
+  of rows each. Removed entirely on request: `cells.js` now fetches only `views/cells.json` +
+  `summary.json` and renders the sky-cell grid, nothing else. `VIEWS`/`renderTabs`/`selectView`/
+  `viewById`/`markTabs`/det-card/track-card/night-card/`openExposure`/the exposure drill-down panel —
+  all deleted (~340 lines). The other 7 views still exist as raw JSON under `data/survey/views/*.json`
+  (`build_survey.py` is untouched) — they are just not browsable from this page anymore. The footer's
+  "Views" link column and the hash-driven tab restore are gone with it; hero copy dropped the
+  "eight ways into the harvest" framing accordingly.
+- **`cellCard()` now returns a real `<a href="cell.html?key=...">`, not a `<button>` with a JS click
+  handler.** Same visual card, but now a genuine hyperlink: works with JS disabled, gets normal
+  browser affordances (cmd/ctrl-click for a new tab, right-click "open in new tab", a status-bar URL
+  preview) — the concrete fix for "this needs to be a completely separate page," since a real anchor
+  leaves no ambiguity that it is. `cells.css`'s `button.card:hover` rules gained `a.card:hover`
+  siblings so the hover/focus treatment is unchanged.
+
+**Follow-up (2026-08-17, same day): cell cards labeled with what the cell IS, not its DB key.**
+A card's title used to be the raw `cell_key` (e.g. `000518_c01_q1_f2`) — a database identifier, not
+a description a reader could parse at a glance. `cells.js` (grid) and `cell.js` (detail page) both
+gained matching `filterLabel(fid)` (ZTF `fid` 1/2/3 → g-band/r-band/i-band, the mapping already used
+by `build_cell_stacks.py`'s `FILTERCODE`) and sexagesimal `raSexagesimal`/`decSexagesimal` helpers
+(duplicated per-file, matching this UI's established no-shared-module pattern). A card title now
+reads **"ZTF Field 518 — r-band"** with the sky position spelled out underneath in the standard
+astronomical RA/Dec notation ("RA 09h16m24.6s · Dec +09°18′43″") — the two facts a reader needs to
+know what they're looking at before clicking. `ccd`/`quadrant` (still needed for the ambiguous-label
+warning) moved into a `kv` row; the raw `cell_key` is kept as the link's hover tooltip and in
+`cell.html`'s identity block ("internal id …"), never discarded, just no longer the headline. Verified
+over CDP against the live 29-cell export: correct field/band/RA/Dec on real cells across both
+hemispheres (dec −12° to +15° seen), and `cell.html`'s tag/lede/id-block pick up the same friendly
+name after navigating in (no reverting to the raw key once you click through).
+
+### `ztf_data/classify.py` — parallelized (2026-08-17, same day as the bounded pilot above)
+The pilot's serial run (0.34–0.5/s, ETA ~26 h for the remaining 47,106 candidates) was entirely
+network-bound — ALeRCE's HTTP round trip (~1–1.5 s) dominates, and braai's forward pass is a small
+local CNN, negligible next to it. That makes it a textbook case for thread-based concurrency: Python
+releases the GIL during network I/O, so several ALeRCE lookups genuinely run at once, no multiprocessing
+or worktree isolation needed.
+- **`store.connect()` gained `check_same_thread=True|False`** (default `True`, unchanged for every
+  existing single-threaded caller). WAL mode was already on; this only lifts sqlite3's OWN same-thread
+  guard for a caller that serializes every access itself.
+- **`classify_one`/`store_result` gained an optional `lock`** (`None` in the unchanged serial path —
+  `contextlib.nullcontext()` makes the guard a no-op). Guards ONLY the brief DB touches
+  (`alerce_get`/`alerce_put`, the final `UPDATE`) and the braai forward pass — explicitly NOT the ALeRCE
+  HTTP calls (`classify_detection`, `get_stamps`), which is the entire point of running several at once.
+- **`run(..., workers=N)`** branches to a `ThreadPoolExecutor` path when `workers > 1`: each thread gets
+  its own `Alerce()` client (via `threading.local()` — client statefulness across threads was an
+  unknown, so this sidesteps the question entirely rather than assuming it's safe) and paces itself with
+  `--sleep` between its OWN completions, so total request rate scales roughly as `workers/sleep` — a
+  deliberate, tunable politeness knob against a shared research API, not an accidental side effect.
+- **Validated before touching the live job**: killed the running serial process cleanly (every prior
+  candidate already committed, so nothing lost), ran a 24-candidate `--workers 4` smoke test (0 errors,
+  `PRAGMA integrity_check` clean), THEN relaunched the full remaining run at `--workers 4`.
+- **Result: 46,367 candidates in 59.8 minutes, 0 errors the entire run** — versus a serial projection
+  of ~26 hours. Final totals across the full harvest: 207,619 of 288,953 detections now carry an object
+  identification (13,224 VS, 1,225 uncertain, 163 AGN, 11 SN, 3 asteroid; propagated to every repeat
+  epoch of each source). `ui/build_survey.py --verify` re-exported the static JSON afterward so the
+  frontend picks up every new verdict.
+
+### Cell difference-images extended to 27 of 29 cells + grid thumbnails (2026-08-17, same day)
+Two gaps closed together, both surfaced by the same user ask ("show the difference image for every one
+of the 29 cells, and show it on the page where the difference viewer already appears").
+- **`build_cell_stacks.py`'s epoch gate was `< 2`, not `< 1`.** Read the function: nothing below that
+  line actually NEEDS a second epoch — the deep-reference reproject, the per-epoch overlay PNG, and the
+  marker list all work fine for `len(epochs) == 1`; the gate existed only because "stack" implied
+  "something to blink through". Lowered to `< 1` (bail only on truly zero visits) and reworded the skip
+  reason. **This is NOT a workaround for the 2 quadrant-ambiguous cells** — those still correctly refuse
+  to build (their frames genuinely cannot be identified; see the existing honesty guard) — it only
+  affects the 4 cells that were being skipped purely for having one real visit after dedup, 3 of which
+  even claimed `n_epochs: 2` in `views/cells.json` (an undeduped raw-row count; `dedupe_epochs()` already
+  existed to collapse a central-crop + full-frame pair of the SAME exposure into one real visit — the
+  gate just never gave that collapsed count a chance to matter for `n=1`).
+  Re-running (no `--force` needed — 23 already-baked cells hit the manifest cache, near-instant)
+  produced **27 stacks, 2 skipped** (up from 23/6). One of the four, `000402_c01_q2_f2`, took 125 s
+  because its deep reference had never been fetched from IRSA before; the other three were already
+  cached from earlier builds and took ~2.5 s each.
+- **`index.json` entries gained a `"thumb"` field** (the LATEST epoch's overlay PNG filename) —
+  stashed at build time specifically so the grid page can draw a thumbnail for all 27 cells from ONE
+  already-fetched JSON file, with no per-cell manifest round trip.
+- **`cell.js`**: the `n_epochs < 2` early-return in `renderStack` (which never even attempted to fetch
+  a manifest for a 1-epoch cell) is now `< 1`; `mountStack` hides the blink/prev/next/slider controls
+  when there is only one epoch to show (nothing to step through) rather than shipping buttons that do
+  nothing; the stack section's heading and hint text, and the epoch-timeline's hint text, both have a
+  1-epoch-aware branch so neither contradicts what the page is now actually showing above it (the old
+  copy claimed "no repeat-visit stack to compare against yet" directly above a difference image that,
+  after this fix, IS there).
+- **`cells.js`/`cells.css`: the grid page now shows a real difference-image thumbnail on EVERY card**,
+  not just stats. `cellThumb(c)` layers the cell's `sky.png` (deep reference) under its `thumb` overlay
+  PNG — the exact same two-layer composition `cell.html`'s full stack viewer uses, just at card scale —
+  so the grid visually previews what the detail page shows in full ("compared to the page where it
+  shows the difference viewer", the user's own framing). For the 2 cells with no buildable stack, the
+  card shows an explicit `.cell-thumb-empty` placeholder naming the real reason (from `index.json`'s
+  `skipped[]`), not a blank gap — every one of the 29 cards shows SOMETHING, honestly. `.card`'s padding
+  moved to a new `.card-body` wrapper (thumbnail now bleeds to the card's edges above the text, `.card`
+  itself no longer needs to be a flex container — `.card-body` carries that now); `.card-foot`'s
+  `margin-top:auto` still resolves correctly since its flex ancestor is `.card-body`.
+- **Verified**: all 27 thumbnail image URLs + the `index.json` they're read from return 200 over
+  `./serve.sh`; a Node script re-ran the exact same `STACK_BY_KEY`/`SKIP_BY_KEY` lookup logic
+  `cells.js` uses against the live 29-cell export and confirmed 27 real thumbnails + 2 honest
+  placeholders, matching `build_cell_stacks.py`'s own reported 27/2 split exactly.
+
+### `classify.py` hung-request fix — the `alerce` client has no HTTP timeout (2026-08-18)
+A full-coverage classify run (131,651 candidates, `--workers 4`, the same setting proven stable for
+~2 hours / 60k+ candidates) went completely silent: 2h20m of wall-clock elapsed with the process's CPU
+time frozen at 15:08.42 (confirmed via two `ps` checks minutes apart) and the progress counter stuck on
+the exact same candidate. Root cause, found by reading the vendored `alerce` client's HTTP layer
+(`alerce/utils.py`, `alerce/stamps.py`): every `self.session.request(...)` call omits `timeout=`, so
+`requests` waits **forever** on a stalled connection — a single bad request permanently wedges the
+worker thread that drew it, with no exception ever raised for `classify_one`'s own `try/except` to
+catch. This had ALREADY happened once before in the same session at `--workers 8` (killed after 34 min
+stuck at 0% CPU) — that was wrongly attributed to "too many workers overwhelming ALeRCE"; the real cause
+is workers-independent and was always going to recur eventually even at `--workers 4`, just later.
+**Fix (`ztf_data/classify.py`, top of file, before any `Alerce()` construction):** monkeypatch
+`requests.Session.request` to inject `kwargs.setdefault("timeout", 30)`, so a stalled connection raises
+a `Timeout` after 30s instead of hanging indefinitely — which the existing per-candidate `try/except
+Exception` blocks already catch and count via the `errors=` counter, so no other code changed. Verified:
+dry-run imports clean, and a real 40-candidate network test completes normally with 0 errors. This is a
+durable fix, not a per-run workaround — it applies to every future `classify.py` invocation.
+
+### `BRANCH_MASKS["stationary"]` livelock fix — the SAME bug the code comment already diagnosed once, recurring (2026-08-17)
+A full-coverage orchestration run (retry the 46 stuck targets + expand to new fields) surfaced a second
+instance of the exact livelock `store.py`'s own comment already documents being fixed for `'motion'`:
+`BRANCH_MASKS["stationary"]` demanded `STAGE_BRAAI | STAGE_VERDICT`, but **`_harvest_one`, read in full,
+never sets `STAGE_BRAAI` on any code path** — that bit is set ONLY by `ztf_data.classify`'s separate
+ALeRCE-enrichment pass, entirely outside `harvest run`. So `claim()`'s `(status='done' AND stage_mask &
+want != want)` branch reclaimed every `'stationary'`-touched target FOREVER regardless of real success,
+each reclaim burning an attempt with no way to ever gain the missing bit. **Observed live:** targets with
+attempts as high as 9-12 (past `MAX_ATTEMPTS=3`, since the reclaim-by-mask-mismatch path ignores the
+attempts cap entirely) flipping `'done'` → `'skipped'`, DESPITE already holding 800-1500+ real, correctly
+ingested detections per exposure — a pure bookkeeping corruption, not a data problem, and it had been
+happening silently across multiple PRIOR sessions before this one caught it (the high attempt counts
+predate this run). **Fix:** `BRANCH_MASKS["stationary"]` narrowed to `STAGE_DETECT | STAGE_STAMPS` — the
+only two things a stationary `harvest run` can structurally deliver (the catalog + the local `(3,63,63)`
+stamp triplets); braai/type/verdict stay exclusively `classify.py`'s job via the separate `"type"` mask,
+never requested through `harvest run`. **Repair:** targets wrongly stuck `'running'` (killed mid-batch) or
+`'skipped'` (mask-livelocked) were triaged by whether their `exposures.n_detections` was real: 34 with real
+data restored to `'done'` (zero reprocessing needed — their existing `stage_mask` already covers the
+corrected want_mask); 1 with no exposure ever ingested reset to `'pending'`/`attempts=0` for a genuine
+retry. **Lesson for next time:** before requesting ANY `--branches` combination through `harvest run`,
+verify every stage bit in that combination's mask is one `_harvest_one` can actually set — cross-check
+against its body, not against `BRANCH_MASKS`'s own comment, since the comment's prior "fix" for this exact
+bug (moving `STAGE_VERDICT` off `'motion'`) only moved the livelock onto `'stationary'` rather than
+eliminating it.
+
+### `pathB_matched` honesty fix — "not run" was hiding a real answer (2026-08-17, same day)
+A user screenshot of a `cell.html` detection table showed EVERY row's braai/verdict columns reading
+"not run", for detections whose `snr` (up to 165) made it obviously implausible the classify.py pilot
+had skipped them. Checked the database directly rather than assuming either the pipeline or the report
+was wrong: **all 2,721 distinct sources in that cell HAD been touched by classify.py** (`pathB_matched`
+correctly `0` or `1` for every one) — the bug was display-only. `pathB_matched` (which already
+distinguishes "never asked" `NULL` from "asked, ALeRCE had nothing there" `0` from "asked, matched" `1`
+— exactly the three-state discipline `novelty_status` already uses) was computed and stored correctly
+by `classify.py` but **never exported** by `build_survey.py`, so the frontend had no way to tell "never
+touched" from "touched, honestly no match" — both rendered as the same "not run", which reads as "the
+pipeline never got to this" when the true story for most rows is "it asked and the answer was no".
+- **`build_survey.py`**: `_det_json` (the live per-exposure export `cell.html` reads) and `det_rows`
+  (the still-exported-but-currently-unrendered `views/*.json`) both gained `"pathB_matched"` as a proper
+  tri-state (`null`/`false`/`true`), matching the existing `novelty_status` comment right above it.
+- **`cell.js`**: `verdictText`/`braaiText` take a second `matched` argument and render three genuinely
+  different phrases — `not run` (NULL), `no catalogue match` (false — the common, honest outcome for a
+  random field, most background sources were never alerted on), or the real value (true). Verified
+  against the EXACT detections from the user's screenshot (`src_m1_079`, `src_m1_067`, ...): all
+  `pathB_matched: false`, confirming they were legitimately asked and legitimately unmatched, not
+  skipped — the fix now renders that truthfully instead of as an indistinguishable "not run".
+
+### `ui/cell-viewer.html` + `ui/cell-viewer.js` — the per-cell viewer as its OWN page (2026-08-17, same day)
+User request, illustrated with two screenshots: "this" (index.html's rich Aladin viewer — layers, sky-
+base survey picker, live tuning) vs. "not this" (the simple stack embedded inline on `cell.html`, mixed
+in with identity/timeline/detections). Given the choice between building index.html's full FITS
+richness for all 29 cells (a repeat of the whole `bootstrap.sh` per-field bake — real, heavy, IRSA-
+dependent work) or keeping the existing real per-cell PNG data but giving it its own dedicated page, the
+user chose the fast path explicitly: **"should show the json files of the changes not the full fits
+because that would take too much time."**
+- **The stack-viewer code (`renderStack`/`mountStack`/`stackIndex`, ~290 lines) moved OUT of `cell.js`
+  entirely** into a new `ui/cell-viewer.js`, reached via `cell-viewer.html?key=<cell_key>` — a genuine
+  separate page (not a tab/panel toggle), opened with `target="_blank" rel="noopener"` so it lands in a
+  new tab exactly as asked. Same real data as before (this cell's own deep reference + its own official
+  difference images per epoch) — nothing about the DATA changed, only where it's shown. The `tellPage`/
+  `selectEpoch` cross-link `mountStack` used to have (clicking a marker updated the detections table
+  below it) was dropped in the new file — there is no detections table on this page to update, so
+  marker clicks now just show their hover tooltip.
+- **`cell.html` lost its embedded `#stackHost`** and the "This cell's difference viewer" section; in its
+  place, `viewerLink(cell)` renders one short line plus a clearly-styled button (`.fg-btn`, reused from
+  the file-gate dialog's button styling) reading "Open the difference viewer for this cell →". The
+  earlier `viewerLink` (added the SAME day, one request earlier) linked instead to `index.html` with
+  reference-field-aware honest copy — that is now superseded: every cell gets a genuine dedicated
+  viewer, so pointing at the one-field FITS demo stopped being the right default link. `REFERENCE_CELL_KEY`/
+  `REFERENCE_LABEL` and the `STACK_URL`/`STACK_DIR`/`STACK_INDEX_URL` constants were removed from
+  `cell.js` along with the code that used them (all duplicated into `cell-viewer.js` instead).
+- **`.stk-view`'s `max-height` raised from `min(74vh,760px)` to `min(88vh,1500px)`** in `cells.css` —
+  safe to do because, after this change, that class is used by ONLY `cell-viewer.js` (a full dedicated
+  page with room to spare), not also by an inline panel on `cell.html` competing for space with
+  identity/timeline/detections.
+- **Verified**: `cell.html`/`cell-viewer.html`/`cell-viewer.js` all 200 over `./serve.sh`; grepped the
+  served `cell.html` for the old `stackHost` id (zero hits — genuinely removed, not just hidden) and for
+  the new `cell-viewer.html?key=` link (present); `node --check` clean on all three touched JS files.
+
+**SUPERSEDED the same day**, shown two screenshots ("this" = `index.html`'s rich Aladin viewer, layers/
+sky-base picker/tuning; "not this" = the flat PNG page above): the user wants the genuine Aladin/FITS
+experience per cell, not the lightweight PNG one. See the next two entries.
+
+### `ui/build_cell_fits.py` — real per-cell FITS, not PNG (2026-08-17, same day)
+Reuses `build_cell_stacks.py`'s ALREADY-PROVEN reprojection helpers verbatim (`downsampled_grid`,
+`reference_path`, `resolve_local`, `dedupe_epochs`, `robust_sigma` — imported, not reimplemented, so the
+grid is guaranteed identical to the existing PNG stack's) but writes the reprojected float32 arrays out
+as real FITS with a proper TAN WCS header instead of quantizing to 8-bit PNG — the same rendering path
+`index.html` already uses for field 468 (WebGL2 `fitsrs` decode, live pan/zoom/cut/colormap tuning),
+now driven per cell. **No new IRSA downloads**: the raw reference + diff FITS this reads are already
+cached on local disk from the PNG-stack build — this is CPU-bound reprojection only.
+- **Output** (`ui/data/survey/cells/<cell_key>/fits/`): `ref_tan.fits` (deep reference), one
+  `<filefracday>.fits` per epoch (that epoch's official ZTF diff, signed float32), and `manifest.json`
+  carrying `ref_sky_mu`/`ref_sky_sigma`/`diff_sigma` — computed ONCE per cell and shared across every
+  epoch (mirrors `build_cell_stacks.py`'s "ONE shared stretch" rule: per-frame autoscaling would erase
+  exactly the brightness changes the viewer exists to reveal), so the viewer never has to guess a
+  stretch or pull stats out of a multi-MB array client-side.
+- **Validated**: **27 of 29 cells built** (the same 2 quadrant-ambiguous cells stay honestly excluded,
+  identical reasoning as the PNG stack). Ran in under 2 minutes total for all 27 (no network wait).
+  Spot-checked `000518_c01_q1_f2`: real TAN WCS (RA/Dec match the PNG manifest, pixel scale 3.045″/px —
+  identical to the PNG build's own recorded value), real sky counts (ref median ~183), real signed diff
+  values (median ~0.05, range −1039..+850) — and **`diff_sigma` computed here is byte-identical to the
+  sigma already baked into that same cell's existing PNG-stack manifest** (3.6169 both ways), an
+  independent cross-check that the two reprojection paths genuinely agree.
+- **Disk cost**: ~876 MB for `ui/data/survey/cells/` total (PNG + new FITS combined) — real, not
+  fabricated, all derived from data already on disk; no re-download.
+- Run: `.venv/bin/python ui/build_cell_fits.py [--force] [--cell KEY]`.
+
+### `ui/cell-aladin.html` + `ui/cell-aladin.js` — the real Aladin viewer per cell (2026-08-17, WORKING — verified end-to-end)
+Built by a background agent, isolated in a worktree (had to be synced forward first — the worktree
+was checked out at an old pre-survey-harvester commit; source files, `ui/data/survey/` (~900 MB:
+`cells/` FITS+PNG, `exposures/`, `views/`), and `ui/vendor/aladin/` were copied in from the sibling
+non-worktree checkout, gitignored build output not code, same pattern as the Chrome-Redesign entry
+above). Adapts `index.html`'s proven Aladin bootstrap (HiPS-base architecture, GL texture-filter
+smoothing shim, the Display panel/toolbar chrome from `theme.css`, the `assertSkyBase` black-floor
+fix) to be parametrized by `?key=<cell_key>` against `ui/build_cell_fits.py`'s per-cell
+`fits/manifest.json`, explicitly excluding what has no per-cell equivalent (the 2-band `deepR`/
+`deepG` colour stacks — only `zr` was ever built per-cell; the field-468-only BE5 recovery-track
+overlay). Two layers instead of index.html's five: `ref` (this cell's own deep reference co-add) +
+`diff` (the SELECTED epoch's own official difference image) — **every epoch's diff FITS is
+preloaded as its own Aladin overlay** (up to 16 for the busiest cell, ~70 MB total), so stepping
+epochs is an instant opacity swap, never a re-fetch, and one shared tuning state (`tuneDiff()`)
+applies identically to every epoch so switching never re-guesses a stretch. `cell.html`'s "Open the
+difference viewer for this cell" link now points here instead of `cell-viewer.html` (kept on disk,
+not deleted, as the lighter PNG fallback).
+
+**THE REAL DEFECT THIS SURFACED (screenshot-driven diagnosis, cost the bulk of the build time) —
+`build_cell_fits.py`'s RAW per-cell diff FITS renders as near-total static in a genuine Aladin
+render, and the fix had to be a build-time change, not a viewer-side one.** The first live screenshot
+of the composite came back almost entirely covered in orange/cyan salt-and-pepper noise — not the
+clean "sparse dots on a black sky" look `index.html`'s own `change_overlay.fits` achieves with the
+IDENTICAL `ztf-change` diverging colormap. Nine live-CDP A/B experiments (swap stretch asinh/linear/
+sqrt, swap cut width ±30 up to ±5000, swap colormap ztf-change/grayscale, hide the ref layer to
+isolate diff alone, write a hard-clipped-at-±60 test FITS, write a NaN-floored test FITS at several
+floor multiples) all pointed the same direction and RULED OUT every theory except one:
+- **Ruled out:** stretch mode (asinh/linear/sqrt all identical noise), cut width (`setCuts(-5000,5000)`
+  vs `setCuts(-20,20)` on the SAME layer produced byte-identical screenshots — cuts were being
+  correctly stored in `getColorCfg()` but visibly not affecting the render), colormap choice
+  (built-in `grayscale` reproduced the same static as the custom `ztf-change` ramp), and a raw-vs-
+  native-dynamic-range precision theory (the WORKING `ref` layer has an even MORE extreme native/
+  display-cut ratio — span 35,930 vs a 431-wide display cut — and renders perfectly cleanly, so GPU
+  texture precision isn't it either).
+- **What actually worked, measured:** a NaN floor at only 1σ of `diff_sigma` (matching `index.html`'s
+  own `build_change_overlay.py`, ~20-30% of pixels surviving) was STILL solid static. Raising the
+  floor to **5σ** (0.13% of pixels surviving) rendered clean — the fix was never about the display
+  cut or colormap at all, only about how much of the raw noise field survives to be uploaded as
+  pixels in the first place. `index.html`'s own ~30%-surviving `change_overlay.fits` only looks clean
+  because its own colormap dead-zone genuinely suppresses the sliver between its 1σ floor and a
+  near-threshold real signal — a mechanism this render pipeline, for reasons not fully diagnosed,
+  did not reproduce for a raw (non-prefiltered) per-cell diff at ANY cut/colormap/stretch combination
+  tested. Chasing why the dead-zone doesn't suppress here was abandoned once the empirically-correct
+  fix (a much higher floor) was found and verified clean three times over (grayscale, `ztf-change`
+  colormap, and the real integrated page).
+- **The fix, applied FORWARD in `ui/build_cell_fits.py`** (in scope per the brief — "fix forward" a
+  genuine defect found in this script's output, not a viewer workaround): new
+  `NOISE_FLOOR_SIGMA=5.0` / `CEILING_SIGMA=20.0` constants; each epoch's diff array is floored
+  (`|value| < 5·diff_sigma → NaN`) and clipped (`±20·diff_sigma`) into a DISPLAY COPY before writing
+  — `diff_sigma` itself, in the manifest, is still measured on the RAW un-floored array (same honest-
+  stats-then-bake-a-display-version split `build_change_overlay.py` already uses for field 468), so
+  it keeps describing this epoch's real per-pixel noise. A genuine catalogued source's PEAK pixel
+  sits far above this floor (SNR is a per-source measure over many pixels, not one pixel's amplitude),
+  so real detections still show through — only the raw noise field is muted. **Re-ran
+  `build_cell_fits.py --force` for all 27 cells (~2 min, no re-download, matches the earlier
+  documented timing)** — `cell-aladin.js`'s `DIFF_N_SIGMA` was updated from a viewer-side guess (15)
+  to `20`, matching `CEILING_SIGMA` exactly (the file's own real range, no wasted margin).
+  `diff_sigma` confirmed byte-identical before/after the fix (3.616893031769997 for
+  `000518_c01_q1_f2`) — the transform is display-only, the underlying stats didn't move.
+
+**Verified over CDP** (`--headless=new --remote-debugging-port --remote-allow-origins=*
+--enable-unsafe-swiftshader --use-gl=angle`, served via `./serve.sh` on a port OTHER than 8765 — a
+stray `python3 -m http.server 8765 --directory <main-tree-root>` from an earlier session was already
+bound there and silently served the wrong tree's files for the first round of `curl` checks, the
+exact trap the Chrome-Redesign entry above also hit). **Tested on 3 cells with different epoch
+counts, as required:**
+- **`000518_c01_q1_f2` (16 epochs, the busiest cell)** — title "ZTF Field 518 — r-band", clean black
+  sky with real stars, sparse amber/cyan diff dots, 203 reticle markers (of 1,226 total, exposure-
+  JSON's own 200-row cap) at correct sky positions, epoch stepping ("16/16" → "1/16" on next),
+  `overflowX` 0, 2 layer cards, 3 HiPS-picker survey rows, zero unexpected console errors.
+- **`000487_c01_q1_f2` (4 epochs, mid-count)** — title "ZTF Field 487 — r-band", same clean render,
+  status line correctly surfaces `n_short` ("1,378 detections · 2 fast-mover candidates"), per-cell
+  cuts genuinely differ from the other two cells (187..618 vs 215..1258 vs 217..747 ref cuts — proof
+  the manifest's own `ref_sky_mu`/`ref_sky_sigma` drive tuning, not a hardcoded number).
+- **`000402_c01_q2_f2` (1 epoch — the no-blink case)** — title "ZTF Field 402 — r-band", honesty strip
+  correctly reads "1 EPOCH" (singular), prev/next/blink buttons correctly HIDDEN (`updateEpochUI`'s
+  `multi = epochs.length > 1` gate) rather than shipping controls that do nothing, epoch label stays
+  "1/1" even when the (hidden) next button is invoked programmatically — degrades sensibly exactly as
+  the brief required, no error.
+- **Interaction pass** (all on `000518_c01_q1_f2`): Display panel open/close, both layer opacity
+  sliders + edit-target radio (contrast/min-max cut panel correctly reads the selected layer's own
+  cuts), theme toggle (night → plate, chrome re-themes, sky stays black as it should), markers
+  emphasis toggle ("markers: subtle" → "markers: BOLD", both button click and the `E` hotkey path),
+  blink comparator (auto-advanced 16/16 → 3/16 over ~2.3 s at the documented 700 ms interval, stopped
+  cleanly on second press), reset (returned to the latest epoch, original RA/Dec/FoV, default cuts).
+- **Zero regressions in the failure list**: the only console error on every cell, every run, is the
+  pre-existing, already-documented (About-page section above) `P/Mellenger/color/properties` 404 /
+  CORS gap against the external CDS MocServer — unrelated to this build, present on `index.html` and
+  `survey.html` too.
+
+**Honesty framing survived**: no discovery/novel language anywhere in the new files; the honesty
+strip ("NOT a discovery feed") renders on every cell; hover tooltips implement the EXACT
+`pathB_matched` tri-state discipline `cell.js`'s `verdictText`/`braaiText` already established (NULL
+→ "not run", `false` → "no catalogue match", `true`/a real value → the actual verdict) — copied as a
+same-named `verdictText` helper in `cell-aladin.js`, not reinvented differently.
+
+**Known gaps, not fixed here (out of scope / pre-existing):** (1) the CDS HiPS-properties 404/CORS
+gap above; (2) no click-to-drawer thumbnail (deliberately skipped per the brief — this build's own
+cells have no baked `(3,63,63)` stamp thumbnails, so a drawer would either 404 or need new
+plumbing; hover tooltip covers the same information honestly instead); (3) the dead-zone-not-
+suppressing-anything root cause on this specific Aladin build was diagnosed to "raising the NaN floor
+fixes it" and verified there, not traced further into `fitsrs`/WASM internals — out of scope for a
+viewer-adaptation task.
+
+**Note (main-tree re-verification, not just trusting the agent's report):** the agent's worktree had
+its own copy of `ui/data/survey/`; the fix was re-applied and `build_cell_fits.py --force` re-run
+against the MAIN tree's own data directory before this entry was accepted, so the 27 cells actually
+served by `./serve.sh` on this machine carry the fix too, not just the worktree's copy.
 
 **New: `enqueue --spread`** — one cell per DISTINCT field. Ranking purely by visit count returns
 quadrants of a SINGLE field (a ZTF field reads out as 64 quadrants sharing a visit count), i.e. ten
@@ -3052,6 +3553,418 @@ models (3 families × 3 archs).
 .venv/bin/python -m ztf_data.harvest enqueue --local --fid 2
 .venv/bin/python -m ztf_data.harvest run --offline --branches motion --workers 2
 ```
+
+---
+
+## Survey page — progressive zoom to real pixels + every identified detection exported (WORKING, 2026-08-26)
+
+**Two gaps, both real, both closed.** The survey browser showed footprints and markers over a
+photographic all-sky base, so zooming in showed DSS, never OUR data — a faint source the pipeline
+detected could not be looked at without leaving the page. Separately, 1,601 detections carrying a
+real object identification were computed, stored, and then silently dropped at export time.
+
+### `ui/build_survey.py` — typed detections now reach the browser
+`_select_detections` gained `OR d.pathB_type IS NOT NULL OR d.pathA_type IS NOT NULL`. Not redundant
+with the top-200-SNR clause: `classify.py` identifies a source by cross-matching a catalogued ALeRCE
+object, which has nothing to do with how bright it is in THIS exposure — a securely typed variable
+star at SNR rank 400 is as real as one at rank 4. `_category` now returns `verdict` for a typed row
+too, because `_exposure_class` already counted `n_typed` as a "verdicts" exposure, so an exposure
+could colour as verdicts on the map while every one of its rows read "no classification branch
+flagged this one". Export went 108,180 → **109,975** shown detections; `--verify` still OK, and the
+honesty checks (`discoveries == 0`, `unchecked` never counted as a candidate) still pass.
+
+### `ui/survey-zoom.js` (NEW, ~430 lines) — the map becomes progressive
+Wide, you get the survey-scale picture. Past **`IMAGERY_FOV = 1.8°`**, every sky cell in view loads
+its OWN deep reference co-add and its OWN official difference image — the same two layers
+`cell-aladin.html` shows, already baked by `ui/build_cell_fits.py` (92 of 94 cells; the 2
+quadrant-ambiguous ones still correctly refuse). Nothing new to build; it reads
+`cells/index.json`, `views/cells.json`, each cell's `fits/manifest.json`, and `exposures/<id>.json`.
+- **Calibration is copied, not reinvented** — `REF_BLACK_SIGMA 3` / `REF_WHITE_SIGMA 300` /
+  `DIFF_N_SIGMA 20` are `cell-aladin.js`'s constants applied to each cell's own manifest stats, and
+  `DIFF_N_SIGMA` must stay equal to `build_cell_fits.py`'s `CEILING_SIGMA`. Cuts are re-applied in
+  each layer's `successCallback` (fitsrs installs its own auto-cuts when parsing finishes).
+- `MAX_CELLS = 3` loaded at once (~25 MB), unloaded via `removeImageLayer` on pan/zoom-out; a HUD
+  checkbox turns imagery off entirely (persisted in `localStorage['svy-imagery']`).
+- Detections for the 4 most recent epochs of a loaded cell are plotted as OPEN reticles (never
+  filled dots — the source pixel underneath is the whole point), deduped on position across repeat
+  visits, colour-coded by honesty category, click → the existing `ztf:detection-click` drawer.
+- One clickable dot per FIELD plus all 94 cell footprints; a field without imagery is DASHED and
+  names its own reason from `cells/index.json`'s `skipped[]`, appended even when a neighbouring
+  field did load (otherwise a reader who clicked the unbuildable field silently gets a neighbour's
+  pixels). The HUD links out to `cell-aladin.html?key=…` for the full per-cell viewer.
+- The coordinate grid is DIMMED (not disabled) while imagery is up — at 0.25° it drew heavy lines
+  straight across the sources you zoomed in to see.
+- `ui/survey.html` also gained the **GL texture-filter shim** copied from `cell-aladin.html`
+  (`texParameteri` NEAREST→LINEAR, must run before `aladin.js`); without it deep zoom is blocky,
+  measured and screenshot-confirmed both ways.
+
+### TWO REAL BUGS THIS SURFACED, both invisible to static checking
+1. **Aladin keeps exactly ONE callback per event name.** `aladin.callbacksByEventName.objectClicked`
+   is a single function, so a second module calling `aladin.on("objectClicked")` silently REPLACES
+   the first — whichever module's JSON fetch finished last won, and exposure selection or marker
+   clicks broke with nothing thrown. `survey-map.js` now owns the one registration and fans out
+   through `window.__svyOnObjectClicked`; other modules push into that list.
+2. **The click that OPENS the drawer also closed it.** `survey-detail.js`'s outside-click handler
+   whitelisted only `.row` elements, which was fine while a list row was the only emitter — a click
+   on a detection marker lands on the Aladin canvas, "outside" by every test there. Fixed with a
+   350 ms `openedAt` guard rather than whitelisting the canvas, so clicking empty sky still dismisses.
+
+**Verified over CDP on the live page** (`--headless=new --remote-debugging-port --remote-allow-origins=*
+--enable-unsafe-swiftshader --use-gl=angle`), not statically: 94 fields / 92 with imagery; exposure
+marker click loads the panel; zoom to 0.9° loads pixels and plots 709 detections; detection marker
+click opens the drawer and it STAYS open; 0.06° stays smooth with the layer up; the unbuildable field
+names its reason; zoom-out unloads; `overflowX` 0; **0 uncaught exceptions and 0 console errors**
+beyond the pre-existing CDS `MocServer` CORS/404 that this page has always had (measured identical
+with the new script removed). **CACHE TRAP:** `python3 -m http.server` + Chrome caching served a
+STALE `survey-map.js` for several test rounds and made a working fix look broken — always
+`Network.setCacheDisabled(true)` when driving these pages over CDP.
+
+### Real vs bogus made visible — the `realness` axis (2026-08-26, same pass)
+
+**The problem:** every marker on the survey map looked broadly alike, so a reader could not tell at a
+glance which detections a model actually stood behind. `category` (recovery / candidate / verdict /
+none) answers "what KIND is it", not "did anything judge it real".
+
+**`ui/build_survey.py::_realness(d) -> (realness, by)`** — computed in Python beside `_category`, for
+the same stated reason (the honesty rules must not drift between the map, the list and the drawer).
+**THREE states, never two**, the discipline `novelty_status` and `pathB_matched` already follow:
+`real` (braai passed the stamp / ALeRCE matched a catalogued object / it linked into a track),
+`bogus` (braai scored the stamp and it failed, or the DeepStreaks cascade routed it BOGUS or
+COSMIC_RAY), `unevaluated` (nothing that answers real-vs-bogus ever looked). Exported on every
+detection **and on the cross-survey view rows** — `det_rows` gained the `track_members` + `tracks`
+joins, without which a linked or recovered detection listed in `top_snr` read "unevaluated".
+- **Deliberately OFF the axis: `SHORT_NEA_CANDIDATE`.** The cascade accepted it *as a streak*, but
+  per-detection SHORT rows are dominated by artifacts until they link — calling them "real" would
+  overstate exactly the claim this project refuses to make. `LONG_SATELLITE` likewise: a satellite is
+  a real object, just not an asteroid.
+- **`realness_by` carries the reason.** Load-bearing, because in this store **every** bogus row is
+  the streak cascade saying *"not a real streak"* (46,828 of them; braai-rejected-only is 0, since
+  `classify.py` only scores braai once ALeRCE has matched, so a braai failure always comes with a
+  type and reads `real`). An unqualified "bogus" would tell the reader "not a real object", which is
+  a broader claim than any branch made. The drawer, the row badge tooltip and the legend all name the
+  branch. Split across the export: **17,885 real · 47,202 bogus · 44,888 unevaluated**.
+
+**Shape, not hue, carries the axis** (`survey-zoom.js::drawReticle`) — it survives colour-blindness
+and survives being drawn over a saturated star, which a hue difference does not:
+| | mark |
+|---|---|
+| real | BOLD corner brackets, larger, **glow in its own hue** + an inner tick on the exact pixel |
+| candidate | plain corner brackets, no glow |
+| bogus | a thin **circle** — closed, quiet, unmistakably a different shape |
+| unevaluated | a small dotted circle, asserting nothing |
+Hue still carries `category`. HUD gained a live **`N real · N bogus · N not evaluated`** tally
+(counted BEFORE filtering, so hiding a tier never changes the numbers the reader is shown) plus
+`show bogus` / `show not-evaluated` checkboxes; hidden tiers are removed from the catalog, not just
+skipped in the draw, so a hidden marker is never still clickable. `#map-legend` grew a second
+DETECTION row whose swatches mirror the canvas shapes exactly, `max-width: calc(100% - 300px)` so it
+can never slide under the HUD.
+
+**Carried through every entry point, so the three never disagree:** `survey-list.js` badges each row,
+adds the same tally, and **sorts real → candidate → bogus → unevaluated** within SNR order (opening a
+1,000-detection exposure used to mean scrolling past ~900 rejections to reach the four the pipeline
+stands behind); `survey-views.js` badges its rows; `survey-detail.js` leads the drawer with the
+verdict and the deciding branch. **One shared rule, documented in all three: when the real/bogus axis
+is silent but `category` is not, the category speaks** — labelling a row "not evaluated" directly
+beside the words SHORT_NEA_CANDIDATE contradicts itself, since the cascade did evaluate it, just on a
+different question.
+
+**Also fixed:** `selectExposure` flew to FoV 2.0, i.e. just *outside* `survey-zoom.js`'s 1.8° imagery
+threshold — a reader clicked an exposure and landed one notch short of seeing its pixels. Now 1.5°.
+
+**Verified over CDP** (cache disabled): tally 65 real / 355 bogus / 289 not evaluated on the test
+field with per-tier marker counts matching exactly; both toggles filter and the tally stays put; list
+tally and ordering correct; badges correct across Brightest / Candidates / Recoveries / Verdicts /
+Novelty-unchecked; clicking a real marker → "REAL — braai passed the stamp", a bogus one → "bogus —
+the streak cascade rejected it as not a real streak"; legend and HUD do not overlap at 1440 or 1100
+px; `overflowX` 0; **0 uncaught exceptions, 0 console errors** beyond the pre-existing CDS CORS.
+
+## Survey page — chrome brought onto the shared viewer system (WORKING — 2026-08-26)
+
+**The gap.** `ui/survey.html` was the last page in `ui/` still wearing its own ad-hoc skin: a private
+palette in `survey.css` (`#0b0e16` / `#8891a8`, system-ui), two pill links where every sibling has a
+header, no theme toggle, no honesty strip, no `file://` guard, no fonts. The per-cell difference
+viewers (`ui/cell-aladin.html`, `ui/cell-viewer.html`) and `ui/index.html` had already moved onto
+`ui/theme.css`. Same drift `ui/index.html` was fixed for, one page later. Chrome only — no change to
+`survey-map/list/views/detail/zoom.js`, whose ids and classes are all preserved.
+
+- **`survey.html`** now links `theme.css` before `survey.css`, carries the standalone-tool header
+  (`.backhome` + wordmark + one contextual `Sky cells` tab + theme toggle — the exact shape
+  `cell-aladin.html` uses, per `site-nav.css`'s note that the three standalone pages do NOT link the
+  full tab ladder), the fixed `#hbar` honesty strip, the `#fileGate` dialog, Archivo/JetBrains Mono +
+  a favicon, and a chrome-boot script that owns theme (`localStorage['ztf-survey-theme']`, shared with
+  the sibling pages), the guard, and the new map toolbar. Verified: the theme chosen on the survey page
+  is the theme the per-cell viewer opens in.
+- **New `#viewer-controls` toolbar** in `.zc-toolbar` language: zoom −/+, `render: smooth|pixels`,
+  `all sky`. The render button drives the **GL texture-filter shim this page already carried but never
+  exposed** (`window.__ztfTextureFilter`) — parity with the viewers for free. Deliberately no grid
+  button: `survey-zoom.js` auto-dims the grid once pixels load, so a manual toggle would fight it.
+- **`survey.css` keeps every selector, drops every clashing token.** It no longer defines
+  `--bg/--ink/--line/--panel` (those are theme.css's and must stay toggleable) and now owns only the
+  honesty palette. Panels, legend, status, HUD and drawer moved onto the glass/`--card-2` language.
+
+**Three defects only screenshots caught** (all measured over CDP, all invisible to `node --check`,
+HTTP-200 and grep checks): (1) **the floating surfaces collided with Aladin's OWN controls** — Aladin
+builds a projection + fullscreen button row in the map's top-right and a coordinate readout + layer
+stack top-left, so the toolbar sits at `top:52px` and `#map-status` at `top:100px`, both right;
+(2) **the legend hid Aladin's FoV readout** in the bottom-left corner (pre-existing, present on the old
+page too) → `bottom:44px`; (3) **the intro cost 220px of a 780px phone** → the tagline sets tighter and
+the summary chips scroll sideways in one row instead of wrapping to three (nothing hidden; header 220 →
+154px, map 246 → 306px).
+- **Plate theme needed its own honesty palette.** The five category hues are tuned for a dark panel;
+  on the light card the badges measured pale-on-pale, so `html[data-theme="plate"]` darkens them. The
+  map's markers are unaffected (canvas, painted from the hex constants in `survey-map.js` /
+  `survey-zoom.js`, over a sky that is dark in both themes), so in plate a legend swatch sits one shade
+  darker than the marker it keys — the right trade, since an unreadable key matches nothing. The page's
+  secondary text also moved `--ink-3` → `--ink-2` (~3.3:1 night / ~2.9:1 plate is under AA), the same
+  local bump the explainer pages made.
+- **Layout is column flex, not `calc(100vh - <magic numbers>)`** — the tagline wraps to a different
+  number of lines at every width, so any hardcoded header height is wrong somewhere.
+
+**Verified over CDP on the live page, not statically:** header/strip/gate/toolbar all present; **zero
+overlaps** among the toolbar, status, legend, HUD and Aladin's four own controls, in BOTH themes;
+`overflowX` 0 at 1440 and 390; zoom, render and all-sky all act on `window.__aladin`; exposure select →
+205 rows + tally, row click → drawer open with the real verdict sections and REAL/bogus badge; **zero
+console errors** beyond the pre-existing CDS `MocServer` CORS/404 this page has always had. Geometry
+diffed against `cell-aladin.html`: nav 1440×67 with `.backhome` at x=28 and `.ctrl` at x=1380, `#hbar`
+at y=67 h=32, toolbar h=42 — **identical on both pages**.
+- **CDP trap worth remembering:** attaching to `/json`'s first page target picks up whatever tab the
+  profile happens to have open — one round of measurements described a `cell-aladin.html` tab and
+  reported the survey page's zoom buttons as broken. Open a fresh tab (`PUT /json/new?<url>`) and
+  attach to that.
+
+---
+
+## Results UI — Chrome Redesign (WORKING — 2026-08-17, `ui/index.html` restyled onto the shared NOCTIS system)
+
+**What this is.** `ui/index.html` (the "difference viewer") accreted its chrome across 7 phases — each panel
+(`#header`, `#viewer-controls`, `#image-tuning`, `#layers-panel`, plus the self-injecting `sidebar.js`/
+`nearby.js`/`hips-picker.js`/`sky-context.js`/`panel.js`/`tracks.js` widgets) was styled independently in its
+own ad-hoc dark-glass palette (`#0b0e16`/`#ffd166`/`#cfd7e6`, system-ui font, 6-8px radii), while `ui/cells.html`
+(built later, same `ui/` directory) had already adopted the "NOCTIS ARRAY" design system shared with
+`showcase/index.html`/`showcase/about.html` (Archivo + JetBrains Mono, the `--bg`/`--ink`/`--cy`/`--am`/`--card`
+token set, a night/plate theme toggle). This pass redesigns the viewer's CHROME ONLY to match that system and
+declutter the panel sprawl — the Aladin Lite v3 rendering (colormaps, cuts, the texParameteri smoothing shim,
+the background-forcing interval) is untouched, exactly as instructed.
+
+**Note on scope:** the working tree this was built in had fallen behind `main` (missing `showcase/`,
+`ui/cells.html`, `ui/survey.html` — all merged into `main` after this worktree's branch point) — fast-forwarded
+first (`git merge --ff-only main`) so the redesign has the real design-system references to match, and copied
+`ui/data/`+`ui/vendor/aladin/` from the sibling non-worktree checkout (gitignored build output, not code) so the
+page had real FITS/catalog data to render during verification.
+
+### `ui/theme.css` (NEW) — the shared token/nav/panel-chrome system
+A new stylesheet, deliberately NOT a copy-paste of `cells.css` (which also carries hero/card-grid/footer rules
+this single-view app doesn't need) — just the token block (`:root` + `html[data-theme="plate"]`, byte-identical
+values to `cells.css`), the `.nav`/`.brand`/`.tab`/`.btn-i` nav language, the `#fileGate` dialog, and new shared
+`.zc-panel`/`.zc-toolbar`/`.zc-btn`/`.zc-panel-head`/`.zc-close` primitives every floating control now pulls
+from so they read as one instrument instead of N bolted-on widgets. **One deliberate deviation from `cells.css`:**
+the nav is styled permanently in its "stuck" (opaque, blurred) state — `cells.css` only applies that on scroll,
+but this is a full-bleed single-view app with nothing to scroll past, and a transparent bar over a busy sky
+image would be unreadable.
+
+### `ui/index.html` — the chrome rewrite
+- **New nav + honesty strip.** The old `#header` (absolute-positioned corner box, `Overview`/`Survey`/`Cells`
+  links baked in ad hoc) is replaced by the SAME nav markup/CSS as `ui/cells.html` — same brand mark, same tab
+  set (`Overview · About · Survey · Cells · Viewer`, this page's own tab marked `.on`/`aria-current`), same
+  theme toggle (`localStorage['ztf-survey-theme']`, `noctis:theme` CustomEvent — the exact contract `cells.js`
+  uses, so a theme choice made on one page in the family carries to the others). The honesty banner ("NOT a
+  discovery feed") is now its own persistent full-width strip directly under the nav (`#hbar`), not a
+  two-line corner box — it now survives every screenshot at every width instead of getting clipped at 58px.
+- **Added `#fileGate`** — this page never had one (unlike `cells.html`/`survey.html`), even though it
+  `fetch()`es FITS/ECSV the same way and would silently fail over `file://`. Same dialog, same copy-to-clipboard
+  `./serve.sh` hint, same escape/backdrop-click close.
+- **THE consolidation: `#image-tuning` + `#layers-panel` merged into one `#display-panel`.** These were two
+  independently-floating popovers stacking awkwardly at `top:60px`/`top:300px` when both open (FAULT 4 from
+  Phase 2/3/4, never actually fixed, just re-triaged each phase). They are now two labelled SECTIONS ("Layers"
+  / "Tuning · edit-target layer") inside one scrollable glass card, opened/closed by a single "display" button.
+  **Every child element id is UNCHANGED** (`#layers-rows`, `#stretch-pill`, `#contrast-slider`, `#skybase-btn`,
+  `#rot-slider`, etc.) — only the two independent `tuneBtn`/`layersBtn`/`.open`-class toggles in the inline
+  `<script>` were replaced with one `displayBtn`/`displayClose` pair gating the wrapper; every knob's own event
+  handler is byte-identical to before (verified: diffed the entire `A.init.then(...)` body against the
+  pre-redesign file — the ONLY difference in ~600 lines is that one toggle-wiring block).
+- **Toolbar restyled + made horizontally-scrollable at narrow widths** (`#viewer-controls` → `.zc-toolbar`/
+  `.zc-btn`), zoom/render/emphasis/display/reset all present, same ids, same handlers.
+- **`ui/hips-picker.css`** repositioned from `top:70px` (pinned to the OLD 58px header) to
+  `calc(var(--chrome-h) + 58px)` (below the sidebar trigger, which sits directly below the new nav+honesty
+  strip at `calc(var(--chrome-h) + 12px)`) — stacked, not overlapping.
+- **`ui/sidebar.css`** trigger moved from `top:14,left:14` (which the new full-width nav now visually covers)
+  to below the chrome; drawer/verdict colors retinted to `--cy`/`--gr` tokens.
+- **`ui/nearby.js` + `ui/sky-context.js` now default COLLAPSED** (flipped `collapsed = false` →
+  `localStorage.getItem(key) !== "0"`, i.e. collapsed unless a prior session explicitly reopened it) — per the
+  brief's "clean default, opened explicitly" suggestion. The sidebar was already closed by default; only these
+  two needed the flip.
+- **`ui/catalog-overlay.js`'s marker-emphasis pill now mounts INSIDE `#viewer-controls`** (falls back to
+  `document.body` if that container is ever absent) instead of as a separately fixed, centered, top:12px pill —
+  found via screenshot, not reasoning: at narrow widths the old fixed-centered pill sat in the exact band the
+  widened (horizontally-scrollable) toolbar now occupies, and the two visibly overlapped. Folding it into the
+  toolbar as one more flex child (gap already handled by `.zc-toolbar{gap:6px}`) removes the collision
+  structurally rather than chasing breakpoints. `overlay-emphasis.css` gained one override rule
+  (`#viewer-controls .ztf-emph-btn{position:static;...}`) for the nested case; the original fixed/centered
+  rules remain as a defensive fallback.
+- **`ui/tracks.js`'s BE5 recovery banner + toggle** recolored to tokens and both re-centered (`left:50%`,
+  stacked toggle-above-banner) instead of the toggle sitting at a fixed `bottom:60,left:14` that (pre-redesign)
+  already risked colliding with `ui/sky-context.js`'s panel occupying the same corner when expanded.
+- **`ui/panel.css`** (the detail drawer) retinted only — same right-side slide-in drawer, same thumbnail/
+  channel-legend/catalog-attrs/verdict layout, `#0b0e16`/`#ffd166` swapped for `var(--bg)`/`var(--am)` etc.
+  (which also means it now correctly re-themes light in "plate" mode, previously it did not theme at all).
+- **`#status`** (transient bottom-left status line) max-width trimmed from 320px to 260px so it never pokes out
+  past the sidebar drawer's own 280px width while the drawer is open (found via screenshot — a floating text
+  fragment sticking out past the drawer's right edge).
+
+### A real mid-build bug caught only by screenshotting (not by any static check)
+Text inside `.zc-btn` toolbar buttons wrapped onto 2 lines at narrow widths (no `.zc-btn` in `theme.css` set
+`white-space:nowrap`), silently growing `#viewer-controls` tall enough to overlap the honesty strip below it —
+`node --check`, the CustomEvent greps, and the HTTP-200 asset check all passed clean while this was broken.
+Fixed with `white-space:nowrap` on `.zc-btn` (theme.css) plus making `#viewer-controls` a capped-width,
+horizontally-scrollable row (`max-width:calc(100vw - 28px); overflow-x:auto`) instead of letting it either wrap
+or run off-screen — the same "let it scroll" pattern used by the epoch timeline in `cells.css`.
+
+### Verified (CDP over the websocket, per the project's established practice — NOT static checks alone)
+`--headless=new --remote-debugging-port=N --remote-allow-origins=* --enable-unsafe-swiftshader --use-gl=angle`
+against `./serve.sh`'s server (a second local `http.server` instance was found already bound to 8765 from an
+earlier session serving the WRONG directory — a real trap: the first verification pass silently rendered a
+stale pre-redesign page until caught by checking `<title>` against the file on disk). Checked both themes ×
+1440px/390px (0 console errors, 0 `overflowX`, 0 failed non-degradation-path requests) and exercised every
+control at least once: Display panel open/close + a layer visibility toggle + a stretch-pill click, sidebar
+open/close, the detail drawer via a synthetic `ztf:detection-click` dispatch (end-to-end through `panel.js`'s
+real listener), theme toggle round-trip, HiPS survey radio switch, blink comparator, grid toggle, reset, and
+expanding the now-default-collapsed nearby/sky-context panels — all zero-error. The `file://` guard was checked
+by navigating Chrome directly to the file path (not through the server): the dialog fires correctly.
+**One flaky, unrelated-to-this-work observation:** the FITS anchor-layer fly-in (wide 3° boot FoV → tight
+0.864° ZTF field) sometimes took 20-40s instead of ~5s under headless SwiftShader + a single-threaded dev
+server; confirmed via a byte-diff of the entire `A.init.then(...)` body against the pre-redesign file that
+NONE of that registration/fly-in logic was touched, so this is pre-existing environment timing variance, not a
+regression — the chrome itself (nav, panels, no overlaps) renders correctly and immediately regardless of
+whether the FITS has finished loading.
+
+### Constraint check (the task's 4 non-negotiables)
+1. **Aladin rendering untouched** — verified by diffing the complete `A.init.then(...)` body (colormaps, cuts,
+   `additive`/`setBlendingConfig`, the anchor fly-in, the GL-texture-filter shim in `<head>`, the
+   `setBackgroundColor`/`assertSkyBase` interval) against the pre-redesign file: zero differences outside the
+   one intended tune/layers-button→display-button rewiring.
+2. **CustomEvent contracts intact** — `ztf:detection-click`/`ztf:detection-navigate`/`ztf:exposure-select`
+   still fire with unchanged name/detail shape in every file that emits or listens for them (`catalog-overlay.js`,
+   `panel.js`, `sidebar.js`, `nearby.js`, `nav.js`); confirmed both by grep count (unchanged) and by dispatching
+   a synthetic event and watching `panel.js`'s real listener open the drawer.
+3. **Every feature still works** — layer visibility/opacity, blink, stretch/colormap/contrast tuning,
+   sidebar search/filter/sort, nearby zoom-reveal, click-to-drawer with thumbnail, HiPS picker, night/plate
+   toggle: all exercised live, zero errors, listed above.
+4. **`ui/data/` paths, `serve.sh`, and the `file://` guard pattern** — untouched architecturally; `index.html`
+   now uses the identical guard markup/JS as `cells.html` instead of having none.
+
+**Known pre-existing gap, not introduced or fixed here:** `ui/data/thumbs/` (the single-field viewer's stamp
+thumbnails) was never built in this environment, so the detail drawer shows "No thumbnail" — documented
+already under the About-page section above; `python ui/thumbs/build_thumbs.py` fixes it, unrelated to the
+chrome redesign. **RESOLVED 2026-08-17** (see the Viewer guide section below): this build was actually run,
+so `ui/data/thumbs/` (114 PNGs, gitignored) now exists in this environment.
+
+---
+
+## Viewer guide — `ui/guide.html` (NEW, 2026-08-17 — a standalone instructions page, nothing else changed)
+
+**What this is.** A dedicated, static explainer page for `ui/index.html` (the difference viewer): every
+toolbar button, the display panel's Layers/Tuning sections, the four floating side panels (detections
+sidebar, sky-base picker, sky context, nearby detections), the detail drawer, a sign/verdict glossary, a
+mouse/keyboard cheatsheet, a labelled screen-map diagram, and real screenshots of the live viewer in each of
+those states. New files only: `ui/guide.html`, `ui/guide.css`, `ui/guide-img/*.png`.
+
+**Scope correction (load-bearing).** The first pass of this work also (a) added a first-visit onboarding
+overlay + a "?" help button + title tooltips directly into `ui/index.html`/`sidebar.js`/`nearby.js`/
+`sky-context.js`, and (b) added footer/nav cross-links to the new guide from `showcase/index.html`,
+`showcase/about.html`, `showcase/variable-star.html`, `showcase/agn.html`, `showcase/tutorials.html`,
+`ui/cells.html`, `ui/survey.html`, `ui/survey.css`. **All of that was reverted** at the user's explicit
+request: those files already carried the user's own uncommitted, in-progress edits before this session
+started (see `git status` — nearly everything in `ui/` and `showcase/` was already modified), and touching
+them risked colliding with that WIP. The revert was done surgically (reversing each specific Edit, not
+`git checkout`), so the user's own pre-existing uncommitted changes in those files are untouched — verified
+by grepping every touched file for `guide.html`/`onboard`/`help-btn` afterward (zero hits) and by content
+diffing. **Net result: this session's only lasting change to already-existing files is none** — `ui/index.html`
+and its sibling JS files are back to exactly the state they were in before this session touched them; the
+deliverable is the new standalone page plus its own image assets.
+
+**Content is read directly off the live code**, not written from memory: every control named in the guide
+was confirmed against `ui/index.html`'s actual DOM ids and the real behavior of `sidebar.js`/`nearby.js`/
+`hips-picker.js`/`sky-context.js`/`tracks.js`/`panel.js`/`catalog-overlay.js` as they exist today. It shares
+`ui/cells.css` (design language: `.wrap`/`.hero`/`.truth`/`.cards`/`.card`/`.badge`/`.foot-grid`) plus a new
+`ui/guide.css` for guide-only pieces: `.kbd` keyboard chips, numbered `.steps`, a CSS-drawn `.screenmap`
+diagram (labelled zones at the real screen positions — no screenshot needed for the orientation piece, so it
+never goes stale the way a static image of exact pixel positions would), and `.gloss` key/value rows. No
+`fetch()` on this page (pure static content), so it has no `file://` guard and works either served or opened
+directly.
+
+**Real imagery, captured live (not mocked).** `ui/guide-img/*.png` are actual screenshots of the running
+viewer, captured by driving headless Chrome over CDP (`--headless=new --remote-debugging-port=N
+--remote-allow-origins=* --enable-unsafe-swiftshader --use-gl=angle`, the project's established recipe) at
+1440×900 against `./serve.sh`: the default view with the real 2020 catalog markers, the display panel open,
+the change overlay in "emphasized" mode, the detections sidebar open, and the detail drawer opened via a
+synthetic `ztf:detection-click` dispatch (`{row_id:'src_p1_024'}` — panel.js's `onClick()` only requires
+`row_id` and fetches the rest itself, so this drives the REAL listener end-to-end, not a mock). Capturing the
+drawer screenshot is what surfaced a real, still-open gap: `ui/data/thumbs/` had never been built in this
+environment, so the drawer showed "No thumbnail." Fixed by running `.venv/bin/python ui/thumbs/build_thumbs.py`
+(114 PNGs written) and recapturing — a genuine bug fix that also benefits anyone using the live viewer, not
+just the guide's screenshots.
+
+**"New user" review pass (2026-08-17, `design-auditor` agent driving both pages live over CDP).** Checked
+~25 specific claims in the guide against the real, running viewer; ~20 were exactly right. Found and fixed
+directly in `guide.html`/`guide.css`: an undocumented toolbar control (`markers: subtle/BOLD`, hotkey `E`,
+easily confused with the adjacent `changes` button — now disambiguated), a dead anchor link, a glyph mismatch
+(`☰` written where the real button renders `≡`), an imprecise status-line location, and several screen-map
+legibility/overlap bugs at mobile width and across both themes (an unlabelled middle region, a caption
+clipped to "DETECTIO" at 390px, a toolbar-border line striking through the drawer caption). Also caught a
+real bug in the **live viewer**, reported but deliberately NOT fixed (out of scope, `sidebar.js` is the
+user's own in-progress file): clicking a row in the detections sidebar expands it but never fires
+`ztf:detection-click`/`ztf:detection-navigate` — no fly-to, no drawer — while marker clicks work correctly.
+Also flagged, needing a human decision: this build has no deep per-band colour stacks, so it renders
+grayscale while the guide's narrative leads with colour (a build-state mismatch, not a guide bug); and at
+that point the guide was still orphaned (see the next entry, which resolves that).
+
+**Linked into the site nav (2026-08-17), and the tutorial page trimmed to point at it.** Two follow-up asks:
+(1) `showcase/tutorial-viewer.html`'s own "07 · Reading the interface" section used to re-explain the
+viewer's layers/markers/drawer/blink inline (duplicating what the guide now covers in far more depth, with
+real screenshots) — that block is now a short pointer paragraph + a `.mag` CTA (`id="viewerGuideCta"`) to
+`../ui/guide.html`; the two DIFFERENT-page summaries (Cells browser, Survey browser) were kept, since those
+aren't covered by the viewer guide. (2) A **"Viewer guide"** nav tab was added immediately after the
+"Objects" dropdown, before "Survey", identically across all 12 `showcase/*.html` pages that share this nav
+(`index.html`, `about.html`, `tutorials.html`, `variable-star.html`, `agn.html`, and the 7
+`tutorial-*.html` pages) — `ui/*.html` pages don't have an Objects dropdown so were left alone. Given the
+nav's documented breakpoint fragility (see the About-page section above — Cells already gets dropped at
+≤900px to keep `.ctrl` on-screen), the new tab was added to that SAME drop rule
+(`.nav-links .tab[href="../ui/guide.html"]{display:none}` right beside the existing Cells rule) rather than
+left to overflow. **Verified over CDP, not assumed:** at 1440px the tab renders and is visible
+(`ctrlRight` 1380, well inside viewport) on all 6 spot-checked pages; at 390px it correctly disappears and
+`ctrlRight` stays inside the viewport (386–389px) on every one, `overflowX` 0 throughout. The
+`tutorial-viewer.html` CTA was also verified live: `id="viewerGuideCta"`, `href="../ui/guide.html"`, correct
+label text.
+
+### Difference-image + cutout explainers added to the guide and the tutorials index (2026-08-26)
+The cutout work of the same day gave every detection a picture, but nothing on the site explained how to
+READ one, and the guide still described only `ui/index.html`. Two new guide sections plus one panel on the
+tutorials index, all additive — no existing copy rewritten beyond one drawer bullet and the hero lede.
+- **`ui/guide.html` §04 "How to read a difference image"** — the amber/cyan/black key, the four shapes that
+  matter (compact blob · line · dipole · saturated core), the fact that ONE dipole is routinely catalogued
+  TWICE at the same position with opposite signs, and two cards pointing at the OTHER surfaces that draw
+  real difference images (the per-cell viewer with its epoch stepper + blink, and the survey map past its
+  ~1.8° imagery threshold). **`ui/guide.html` §08 "Cutouts"** — what a cutout is, why the panel count varies
+  (`diff` / `ref+diff` / `sci+ref+diff` = 5,485 / 92,231 / 12,259 of the export), the channel colours, the
+  shared frame-sigma stretch, a 5-step reading procedure, and where to click on each page. Sections 04–09
+  renumbered to 05–11; two jumplinks added (plus `#layers`, which never had one).
+- **Figures are REAL exported thumbnails**, copied out of `ui/data/survey/thumbs/` into `ui/guide-img/`
+  (`cutout-triplet` = `src_p1_010`, a braai-passed VS; `cutout-streak` = `src_p1_405`, a 2019 BE5 track
+  member, diff-only; `cutout-saturated` = `src_m1_113`). Not illustrations. `figure.shot.px img` renders
+  them **nearest-neighbour** — a 63px stamp bilinear-upscaled turns a two-pixel residual into a smudge and
+  the shapes the section teaches stop being readable. `.shotrow.fit` sizes its columns to the images
+  (216px / 654px) so a 1-panel stamp is not magnified 3× more than the 3-panel strip beside it.
+- **`showcase/tutorials.html` §"How to look"** — two `.truth` panels (colour key; every-detection cutout)
+  between the tutorial table and the CTA, reusing the same real triplet PNG via `../ui/guide-img/`, plus a
+  `.disc` naming the three places difference images appear. Scoped `.dkey` / `.dfig` CSS added beside the
+  page's own rules.
+- **Two defects screenshots caught that every static check passed:** (1) `.steps li` is a GRID, so a bare
+  `<strong>text` in an `<li>` becomes TWO grid items and the prose wrapped one word per line in the 26px
+  counter column — the existing quickstart wraps each `li`'s content in a `<span>`, and so must any new one;
+  (2) `.disc` is defined only in the showcase pages' inline `<style>`, NOT in `cells.css`, so the guide's
+  new `.disc` rendered its 24-unit `<svg>` as a ~600px black triangle. `.disc` rules now live in
+  `guide.css`. Verified over CDP at 1440/390 × night/plate on both pages: `overflowX` 0, 0 broken images,
+  0 dead anchors, 0 console errors; every "discover*" on either page is still inside a negation.
 
 ---
 
@@ -3087,6 +4000,517 @@ strict CSP — NO live external calls** (no Horizons/MPC fetch at view time). So
 the ecsv outputs + queries Horizons ONCE at build time and BAKES the data into a self-contained HTML page
 (inline CSS/JS, theme-aware, favicon). The UI is a SNAPSHOT of a specific run, not a live dashboard. Load the
 `artifact-design` (and `dataviz`) skills before writing it.
+
+---
+
+## Four new object-explainer pages — the full detection vocabulary (2026-08-26)
+
+**The gap.** The Objects dropdown listed two classes (variable stars, AGN) while the pipeline
+actually emits nine distinct labels. Verified against `survey.db` (**666,811 detections / 503
+exposures**), not assumed:
+
+| branch | label | detections | distinct sources | page |
+|---|---|---|---|---|
+| stamp CNN + ALeRCE | `VS` | 15,541 | 2,231 | `variable-star.html` |
+| | `AGN` | 200 | 61 | `agn.html` |
+| | `SN` | 15 | 5 | **`supernova.html`** |
+| | `asteroid` (point) | 27 | 14 | **`asteroid.html`** |
+| | `uncertain` | 1,459 | 281 | a refusal, not a type — no page |
+| DeepStreaks cascade | `SHORT_NEA_CANDIDATE` | 1,057 | — | **`asteroid.html`** |
+| | `LONG_SATELLITE` | 16 | — | **`satellite.html`** |
+| | `COSMIC_RAY` | 2,343 | — | **`artifact.html`** |
+| | `BOGUS` | 419,160 | — | **`artifact.html`** |
+
+**Scoping decision — four pages, not five.** Slow point-source asteroids and fast NEA streaks share
+ONE page: same physical class, and the page's whole argument is that appearance is
+`exposure_time × apparent_rate`, so splitting them would duplicate the explanation and hide the
+point. `BOGUS`/`COSMIC_RAY` DO get a page even though they are not object types — they are 63% of
+every detection, and a pipeline that hides its rejections cannot be trusted about its acceptances.
+
+**Built by copying `variable-star.html` verbatim** and swapping only `<title>`, the meta
+description, the Objects dropdown, `<main>`, and the two footer link columns. Design tokens, the
+`.figs`/`.stamp-*` SVG vocabulary, the cursor/reveal/theme script — all inherited unchanged, which
+is what keeps six standalone files reading as one system with no shared stylesheet to go stale.
+Each page follows the established shape: hero → orientation note → numbered `.pad` sections → a
+three-panel `.figs` stamp figure → the `.truth` **"In this actual project"** panel (real numbers
+only) → a `.disc` caveat → CTA.
+
+**Header and footer are now generated from ONE list**, not hand-edited per page — the same fix
+`site-nav.css` applied to the tab ladder. All **19** shared-nav pages carry the 6-item Objects
+dropdown and the 9-item footer *Learn* column; the 4 full-bleed tools correctly carry neither.
+`tutorials.html` gained rows **10–13** under *Object guides* (7 tutorials + 6 guides = 13 rows).
+
+**Two traps hit while propagating:**
+1. **`ui/*` needs `../showcase/` on more than the object links.** The first pass prefixed only the
+   six object hrefs, so the Learn column's Overview/About/Tutorials silently resolved to
+   `ui/index.html` (the difference viewer) and two 404s. Every *showcase-owned* destination needs
+   the prefix.
+2. **`.stamp-core-am` is a FILL rule** (`fill:#ff9a52`, written for circles and rects). A
+   `<line class="stamp-core-am">` renders as **nothing** — the satellite page's tumbling panel came
+   out completely blank and the long-trail panel spilled outside its frame (coords ran −6→126 in a
+   0–120 viewBox). Give lines an explicit `stroke=` and keep geometry inside the viewBox. **Static
+   checks passed clean on both**; only a screenshot caught them.
+
+**Accuracy cross-check before shipping:** every figure in the four `.truth` panels was verified
+against `survey.db` or this file's own Stage-4 sections. Two claims were wrong on the first pass and
+were corrected — the stamp classifier's strongest class is **asteroid 0.89**, not SN 0.80, and the
+BE5 rate ratio for the 6,901 vs 6,664 pairing is **1.04**, not 1.03.
+
+**Honesty audit passed:** every occurrence of "discover*" across the four new pages is a denial, a
+reference to someone else's 2019 discovery of BE5, or a description of a failure mode to avoid. No
+page claims a discovery.
+
+**Verified over CDP on the live server, not statically** — 9 showcase pages × 1440/390 px plus the
+4 `ui/` shared-nav pages: 6 object tabs and 9 Learn links everywhere, `overflowX` 0, nav height 67,
+`.ctrl` inside the viewport, 3/3 figures per new page, **0 console errors**; dropdown opens at
+210×213 in-viewport with all six items; all 13 tutorial rows link correctly; **0 broken internal
+links across all 23 HTML files**. `ui/index.html`'s occasional "Uncaught (in promise)" was A/B'd
+against a copy carrying the old 2-item dropdown — identical, so pre-existing (the un-built
+`deep_{r,g}_tan.fits`), not introduced here.
+
+---
+
+### `ui/cells.html` header + footer aligned to the homepage (2026-08-27)
+
+**A regression fixed first.** The nav builder from the object-pages work hardcoded
+`class="tab-group here"`, so **Objects rendered as the current tab on all 20 pages**
+(`.tab-group.here>summary{color:var(--ink)}`). `here` belongs only on the 6 object pages;
+corrected on the other 14. Nothing errored — a highlighted tab is a silent wrong claim about where
+the reader is.
+
+**Then `ui/cells.html`'s chrome was made a copy of `showcase/index.html`'s**: the homepage "array"
+glyph (`b-r`/`b-c`/`b-x`) replacing the local grid glyph, the wordmark subtitle `Sky cells · real
+data` → `Imaging`, and the `data-magnet` attributes the homepage carries on its brand, its two
+`.ctrl` buttons and every footer link.
+- **`b-r`/`b-c`/`b-x` are defined INLINE in each showcase page, not in any stylesheet `ui/*` links**
+  — copying the brand SVG alone renders an unstyled glyph. The three rules were added to
+  `ui/cells.css` beside the existing `.b-cell`/`.b-dot` (kept: `cell.html` and `guide.html` share
+  that sheet and still use them).
+- Verified by computed style AND by photograph: brand text, glyph stroke/fill, `objTab` class and
+  colour, foot-mark, footer column headings, `navH` 67, `ctrlR` 1365, `overflowX` 0 — **all
+  identical to the homepage**. The only remaining differences are content-driven and correct: the
+  current-tab underline, and the page-specific footer column (`The sequence` vs `On this page`).
+
+**NOCTIS vs ZTF — what changed and what deliberately did not.** NOCTIS is the PRODUCT; ZTF is the
+DATA SOURCE (the rule from the wordmark pass). The `.foot-note` now reads "come from the NOCTIS
+pipeline". **The `.foot-mark` tagline `ZTF · Palomar · public archive` STAYS** — it is the
+attribution, it is what the homepage itself says, so copying the homepage preserves it. Real
+Palomar imagery must never sit under a fictional observatory's mark with no visible source. Body
+text like "A ZTF grid cell is one patch of sky" is likewise a factual designation, not branding,
+and was left alone.
+
+**Still divergent, needs a call:** `ui/cell.html` (`Survey views · real data`) and `ui/guide.html`
+(`Viewer guide · real data`) are content pages with footers, like cells, but keep page-identifier
+subtitles and the grid glyph. Nothing is broken — the glyph rules they use were kept — but the three
+sibling pages no longer share one brand.
+
+**Verified over CDP** (13 pages × 1440/390 px): correct `objTab` state on every page, `overflowX` 0,
+nav height 67, `.ctrl` inside the viewport, **0 broken internal links across all 23 HTML files**,
+theme toggle round-trips night⇄plate on both cells and the homepage with the body background
+actually changing, and cells still renders its 94 cell cards and 184 thumbnails. Only console error
+is `ui/index.html`'s pre-existing `deep_{r,g}_tan.fits` promise rejection.
+- **Test gotcha:** clicking `#theme` and reading `data-theme` in the SAME evaluation reports no
+  change — the handler is async (View Transitions). It read as a broken toggle until the two clicks
+  were separated by ~1 s; assert on `body` background too, not just the attribute.
+
+---
+
+## Site footer unified (2026-08-26)
+
+**The rule, set by the user:** every content page carries the footer; the four **full-bleed tools**
+carry none — `ui/index.html`, `ui/cell-aladin.html`, `ui/cell-viewer.html` (difference imaging) and
+`ui/survey.html`. Those own the viewport, and a link block under a map is clutter between the reader
+and the data. The first three already had no footer; **`ui/survey.html`'s was removed** (along with
+its now-dead `#foot` rules in `survey.css`).
+- **Nothing honest was lost with it.** The survey footer's "recoveries are known / candidates are
+  unconfirmed" wording already lives in the page's fixed `#hbar` honesty strip — the "NOT a discovery
+  feed" clause visibly, and the recoveries clause in the strip's tooltip, which was extended with the
+  candidates clause so the removal is text-neutral. `#foot` was `flex:0 0 auto` in the column-flex
+  body, so dropping it just gives the map its height back.
+
+**The 15 pages that DO carry one now share two link columns**, because footers had drifted exactly
+the way the headers had — each page listing a different subset, and the newest destinations
+(`guide.html`, the object explainers) missing from most:
+| column | contents | varies? |
+|---|---|---|
+| brand + note | per page | yes |
+| page-specific | "On this page" / "The sequence" / "The real project" | yes — preserved verbatim |
+| **Learn** | Overview · About · Tutorials · Variable stars · Active galactic nuclei | no |
+| **The data** | Difference viewer · Viewer guide · Survey browser · Sky cells | no |
+`showcase/*` footers are a 4-column grid (brand + 3), `ui/*` a 3-column grid (brand+note + 2 — no
+page-specific column), matching each family's existing `.foot-grid` CSS; the two inline
+`grid-template-columns` overrides on `ui/cells.html`/`ui/guide.html` were dropped so both use the
+3-column default. **The `Difference viewer` link matters more than it looks:** `ui/index.html` is
+NOT in the shared nav's tab set, so the footer is one of its few entry points.
+
+**Also unified:** the showcase `foot-mark` tagline, which still read "Cerro Tácana · Región de
+Atacama" (the fiction) on 11 pages while `index.html` had already been updated to "A design skin over
+a real pipeline · ZTF · Palomar · public archive". The honest one won.
+
+**Verified over CDP, not statically** (`--headless=new --remote-debugging-port --remote-allow-origins=*`,
+root server): 15/15 pages render a footer, 4/4 tools render none; **0 broken footer links** across all
+19 pages (every href resolved against the filesystem); column counts and headings correct; `overflowX`
+0 at both 1440 and 390 px (the grid collapses to 2 columns at ≤860); clipped screenshots of a showcase
+and a ui footer confirm the mark, headings, links and `footClock` all paint. The only console errors
+are the pre-existing ones — `ui/survey.html`'s CDS/IRSA HiPS `properties` CORS failure and
+`ui/index.html`'s `deep_{r,g}_tan.fits` 404s (the un-built colour stacks), both confirmed unrelated by
+reading the failing URLs.
+- **Screenshot trap:** forcing `.rv` reveals to `.in` before `scrollIntoView` produced a footer that
+  measured perfectly (opacity 1, real geometry) but photographed **blank**. Capture the footer's own
+  rect with `captureBeyondViewport` + `clip` instead of scrolling to it.
+
+### Footer + wordmark unified on the About design · NOCTIS Imaging (2026-08-26)
+
+Follow-up to the section above, which had left the two families on **different** footer designs:
+`showcase/*` at 4 columns with a large wordmark, `ui/*` at 3 columns with a smaller one. All 15
+footers now use `showcase/about.html`'s design exactly.
+- **`ui/cells.css`'s FOOTER block was replaced with about's values** (one edit covers all three ui
+  pages — `cells.html`, `cell.html` and `guide.html` all link it): `.foot-grid` →
+  `minmax(0,1.4fr) repeat(3,minmax(0,.8fr))` / `gap:clamp(20px,3vw,48px)`, `.foot-mark` →
+  `clamp(30px,4.4vw,60px)` at `wdth 80`, and about's `.foot-mark small` / `.foot-bot` spacing.
+  `footer{margin-top}` is kept — the ui pages are short and need it; showcase pages don't set it.
+- **The ui pages gained the missing 4th column, "The sequence"** (the seven tutorial pages), so a
+  4-column grid isn't left with an empty cell. `.foot-note` (the "NOT a discovery feed" paragraph)
+  **stays in the brand column** — it is content, not design, and it is the honesty claim those pages
+  are required to carry.
+- **The `.foot-bot` fiction line is gone from all 15 pages**, replaced by `© 2026 NOCTIS Imaging`
+  (`footClock` untouched — `guide.html` still has no clock and keeps a single span).
+- **`.foot-mark small` is now `Imaging` / `ZTF · Palomar · public archive` everywhere.** The first
+  line drops "A design skin over a real pipeline"; the second line is **deliberately kept** — real
+  Palomar imagery must not sit under a wordmark with no visible source, the same rule that forced
+  `ui/survey.html`'s tagline repair when its footer was removed. The ui pages' page identifiers
+  ("Sky cells", "Survey views", "Viewer guide") moved out of the footer mark; each page still names
+  itself in its **header** brand subtitle and its `.foot-note`.
+- **Header brand subtitle `Array · Ops` → `Imaging`** on the 12 showcase pages. The 7 `ui/*` pages
+  keep their page-identifier subtitles ("Difference viewer · real data" etc.) — on a full-bleed tool
+  that subtitle is wayfinding, not branding.
+
+**THE ACTUAL DEFECT ON THE OVERVIEW PAGE — a missing `h5` in the CSS reset, not the footer CSS.**
+Every footer property on `showcase/index.html` already matched `about.html` byte for byte, so a
+static read said "identical" and a screenshot said "off". A computed-style diff over CDP found the
+one real difference: **`footer .foot-grid h5 { margin-top: 15.03px }` on index vs `0px` on about**.
+Source: `index.html`'s reset read `h1,h2,h3,h4,p,figure,dl,dd{margin:0}` — **the only one of the 12
+showcase pages omitting `h5` and `figcaption`** — so the three column headings kept the UA default
+`margin-block-start: 1.67em` (9px x 1.67 = 15.03px) and sat 15px BELOW the wordmark instead of level
+with it. Fixed by matching the other 11 pages' reset. **Safe:** the only `<h5>` elements on that page
+are the three footer headings, and both `<figcaption>`s already computed to zero margin (measured
+before and after — unchanged). After the fix every footer-relative offset is identical on both pages
+(grid/mark/h5 top 65, mark small 133, first link 98, bottom bar 64 below the grid); the only
+remaining differences are total heights, which follow from index's first column carrying 7 links to
+about's 5.
+- **Lesson:** a footer can inherit a defect from a page-level reset it never mentions. Diff COMPUTED
+  styles, not stylesheets, when a design "looks off" but the rules read the same.
+
+**THE SECOND DEFECT — the overview footer was PAINTED OVER by the background canvas.** After the
+`h5` fix the two footers still looked nothing alike on screen: on `showcase/index.html` the wordmark,
+all three column headings and the bottom bar were INVISIBLE, and the footer area showed the starfield.
+Only the LINKS rendered.
+- **Cause:** `#gl` is `position:fixed; inset:0; z-index:0` — a POSITIONED element, so it paints above
+  every STATIC element. `index.html` lifts its content with **`main{position:relative;z-index:1}`**,
+  but `<footer>` sits OUTSIDE `</main>` and never got that lift. The one survivor was
+  `.foot-grid li a`, which is `position:relative` — positioned, later in DOM order, so it painted
+  above the canvas. **That exact "links visible, everything else gone" signature is the fingerprint
+  of this bug.** Fixed by extending the existing rule to `main,footer{position:relative;z-index:1}`.
+- **Why only this page:** `about.html`'s `#about-sky` has the identical fixed/z-0 setup, but renders a
+  TRANSLUCENT scene, so its static footer shows through and the bug never manifests. Pixel-tested all
+  15 footers — `index.html` was the only page with an opaque background canvas, so it is the only one
+  affected. The other 14 were left alone rather than "fixed" preemptively.
+- **TWO VERIFICATION TRAPS that made the earlier pass report a clean footer it had never actually
+  seen** — both worth remembering:
+  1. **`Page.captureScreenshot` with `captureBeyondViewport` RELOCATES `position:fixed` elements** to
+     the top of the captured region. Clipping to the footer's document rect therefore photographs it
+     WITHOUT the fixed canvas that covers it in a real scrolled view. **To see what a user sees,
+     `window.scrollTo(0, document.body.scrollHeight)` and take a NORMAL viewport screenshot.**
+  2. **`document.elementFromPoint` is not a paint-order test.** `#gl` is `pointer-events:none`, so
+     hit-testing cheerfully returned `.foot-mark` as the top element at its own centre while the
+     canvas was painting straight over it. Every probe read `opacity:1, visibility:visible, hit:self`
+     on an element that was completely invisible.
+  The reliable check is a **pixel test**: capture the real scrolled viewport, crop each element's own
+  bounding box, and assert its brightest pixel clears the background (`peak >= 90` here — the wordmark
+  reads 234-239, headings 164, links 167-172, bottom bar 104-112 across all 15 pages).
+
+**STILL PRESENT, deliberately, and needing a human call:** the in-page fiction disclosures — the
+`#disclosure` section on `showcase/index.html`, `#truth`/`.disc` on `about.html`, and the closing
+notes on `agn.html`/`variable-star.html`, plus three `<meta name="description">` tags. Those are
+whole content sections, not footer chrome; removing them is an editorial decision about how the site
+discloses the NOCTIS fiction, not a styling cleanup.
+
+**Verified over CDP, not statically** (cache disabled, root server): all 19 pages at 1440 and 390 px —
+15/15 footers render at **4 columns**, mark `IMAGING / ZTF · PALOMAR · PUBLIC ARCHIVE`, bottom bar
+`© 2026 NOCTIS IMAGING`, **zero "fictional"/"design skin" text left in any footer**, `overflowX` 0
+everywhere, 4/4 full-bleed tools still footerless. **0 console errors** except `ui/index.html`'s
+pre-existing `deep_{r,g}_tan.fits` 404 (that file was not touched). Clipped screenshots of
+`showcase/index.html` and `ui/cells.html` confirm the two now paint the same design.
+
+## Every detection now shows its cutout — `ui/det_stamps.py` + the shared drawer (WORKING — 2026-08-26)
+
+**The gap.** A reader could open a detection on the survey page and see every number the pipeline
+produced about it, and never see the pixels. `build_survey.py::_thumb_for` could only render a
+thumbnail from a saved `(3,63,63)` `.npy` triplet, and a `streaks_only` harvest never writes those
+(`stamps_written: false` in every run manifest) — so **109,661 of 109,975 exported detections had
+`"thumb": null`**. The per-cell difference viewer (`cell-aladin.html`) had no drawer at all, and
+`cell.html`'s detection table had no click target. The pixels were on disk the whole time.
+
+### `ui/det_stamps.py` (NEW) — cut a stamp for ANY harvested detection
+Every run keeps its official ZTF difference image, and ZTF's own deep REFERENCE co-add for the cell
+is cached under `$ZTFDATA/ref`. Measured across the 503 exposures: **497 resolve a difference, 474 a
+reference, 57 a science frame.** So the stamp is built from whatever planes exist, and the export
+records WHICH — never a fixed three.
+- **Cut by SKY POSITION, not by pixel.** `x_centroid`/`y_centroid` live in the DETECTION REGION's
+  frame (central-1000, or full-frame minus a 64 px border) — not the FITS frame, and not the
+  reference's frame at all (3200×3200, different epoch, different grid). `Cutout2D(..., SkyCoord)`
+  with each file's own WCS sidesteps the region offset and is the only thing that can put the
+  reference on the same source. **Verified on a random 40-exposure sample, 6 brightest each: median
+  peak offset 1 px, ~89% within 3 px in all three planes** (the tail is a neighbouring brighter star
+  in the 13 px test window, not misregistration).
+- **Three display decisions, each learned elsewhere in this project and re-derived by LOOKING:**
+  (1) the difference is scaled by the WHOLE FRAME's MAD sigma, not the stamp's own extremes — a
+  per-stamp min-max slides the zero point to wherever that stamp peaks, so a purely-negative and a
+  purely-positive stamp render identically and a 4σ residual looks as loud as a saturated star;
+  (2) **`FLOOR_SIGMA = 2.5`** — without a floor the raw difference is ~2/3 noise field and the stamp
+  is coloured confetti with the source lost in it (same finding as `build_cell_fits.py`'s NaN floor
+  and `cut_streak_stamp`'s span change). Detection ran at 3σ over ≥5 connected pixels, so a real
+  source's peak sits far above 2.5σ; (3) panels are **COLORIZED (brightness × hue), not tinted over a
+  constant base** like `build_thumbs.py` — that form holds the two inactive channels at 0.2 and paints
+  empty sky a flat olive/purple slab. Empty sky is black in every panel; the difference uses the
+  site's amber-up/cyan-down language so a dipole shows both lobes.
+- **`diff_by_footprint` — the six `quadrant_ambiguous` legacy runs, recovered.** Their `(ccdid, qid)`
+  label is simply WRONG (exposure 11 is recorded c13/q1 while the only file for that visit is
+  c13/q2), so the strict resolve found nothing and 1,125 real detections had no picture — **including
+  every 2019 BE5 track member, the flagship recovery.** This is NOT the relaxed `ztf_<ffd>_<field>_*`
+  glob that caused the original quadrant-collision bug: the candidate must PROVE it is the right
+  frame by CONTAINING the region centre the run itself recorded from the WCS of the diff it opened. A
+  readout tiles the sky into 64 non-overlapping quadrants, so at most one can contain the point; zero
+  or several → `None`, and the drawer says "no cutout" rather than showing a different patch of sky.
+  All six resolved, and every other plane is then looked up from the TRUE cell, not the bad label.
+  **BE5's stamp shows its actual streak** — a bright amber trail in the difference, absent from the
+  reference.
+
+### `ui/build_survey.py` — per EXPOSURE, resumable, and the views carry it too
+`_thumb_for` (per detection) became **`_exposure_thumbs`** (per exposure): the expensive part is
+opening the images, and every detection in an exposure cuts from the same planes. Channels are
+likewise an exposure property, resolved once and written to `thumbs/<eid>/channels.json`, so an
+exposure whose PNGs all exist **never opens a FITS file** — the full re-run after adding the
+footprint fallback took **14.5 s**. A cold build is ~25 min.
+- **`det_rows` (the views) now goes through `_det_json`, the same function the per-exposure shards
+  use.** Duplicating the field list is how they drifted: a view row had no `thumb`, so arriving from
+  Candidates or Brightest showed no cutout. A `thumb_index` built by the exposure pass is threaded
+  into `_build_views`.
+- New per-detection field **`thumb_channels`** — the drawer captions itself from it and can never
+  claim a plane the image does not hold.
+- **RESULT: 109,975 / 109,975 = 100% of exported detections carry a cutout**, `--verify` OK.
+  Distribution: 92,231 `(ref, diff)`, 12,259 `(sci, ref, diff)`, 5,485 `(diff)`. **872 MB** in
+  `ui/data/survey/thumbs/` (gitignored, ~4–11 KB per 63 px panel strip at SCALE=1).
+
+### `ui/cell-detections.js` + `.css` (NEW) — the difference viewer's detections sidebar
+A drawer you can only reach by finding and clicking a 20 px reticle is not a way to read an epoch.
+The viewer now carries a left-hand list of **this epoch's detections, each row showing its own
+DIFFERENCE cutout**, open by default on a first visit (the page's whole subject is what the
+difference image contains; a reader arriving to a bare sky had no way to know the list existed).
+Toolbar button `detections ···`, hotkey **L**, state remembered in `localStorage`.
+- **The thumbnail is the DIFFERENCE panel only** — the strip is 63 px tall with one 63 px panel per
+  channel, so pinning it to the RIGHT edge of a 46 px square scaled to 46 px tall crops to exactly the
+  last panel, which is the question this viewer exists to answer. `loading="lazy"` matters: an epoch
+  lists up to ~200 rows. The full strip is one click away in the drawer.
+- **Rows are grouped by the real/bogus axis, real first, then by SNR**, with per-tier checkboxes
+  (real + candidate ticked by default — 4/5 of a full-frame exposure is rejected noise). Rejected rows
+  are dimmed, never hidden. The tally is counted BEFORE filtering, so ticking a box never changes the
+  numbers the reader is shown, and it names the export cap ("203 of 1,226 detections exported").
+- **Coupled by event, not by call:** `cell-aladin.js` dispatches **`ztf:cell-epoch`** once an epoch's
+  markers load; the sidebar listens and rebuilds. Row click emits the shared `ztf:detection-click`, so
+  the drawer needs no knowledge of this page. Neither file checks for the other.
+- **`headline()` is verbatim from `survey-list.js`, and the ORDER is the point.** The first draft read
+  `streak_route` first and printed **"bogus" under a REAL badge** for every variable star the streak
+  cascade had declined as "not a real streak" — a narrower claim, about a different question,
+  contradicting the badge on screen. The verdict leads; the route speaks only when there is no verdict.
+- **Every real detection is listed.** Checked across all 503 exposures: the count of `realness == real`
+  rows in the export equals `COUNT(DISTINCT row_id)` of braai-passed ∪ typed ∪ track-member detections
+  in the DB — **0 mismatches**. `_select_detections`' clauses are exactly the `_realness == real`
+  definition, so the top-200-SNR cap can never drop one.
+- The sky-base picker and `#status` are fixed to the left edge and cannot move themselves, so
+  `body.cd-open` shifts them to 330 px. Below 560 px the panel is full-width but starts **below** the
+  toolbar — pinned to `--chrome-h` it covered the toolbar completely, including its own open/close
+  button.
+- Row click recenters ALWAYS and zooms only when the view is too wide to find a point source in
+  (`getFov()` returns **DEGREES** — a quadrant is ~0.9°, a cutout ~0.017°; the first draft divided by
+  60 and silently never zoomed). Browsing a list should not keep yanking the reader's chosen zoom.
+
+**Verified over CDP:** open by default then remembered; 20 rows / 20 thumbnails loaded on the 16-epoch
+cell and 39 on a 1-epoch cell (which correctly shows no "1/1" epoch clutter); epoch stepping rebuilds
+the list and tally; tier toggle expands to 60 with `Show 54 more`; row click flies the sky, marks the
+row and opens the drawer; `L` toggles and does not swallow the existing `E` markers hotkey; **zero
+overlaps** among panel / toolbar / picker / status at 1440 px in both themes, and none with the
+toolbar at 390 px; `overflowX` 0; **0 console errors**; `survey.html` and `cell.html` unaffected.
+
+### `ui/detail-drawer.css` (NEW) — one drawer, three surfaces
+The drawer block and the five honesty-category hues were EXTRACTED from `survey.css` into their own
+sheet, linked explicitly (not JS-injected — the palette is also used by row badges outside the
+drawer, so it must not depend on a script having run). `survey.css` no longer carries a copy.
+`survey-detail.js` is reused UNCHANGED on all three pages: it is a pure listener on the project-wide
+`ztf:detection-click` contract and fetches nothing.
+| surface | what opens the drawer |
+|---|---|
+| `survey.html` | exposure-list row, **view row (NEW)**, deep-zoom map marker |
+| `cell-aladin.html` | **detection marker click (NEW)** — `openDetail()` beside the existing tooltip |
+| `cell.html` | **detection-table row click (NEW)** — `tabIndex`/Enter/Space too |
+- `cell-aladin.js` now puts the **WHOLE exported record** on each `A.source`, not a hand-picked
+  subset. The subset was enough for a tooltip, but a field dropped here renders as "not run" in the
+  drawer — exactly the absent-vs-negative confusion this UI is careful never to make.
+- The caption is a **grid with the same column count as the strip**, so each label sits under the
+  panel it names instead of a run-on list the reader has to count off.
+- `survey-views.js` row click now also emits the detection (track/night rows correctly do not — there
+  is no detection behind them).
+
+**Verified over CDP on the live pages, not statically** (`--headless=new --remote-debugging-port
+--remote-allow-origins=* --enable-unsafe-swiftshader --use-gl=angle`): all five entry points open the
+drawer with a LOADED image (`naturalWidth` 127 or 191); real mouse clicks on both Aladin pages open
+it and it STAYS open, closes on empty sky and on Escape; correct 2- and 3-panel captions; both themes
+× 1440 and 390 px on all three pages with `overflowX` 0; **0 console errors** beyond the pre-existing
+CDS `MocServer` CORS/404. Offline tests still green: `test_store`, `test_quadrant_resolve`,
+`test_harvest_smoke`, `test_irsa_guard`.
+
+**CDP traps re-hit, worth remembering:** (1) `python3 -m http.server` started from a tool call gets
+reaped between calls — a dead server renders as `chrome-error://chromewebdata` and reads like a page
+bug; check `curl` returns 200 first. (2) A synthetic mouse click on an Aladin marker does nothing
+without a preceding **`mouseMoved`** at the same point — Aladin needs its hover state set. That looked
+like a broken click handler for two rounds. (3) Aladin source `x`/`y` are CANVAS coords; on
+`survey.html` the map canvas is offset (300, 226) inside the layout, so add its `getBoundingClientRect`
+before dispatching.
+
+---
+
+## Wordmark is NOCTIS, not ZTF (2026-08-26)
+
+**The rule:** NOCTIS is the PRODUCT name; ZTF is the DATA SOURCE. The seven `ui/*` pages carried a
+`ZTF` wordmark in the header while every `showcase/*` page carried `NOCTIS` — the same site with two
+brands. All seven now read **NOCTIS**, keeping their page-specific `<small>` subtitle
+(`NOCTIS<small>Sky cells · real data</small>`). The three `ui/` **footer** `.foot-mark`s changed with
+them — a page must not read NOCTIS at the top and ZTF at the bottom. `<title>`s follow the same rule
+(`Sky cells — NOCTIS`), including the three set at RUNTIME by `cell.js` / `cell-aladin.js` /
+`cell-viewer.js`, which a static grep of the HTML misses entirely.
+
+**What deliberately stays ZTF — attribution is the opposite of a brand claim:**
+- **`ZTF Field 518`** and every field/cell designation. That is the object's real name in ZTF's own
+  tiling, not a logo. `friendlyName` in the runtime titles is untouched.
+- Every `#hbar` strip, `.foot-note`, `.foot-bot`, lede and body sentence that says the imagery is real
+  ZTF data. Real Palomar imagery must never sit under a fictional observatory's mark with no visible
+  source.
+- **`ui/survey.html` needed a repair for exactly that reason:** its wordmark was the page's ONLY
+  visible "ZTF", and its footer had just been removed, so the rename would have left the page with
+  **zero** visible attribution. The tagline now says the imagery is real ZTF data from Palomar's public
+  archive. Check this whenever a wordmark or footer is removed from a page.
+
+**Verified over CDP** across 13 pages: wordmark, footer mark and `document.title` all NOCTIS (the
+runtime-titled pages checked AFTER their JS ran), `overflowX` 0, and **every page still shows ZTF
+attribution in its visible text** — the check that matters. Header screenshots at 1440 confirm the
+mark renders in all three header signatures (tab-set, standalone-with-links, standalone).
+
+## Site header unified — `site-nav.css` (2026-08-26)
+
+**The problem.** Every page had hand-written its own `<header class="nav">`, and they had drifted:
+`showcase/*` carried a 7-tab set, `ui/index.html` a different 5, `ui/cells.html`/`cell.html`/`guide.html`
+a 4, `ui/survey.html` yet another 4 in a different order. The responsive rules had drifted with them —
+each page hid a *different* set of tabs at a *different* breakpoint, keyed on **href**, which has to be
+spelled differently in `showcase/` (`../ui/cells.html`) than in `ui/` (`cells.html`). That per-directory
+spelling is exactly how the drift started. The `ui/` pages also had no `.tab-group` styling at all, so
+the Objects dropdown could not have been carried over even if someone had pasted the markup.
+
+**Now: three header signatures, and only three** (asserted by re-parsing every page, not by eye):
+| pages | header |
+|---|---|
+| 16 — all `showcase/*.html` + `ui/{index,cells,cell,guide}.html` | the shared 8-tab nav, byte-identical apart from path prefixes and which tab is `.on` |
+| 2 — `ui/cell-aladin.html`, `ui/cell-viewer.html` | standalone: `‹ Overview` + 2 local links |
+| 1 — `ui/survey.html` | standalone: `‹ Overview` + 1 local link |
+
+Tab order is **Overview · About · Tutorials · Objects▾ · Viewer guide · Viewer · Survey · Cells**.
+`Viewer` is new to the shared set (`ui/index.html` was previously reachable only from `showcase/`), and
+`Survey`/`Cells` now appear on the showcase pages *and* the ui pages in the same slot.
+
+### `site-nav.css` (NEW, project root) — the one definition
+Linked LAST from every page (`../site-nav.css` resolves from both directories, and `serve.sh` already
+serves the root), so it wins on equal specificity over each page's inline `<style>` / `theme.css` /
+`cells.css`. It owns exactly three things, and per-page copies of all three were deleted:
+1. the `.tab-group` / `.tab-menu` / `.caret` dropdown (a `<details>`, no JS, works on touch),
+2. the responsive ladder, and
+3. `.backhome`, the standalone pages' back button.
+**Tabs are selected by `data-nav`, never by `href`** — that is the fix for the drift, not a style choice.
+
+**The ladder (identical everywhere, measured over CDP at 1440/390):** 8 tabs above 980px → drop
+`guide`+`cells` at ≤980 → drop `overview`+`tutorials` at ≤760 → drop the `objects` group at ≤700 →
+hide `.brand-txt` at ≤470. At 390px that leaves **About · Viewer · Survey** on every page, `ctrlRight`
+≤380 in a 390px viewport, `overflowX` 0. Everything dropped stays reachable from every footer. Three
+short tabs is the measured budget at 390px before `.ctrl` is pushed off the right edge **with no
+scrollbar** — invisible and unclickable, the failure this project has hit repeatedly.
+
+### The standalone three
+`ui/survey.html` and the two per-cell difference viewers are full-bleed tools that own the viewport, so
+they carry a bordered **`‹ Overview`** button in the top-left instead of the tab set, plus the wordmark,
+their own local link(s), and the theme toggle. A local link marked `data-opt` is the one such a header
+can afford to drop below 560px; whatever survives still gets the reader off the page.
+**Alignment gotcha:** `.nav-links` already carries `margin-left:auto` in all three stylesheets, which
+pins the local links AND `.ctrl` right. Adding a *second* auto margin (on `.brand-txt` or `.ctrl`)
+SPLITS the free space and strands the links mid-header — measured, then reverted to one.
+
+### A latent inconsistency this uncovered
+`ui/theme.css` sized `.nav` by a fixed `--nav-h:54px` while `ui/cells.css` and the showcase pages size
+it by `padding:16px` (67px measured) — so the same header was 13px shorter on `ui/index.html` and
+`ui/survey.html` than on `ui/cells.html`. `--nav-h` is now **67px** and `.nav{gap:18px}`, matching. Safe
+because every floating panel offset (`hips-picker.css`, `sidebar.css`, `overlay-emphasis.css`,
+`survey.css`, and the inline panels in `index.html`/`cell-aladin.html`) derives from
+`--nav-h`/`--chrome-h`; nothing hardcodes 54. `site-nav.css` also pins `.nav{min-height:67px}` because
+the padding-based stylesheets shrink 4px under their own narrow rules.
+
+### Verified over CDP, not statically
+Headless Chrome (`--headless=new --remote-debugging-port --remote-allow-origins=*
+--enable-unsafe-swiftshader --use-gl=angle`) against a root server. At 1440px and 390px, on all 19
+pages: header present at `top=0`, **height 67 everywhere**, `overflowX` 0, correct tab marked `.on`,
+`ctrlRight` inside the viewport. Interaction: the Objects dropdown opens and is styled identically on
+`ui/cells.html` and `showcase/index.html` (210×79, inside the viewport, both links present); the theme
+toggle round-trips night⇄plate on both; `.backhome` on `ui/cell-aladin.html` lands on
+`/showcase/index.html`. **0 console errors and 0 failed requests** on `showcase/{index,about,tutorials,
+variable-star,tutorial-motion}.html` and `ui/{cells,cell,guide}.html`. `ui/index.html`'s
+`deep_{r,g}_tan.fits` 404s and `ui/survey.html`'s CDS `MocServer` CORS failure are **pre-existing** —
+the survey one was confirmed by A/B against a temporary copy carrying the OLD header, which showed the
+same failures.
+
+**Gotchas for next time:** (1) `python3 -m http.server` started from a tool call can be reaped between
+calls — check `curl` returns 200 before trusting a "0 errors" sweep, or a dead server reads as a clean
+page. (2) `/json/new` on modern Chrome DevTools needs **PUT**, not POST. (3) zsh globs a bare
+`--remote-allow-origins=*`; quote it.
+
+### Viewer tab removed · CTA split in two · shared ambient audio (2026-08-26)
+
+Three follow-ups on the unified header, all verified over CDP on the live server.
+
+- **The `Viewer` tab is gone from every header.** Removed on all 16 shared-nav pages, `ui/index.html`
+  included (it no longer marks a tab current). The ladder is now **Overview · About · Tutorials ·
+  Objects▾ · Viewer guide · Survey · Cells** — seven tabs. `ui/index.html` stays reachable from
+  footers, the section-06 card grid on the overview, and the standalone viewers' `‹ Overview`.
+  With one tab freed, `cells` was moved OUT of the ≤980px drop rule so 390px lands back on the
+  measured three-tab budget (**About · Survey · Cells**, `ctrlRight` ≤380 in a 390px viewport).
+- **The closing CTA on all 12 `showcase/` pages is now TWO buttons** — *Browse the survey* →
+  `ui/survey.html` and *Open the sky cells* → `ui/cells.html` — in a `.mag-pair` flex wrapper
+  (`gap:20px`, wraps to a stack on a phone). The lead-in copy and the now-redundant "Or browse the
+  survey" secondary link were rewritten to match. The `file://` gate's **Open anyway** used to be
+  hardcoded to `../ui/index.html` whatever you clicked; `open` now copies the clicked link's href
+  into `#fgAnyway`.
+- **`site-audio.js` (NEW, project root)** — the ambient drone, wired on every page carrying the
+  header's top-right pair. `ui/` had a theme button and no sound button at all (the same per-page
+  drift `site-nav.css` was written to end), so all 7 `ui/` pages gained the `#sound` button before
+  `#theme` plus `<script src="../site-audio.js" defer>`. The showcase copies are deliberately NOT
+  refactored onto it — their `audio` object is also called by other modules on those pages (blips on
+  state changes) — so **two identical drone recipes exist; retune both or neither.** The pressed
+  state (`.btn-i .on-mark` reveal + a cyan border) moved into `site-nav.css`, which every page links
+  last, so showcase now shows an active tint it previously lacked. `S` toggles sound, **guarded on
+  `INPUT`/`SELECT`/`TEXTAREA`/`contenteditable`** — showcase's copy is unguarded because those pages
+  have no text fields, but `ui/survey.html` and the sidebar do; verified by typing `s` into Aladin's
+  search box and confirming the drone did not flip.
+
+**Verified (CDP, cache disabled, live server):** 19 pages at 1440 and 390px — `overflowX` 0, nav
+height 67 everywhere, `.ctrl` inside the viewport, sound left of theme, `aria-pressed` and the
+`on-mark` opacity round-tripping on click. The only console exceptions are the pre-existing CDS
+`MocServer` CORS/404 pair, confirmed by A/B against copies of `ui/index.html` and
+`ui/cell-aladin.html` with the change stripped out — identical output.
 
 ## What's Not Built Yet
 - YOLO inference script using `yolo11n.pt` (weights are present, no script yet)

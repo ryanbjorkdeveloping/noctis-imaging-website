@@ -1,0 +1,787 @@
+<!doctype html>
+<html lang="en" data-theme="night">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Viewer guide — NOCTIS</title>
+<meta name="description" content="A component-by-component guide to the ZTF difference-image viewer: every panel, button and marker explained, plus how to pan, zoom and read a detection.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,100..900&family=JetBrains+Mono:wght@200;400;700&display=swap" rel="stylesheet">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect x='4' y='4' width='24' height='24' fill='none' stroke='%237ae2ff' stroke-width='1.6'/><path d='M16 4v24M4 16h24' stroke='%237ae2ff' stroke-width='1' opacity='.5'/><circle cx='21' cy='11' r='2.6' fill='%23ff8a3d'/></svg>">
+<link rel="stylesheet" href="cells.css">
+<link rel="stylesheet" href="guide.css">
+<!--
+  VIEWER GUIDE — a static, no-fetch explainer for ui/index.html (the
+  difference-image viewer). Every control named here is read straight off
+  index.html / sidebar.js / nearby.js / hips-picker.js / sky-context.js /
+  tracks.js / panel.js as they exist today; nothing here is aspirational.
+  If those files change shape, this page drifts and should be re-checked
+  against them (there is no build step tying the two together).
+
+  Shares cells.css (design language + card/kv/badge system) plus its own
+  guide.css for guide-specific pieces (keyboard chips, the screen-map
+  diagram, the glossary rows). No JSON is fetched, so there is no file://
+  guard on this page — it renders the same whether opened via ./serve.sh or
+  by double-click.
+-->
+<link rel="stylesheet" href="../site-nav.css">
+</head>
+<body>
+
+<a class="skip" href="#quickstart">Skip to the quick start</a>
+
+<div class="scan" aria-hidden="true"></div>
+<div class="overlay-fx" aria-hidden="true"></div>
+
+<!-- ═════════ NAV — same as cells.html/survey.html ═════════ -->
+<header class="nav" id="nav">
+  <a class="brand" href="../showcase/index.html">
+    <svg viewBox="0 0 32 32" aria-hidden="true">
+      <rect class="b-cell" x="4" y="4" width="24" height="24"/>
+      <path class="b-cell" style="opacity:.45" d="M16 4v24M4 16h24"/>
+      <circle class="b-dot" cx="21" cy="11" r="2.6"/>
+    </svg>
+    <span class="brand-txt">NOCTIS<small>Viewer guide &middot; real data</small></span>
+  </a>
+  <nav class="nav-links" id="navLinks" aria-label="Primary">
+    <a class="tab" href="../showcase/index.html" data-nav="overview" data-magnet
+       title="The array, the sky it watches, and what the pipeline found"><span>Overview</span></a>
+    <a class="tab" href="../showcase/about.html" data-nav="about" data-magnet
+       title="What this project is, and what it honestly is not"><span>About</span></a>
+    <a class="tab" href="../showcase/tutorials.html" data-nav="tutorials" data-magnet
+       title="Every stage of the pipeline, explained in order"><span>Tutorials</span></a>
+    <details class="tab-group" id="objTab">
+      <summary class="tab" role="button" aria-label="Object explainers"><span>Objects</span><i class="caret" aria-hidden="true"></i></summary>
+      <nav class="tab-menu" aria-label="Object explainers">
+        <a class="tab" href="../showcase/variable-star.html" data-magnet
+           title="What a variable star is, and how the pipeline types one"><span>Variable stars</span></a>
+        <a class="tab" href="../showcase/agn.html" data-magnet
+           title="What an active galactic nucleus is, and how the pipeline types one"><span>Active galactic nuclei</span></a>
+        <a class="tab" href="../showcase/supernova.html" data-magnet
+           title="A star that varies exactly once, and how a survey catches it"><span>Supernovae</span></a>
+        <a class="tab" href="../showcase/asteroid.html" data-magnet
+           title="Rocks that move — as a dot between visits, or a streak inside one"><span>Asteroids &amp; fast movers</span></a>
+        <a class="tab" href="../showcase/satellite.html" data-magnet
+           title="The long trails we put there ourselves, and why the pipeline separates them"><span>Satellites</span></a>
+        <a class="tab" href="../showcase/artifact.html" data-magnet
+           title="Most of what a difference image finds is not an object at all"><span>Cosmic rays &amp; artifacts</span></a>
+      </nav>
+    </details>
+    <a class="tab on" href="guide.html" aria-current="page" data-nav="guide" data-magnet
+       title="How to use the ZTF difference-image viewer"><span>Viewer guide</span></a>
+    <a class="tab" href="survey.html" data-nav="survey" data-magnet
+       title="Every ZTF exposure our pipeline has processed, and how it classified each"><span>Survey</span></a>
+    <a class="tab" href="cells.html" data-nav="cells" data-magnet
+       title="Repeat-visit browser, one row per sky cell"><span>Cells</span></a>
+  </nav>
+  <div class="ctrl">
+    <button class="btn-i" id="sound" aria-pressed="false" aria-label="Toggle ambient audio">
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M4 9v6h4l5 4V5L8 9H4z"/>
+        <path class="on-mark" d="M16.5 8.5a5 5 0 010 7M19 6a8.5 8.5 0 010 12"/>
+      </svg>
+    </button>
+    <button class="btn-i" id="theme" aria-label="Switch between night and plate mode">
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <circle cx="12" cy="12" r="5"/>
+        <path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.5 1.5M17.6 17.6l1.5 1.5M19.1 4.9l-1.5 1.5M6.4 17.6l-1.5 1.5"/>
+      </svg>
+    </button>
+  </div>
+</header>
+
+<main id="main">
+
+  <!-- ═════════ HERO ═════════ -->
+  <section class="hero">
+    <div class="hero-grid" aria-hidden="true"></div>
+    <div class="wrap">
+      <div class="hero-top">
+        <div class="tag">Zwicky Transient Facility<br>Our pipeline &middot; difference viewer</div>
+        <div class="tag" style="text-align:right">Read this once<br>then keep it open in a tab</div>
+      </div>
+
+      <h1>VIEWER<br><em>GUIDE.</em></h1>
+
+      <div class="hero-body">
+        <p class="hero-lede">
+          The difference viewer packs a lot into one screen: an image stack, a tuning panel, three
+          floating side-panels and a detail drawer. Nothing on it is decoration &mdash; every panel maps
+          to a real, documented part of the pipeline. This page walks through <strong>what each piece
+          is, where it lives on screen, and what it's showing you</strong> &mdash; including how to read a
+          difference image itself, and the per-detection cutouts now attached to every row in the
+          application &mdash; so the first few minutes in the viewer are orientation instead of guesswork.
+        </p>
+        <dl class="hero-meta">
+          <div><dt>Best used</dt><dd>side-by-side with the viewer</dd></div>
+          <div><dt>Reading time</dt><dd>~9 minutes</dd></div>
+          <div><dt>Covers</dt><dd>controls, difference images, cutouts</dd></div>
+        </dl>
+      </div>
+
+      <div class="jumplinks">
+        <a href="#quickstart">Quick start</a>
+        <a href="#honesty">What you're looking at</a>
+        <a href="#map">Screen map</a>
+        <a href="#layers">Image layers</a>
+        <a href="#difference">Reading a difference image</a>
+        <a href="#toolbar">Toolbar &amp; display panel</a>
+        <a href="#panels">Side panels</a>
+        <a href="#drawer">Detection drawer</a>
+        <a href="#cutouts">Cutouts</a>
+        <a href="#reading">Reading a detection</a>
+        <a href="#keys">Mouse &amp; keyboard</a>
+        <a href="#faq">Troubleshooting</a>
+      </div>
+    </div>
+  </section>
+
+  <!-- ═════════ QUICK START ═════════ -->
+  <section id="quickstart" class="guide-sec">
+    <div class="wrap">
+      <span class="tag">01 &middot; Start here</span>
+      <h2>The five things you need before anything else</h2>
+      <p class="lede">If you open <a href="index.html">the viewer</a> right now and do nothing else, this is
+        everything you need to look around and find something interesting.</p>
+      <ol class="steps">
+        <li><span><strong>Drag to pan, scroll (or the &minus;/+ buttons) to zoom.</strong> The view boots
+          wide on the real sky, then flies in on the one ZTF field this page is built from &mdash; give it
+          a few seconds to land.</span></li>
+        <li><span><strong>Click any coloured marker</strong> (a reticle or bracket on the image) to open a
+          detail drawer on the right with that detection's thumbnail and verdict.</span></li>
+        <li><span><strong>Press <span class="kbd">L</span></strong> or click the <span class="kbd">&#8801;</span>
+          button (top-left) to open the full, filterable list of every detection in this field.</span></li>
+        <li><span><strong>The <em>display</em> button</strong> (top-right toolbar) is where you turn image
+          layers on/off and adjust brightness/contrast &mdash; see <a href="#toolbar">Toolbar &amp; display
+          panel</a> below.</span></li>
+        <li><span><strong>If the page just shows an error about a local server</strong>, you opened the
+          file directly. Run <code>./serve.sh</code> from the project root and reload &mdash; see
+          <a href="#faq">Troubleshooting</a>.</span></li>
+      </ol>
+
+      <figure class="shot">
+        <img src="guide-img/01-default.png" alt="The difference viewer's default view: nav and honesty strip at the top, the sky-base survey picker top-left, the toolbar and its display/reset controls top-right, the ZTF field with coloured detection markers in the centre, the sky-context panel bottom-left, the recovery banner bottom-centre, and the nearby-detections panel bottom-right." loading="lazy" width="1440" height="900">
+        <figcaption><b>A real capture of the live viewer</b> &mdash; every panel in its default state, caught early on load while the view is still zoomed wide. The ZTF field is the small bright square in the middle; once the fly-in lands it fills most of the screen. Nothing here has been touched.</figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <!-- ═════════ WHAT YOU'RE LOOKING AT (honesty) ═════════ -->
+  <section id="honesty" class="guide-sec">
+    <div class="wrap">
+      <div class="truth">
+        <div class="truth-k"><span class="tag">Read this before you interpret anything</span><i aria-hidden="true"></i></div>
+        <div>
+          <h2>This is one ZTF exposure, run through our own pipeline. Not a discovery feed.</h2>
+          <p>Every marker on the map is a detection our own difference-imaging and classification code
+             produced &mdash; not an official ZTF alert, not a confirmed astronomical event. Three honest
+             outcomes exist and the viewer is careful to keep them distinct: a <strong>recovery</strong> is
+             a known, catalogued object our pipeline found blind (a validation of the detector, not news);
+             a <strong>candidate</strong> is unconfirmed and, on a single field like this one, usually an
+             artifact; a <strong>verdict</strong> is a real/bogus + object-type classification from the
+             stationary branch. Where a branch never ran, it reads <strong>not run</strong> &mdash; never
+             "bogus."</p>
+          <p>The colour in the sky image is <strong>synthetic</strong>: ZTF has two public optical bands
+             (g and r), so red = r-band flux, blue = g-band flux, and green is a blended mix of the two
+             &mdash; not a third real filter. This is ZTF data, not Rubin/LSST. And the whole page is baked
+             around <strong>one field and one exposure</strong> (named in the strip at the very top of the
+             viewer) &mdash; for the wider harvest across many fields and nights, see
+             <a href="survey.html">Survey</a> and <a href="cells.html">Cells</a>.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ═════════ SCREEN MAP ═════════ -->
+  <section id="map" class="guide-sec">
+    <div class="wrap">
+      <span class="tag">02 &middot; Orientation</span>
+      <h2>Where everything lives</h2>
+      <p class="lede">A schematic of the viewer's own screen, at the same corners the real controls sit
+        in. Every labelled zone below has its own section further down this page.</p>
+      <div class="screenmap" role="img" aria-label="Schematic of the viewer's screen regions: nav and honesty strip along the top; toolbar and display panel top-right; sidebar trigger and sky-base picker top-left; sky-context panel and status line bottom-left; nearby-detections panel bottom-right; recovery banner bottom-centre; detail drawer sliding in from the right.">
+        <div class="sm-canvas"><b>The sky image</b><span>drag to pan &middot; scroll to zoom &middot; click a marker</span></div>
+        <div class="sm-zone sm-nav"><b>Nav + honesty strip</b></div>
+        <div class="sm-zone sm-toolbar"><b>Toolbar</b><span>zoom &middot; render &middot; changes &middot; markers &middot; display &middot; reset</span></div>
+        <div class="sm-zone sm-display am"><b>Display panel</b><span>opens from "display" &middot; layers + tuning</span></div>
+        <div class="sm-zone sm-sidebar gr"><b>&#8801; sidebar</b></div>
+        <div class="sm-zone sm-hips gr"><b>Sky-base picker</b><span>which real backdrop survey</span></div>
+        <div class="sm-zone sm-sky vi"><b>Sky context</b><span>named objects nearby</span></div>
+        <div class="sm-zone sm-status vi"><b>Status line</b></div>
+        <div class="sm-zone sm-nearby am"><b>Nearby detections</b><span>zoom-in reveals more</span></div>
+        <div class="sm-zone sm-tracks"><b>Recovery banner</b><span>2019 BE5 validation, if built</span></div>
+        <div class="sm-zone sm-drawer"><b>Detection drawer</b><span>slides in on click</span></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ═════════ IMAGE LAYERS ═════════ -->
+  <section id="layers" class="guide-sec">
+    <div class="wrap">
+      <span class="tag">03 &middot; The picture itself</span>
+      <h2>What's actually stacked on screen</h2>
+      <p class="lede">The map is several images layered on top of each other. You rarely need to think
+        about this &mdash; but when something looks unexpected, this is the first thing to check in the
+        <a href="#toolbar">display panel's Layers list</a>.</p>
+      <div class="cards wide">
+        <div class="card">
+          <div class="card-h"><span class="card-t big">Deep sky stacks</span><span class="badge" data-cls="cell">base</span></div>
+          <p class="card-sub">the photographic backdrop</p>
+          <p style="color:var(--ink-2);font-size:13px;line-height:1.6">Many aligned exposures of this field
+             median-stacked together (deep, low-noise), one stack per band. Red = r-band, blue = g-band,
+             green = a synthetic blend of both. If the deep stacks weren't built, a single-epoch science
+             frame is shown instead (in grayscale) &mdash; the Layers panel names whichever is active.</p>
+        </div>
+        <div class="card">
+          <div class="card-h"><span class="card-t big">Change overlay</span><span class="badge" data-cls="candidate">diff</span></div>
+          <p class="card-sub">the actual detector output</p>
+          <p style="color:var(--ink-2);font-size:13px;line-height:1.6">One exposure's science frame minus
+             a deep reference template. <strong style="color:var(--am)">Amber/warm</strong> = flux appeared
+             or brightened; <strong style="color:var(--cy)">cyan/cool</strong> = flux faded, or an
+             alignment "dipole" artifact. Transparent = below the noise floor, i.e. nothing changed. Subtle
+             (30% opacity) by default so the sky stays the hero &mdash; the toolbar's <em>changes</em>
+             button floods it back to full strength.</p>
+        </div>
+        <div class="card">
+          <div class="card-h"><span class="card-t big">Deep template</span><span class="badge" data-cls="unchecked">off by default</span></div>
+          <p class="card-sub">the "before" reference</p>
+          <p style="color:var(--ink-2);font-size:13px;line-height:1.6">The deep, multi-epoch co-add that the
+             change overlay was subtracted <em>against</em>. Hidden by default; the <strong>blink</strong>
+             button in the display panel toggles between it and the current sky every 0.7&nbsp;s &mdash;
+             the classic astronomer's trick for spotting a change by eye.</p>
+        </div>
+        <div class="card">
+          <div class="card-h"><span class="card-t big">Real-sky backdrop</span><span class="badge" data-cls="unchecked">off by default</span></div>
+          <p class="card-sub">context, not our data</p>
+          <p style="color:var(--ink-2);font-size:13px;line-height:1.6">An all-sky survey (not ours) shown
+             behind the ZTF imagery when you zoom out past our field's footprint, or when <em>sky ctx</em>
+             is switched on. Off by default so empty sky renders true black instead of a survey haze.
+             Choose which survey via the <a href="#panels">sky-base picker</a>.</p>
+        </div>
+      </div>
+
+      <figure class="shot" style="max-width:520px;margin-inline:auto">
+        <img src="guide-img/03-changes-crop.png" alt="A tight crop of the ZTF field with the change overlay set to 'emphasized' — a faint speckle of amber and cyan pixels appears across the frame in addition to the bracket and ring detection markers." loading="lazy" width="425" height="435">
+        <figcaption><b>The change overlay, emphasized</b> &mdash; the same field as above with <em>changes: EMPHASIZED</em> pressed. The scattered amber/cyan speckle is the raw per-pixel change signal; the bracket and ring markers are the catalogued detections built from it.</figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <!-- ═════════ READING A DIFFERENCE IMAGE ═════════ -->
+  <section id="difference" class="guide-sec">
+    <div class="wrap">
+      <span class="tag">04 &middot; The whole point</span>
+      <h2>How to read a difference image</h2>
+      <p class="lede">A difference image is not a photograph of the sky &mdash; it is a photograph of
+        <em>the change</em>. A reference image of the same patch has already been subtracted, so every
+        star that stayed exactly the same cancels to nothing. What is left is what moved, appeared,
+        faded &mdash; plus whatever the subtraction failed to cancel cleanly. Learning to tell those
+        two apart is most of the skill.</p>
+
+      <div class="gloss">
+        <div><dt><span class="dot" style="background:var(--am)"></span>amber</dt><dd><strong>Flux appeared or brightened</strong> here between the reference and this exposure.</dd></div>
+        <div><dt><span class="dot" style="background:var(--cy)"></span>cyan</dt><dd><strong>Flux faded</strong> here &mdash; the source was brighter in the reference than it is now.</dd></div>
+        <div><dt>black</dt><dd><strong>Nothing changed</strong> &mdash; or the change is below the display's noise floor. Empty sky is deliberately painted true black so the eye lands on real change rather than on noise; the underlying measurements are made on the full, unfloored data.</dd></div>
+      </div>
+      <p style="color:var(--ink-3);font-size:12.5px;margin-top:10px">That amber-up / cyan-down language is
+        the same on every surface of this site &mdash; the change overlay here, the per-cell stacks, the
+        survey map's markers, and the cutouts in <a href="#cutouts">section 08</a>.</p>
+
+      <h3 style="font-size:14px;color:var(--ink);margin:26px 0 8px">Four shapes worth recognising</h3>
+      <div class="cards wide">
+        <div class="card">
+          <div class="card-h"><span class="card-t">A compact blob</span></div>
+          <p style="color:var(--ink-2);font-size:13px;line-height:1.6">One tight amber (or cyan) knot the
+            size of a star image. This is the interesting case: something genuinely changed brightness at
+            a fixed position &mdash; a variable star, an AGN, a transient.</p>
+        </div>
+        <div class="card">
+          <div class="card-h"><span class="card-t">A line</span></div>
+          <p style="color:var(--ink-2);font-size:13px;line-height:1.6">An elongated smear. Something moved
+            far enough <em>during the exposure</em> to draw a trail instead of a point &mdash; a fast
+            asteroid, or a satellite. This is what feeds the pipeline's separate motion branch.</p>
+        </div>
+        <div class="card">
+          <div class="card-h"><span class="card-t">Amber and cyan side by side</span></div>
+          <p style="color:var(--ink-2);font-size:13px;line-height:1.6">A <strong>dipole</strong> &mdash; a
+            bright-and-dark pair, or a ring, on a star that did not really change. The two images were not
+            aligned to a perfect sub-pixel match, so subtraction left one edge over and the other under.
+            An artifact, and a well-documented limit of this pipeline &mdash; not a fading star.</p>
+        </div>
+        <div class="card">
+          <div class="card-h"><span class="card-t">A hollow core with wings</span></div>
+          <p style="color:var(--ink-2);font-size:13px;line-height:1.6">A <strong>saturated star</strong>.
+            Its centre pegged the detector's maximum in both images, so the centre carries no usable
+            information and subtracts to a black hole ringed by leftovers. Always an artifact.</p>
+        </div>
+      </div>
+
+      <div class="disc" style="margin-top:clamp(18px,2.4vw,24px);max-width:76ch">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l9 16H3l9-16zM12 9v5M12 17v.5"/></svg>
+        <p><b>One star can produce two rows.</b> Detection runs over the positive difference and the
+          negative difference separately, so a dipole is frequently catalogued twice &mdash; once as a
+          <em>sign +1</em> detection and once as <em>sign &minus;1</em>, at sky positions less than an
+          arcsecond apart. If two entries in a list sit on top of each other with opposite signs, you are
+          almost certainly looking at the two lobes of one imperfect subtraction, not at two objects.</p>
+      </div>
+
+      <h3 style="font-size:14px;color:var(--ink);margin:26px 0 10px">Where else difference images live</h3>
+      <p style="color:var(--ink-2);font-size:13.5px;line-height:1.6;max-width:74ch">Everything else in this
+        guide describes <a href="index.html">this one field's viewer</a>. It is not the only place the
+        application draws real difference images:</p>
+      <div class="cards">
+        <a class="card" href="cells.html">
+          <div class="card-h"><span class="card-t big">Per-cell difference viewer</span></div>
+          <p class="card-sub">sky cells &rarr; open a cell &rarr; open its viewer</p>
+          <p style="color:var(--ink-2);font-size:13px;line-height:1.6">Every harvested sky cell has its own
+            viewer, built the same way: that cell's own deep reference underneath, and <strong>one
+            difference image per visit</strong> stacked on top. The toolbar gains
+            <span class="kbd">&larr;</span> <span class="kbd">&rarr;</span> to step epochs and a
+            <strong>blink</strong> button to run through them automatically &mdash; a real change stays put
+            and pulses; noise jumps around. Press <span class="kbd">L</span> there for a list of that
+            epoch's detections, each row showing its own difference cutout.</p>
+          <div class="card-foot"><span>many nights, one patch</span><span>&rarr;</span></div>
+        </a>
+        <a class="card" href="survey.html">
+          <div class="card-h"><span class="card-t big">Survey map, zoomed in</span></div>
+          <p class="card-sub">zoom past ~1.8&deg; and the pixels load</p>
+          <p style="color:var(--ink-2);font-size:13px;line-height:1.6">Wide, the survey map is footprints and
+            markers. Keep zooming and each cell in view loads its <strong>own</strong> reference and
+            difference imagery in place, so you can go from the whole harvest down to the pixels under one
+            detection without leaving the page.</p>
+          <div class="card-foot"><span>all fields, all nights</span><span>&rarr;</span></div>
+        </a>
+      </div>
+    </div>
+  </section>
+
+  <!-- ═════════ TOOLBAR + DISPLAY PANEL ═════════ -->
+  <section id="toolbar" class="guide-sec">
+    <div class="wrap">
+      <span class="tag">05 &middot; Top-right</span>
+      <h2>The toolbar &amp; the display panel</h2>
+      <p class="lede">Everything about <em>how the picture looks</em> lives in these two places. The
+        toolbar is always visible; the display panel opens from it.</p>
+
+      <figure class="shot" style="max-width:460px">
+        <img src="guide-img/02-display-panel-crop.png" alt="The display panel open, showing the Layers section (three layer rows with visibility checkbox, opacity slider and tune-target radio, plus a blink button) and the Tuning section below it (stretch, colormap, contrast, min/max cut, sky ctx, grid, rotation)." loading="lazy" width="460" height="840">
+        <figcaption><b>The display panel, open</b> &mdash; Layers on top, Tuning below. This build has no deep per-band stacks, so the Layers list shows the single-epoch science-frame fallback (named explicitly) instead of the two-band colour stack.</figcaption>
+      </figure>
+
+      <h3 style="font-size:14px;color:var(--ink);margin:18px 0 8px">The toolbar</h3>
+      <div class="gloss">
+        <div><dt><span class="kbd">&minus;</span> / <span class="kbd">+</span></dt><dd>Zoom out / in. Scrolling with the mouse wheel does the same thing anywhere over the sky.</dd></div>
+        <div><dt>render</dt><dd><strong>smooth</strong> (default) interpolates pixels for a continuous, photographic zoom. <strong>pixels</strong> switches to nearest-neighbour so you can inspect individual detector pixels &mdash; useful right up against a detection.</dd></div>
+        <div><dt>changes</dt><dd><strong>subtle</strong> (default) keeps the change overlay quiet so the sky stays the hero. <strong>EMPHASIZED</strong> floods it to near-full opacity and a tighter contrast window &mdash; use this when you specifically want to see what the detector flagged. This is the <em>image</em>, not the markers.</dd></div>
+        <div><dt>markers</dt><dd><strong>subtle</strong> (default) draws the detection reticles thin, so the sky reads as a photograph. <strong>BOLD</strong> thickens and brightens them when you are hunting for detections rather than looking at the sky. Shortcut: <span class="kbd">E</span>. Easy to confuse with <em>changes</em> next to it &mdash; <em>changes</em> is the coloured image underneath, <em>markers</em> is the rings and brackets drawn on top.</dd></div>
+        <div><dt>display</dt><dd>Opens/closes the display panel described below.</dd></div>
+        <div><dt>reset</dt><dd>Snaps the view (position/zoom/rotation) and every layer's brightness/contrast/visibility back to their defaults in one click &mdash; the fastest way to undo any amount of fiddling.</dd></div>
+      </div>
+
+      <h3 style="font-size:14px;color:var(--ink);margin:24px 0 8px">The display panel &mdash; Layers section</h3>
+      <p style="color:var(--ink-2);font-size:13.5px;line-height:1.6;max-width:70ch">One row per image layer
+        (see <a href="#layers">above</a>), listed top-to-bottom in the order they're actually drawn &mdash;
+        the change overlay is always the top row because it's drawn last. Each row has:</p>
+      <div class="gloss">
+        <div><dt>checkbox</dt><dd>Show/hide that layer entirely.</dd></div>
+        <div><dt>opacity slider</dt><dd>0&ndash;100%, how strongly that layer blends into the composite.</dd></div>
+        <div><dt><em>tune target</em> radio</dt><dd>Which layer the Tuning section below (stretch/colormap/cuts) currently edits &mdash; only one layer is "live" under the knobs at a time.</dd></div>
+        <div><dt>blink</dt><dd>Toggles a 0.7&nbsp;s blink comparator between the current sky and the deep template. Needs both layers present; a status message says what's missing if it can't run.</dd></div>
+      </div>
+
+      <h3 style="font-size:14px;color:var(--ink);margin:24px 0 8px">The display panel &mdash; Tuning section</h3>
+      <p style="color:var(--ink-2);font-size:13.5px;line-height:1.6;max-width:70ch">These apply only to
+        whichever layer is currently the <em>tune target</em> above:</p>
+      <div class="gloss">
+        <div><dt>stretch</dt><dd>How raw brightness maps to displayed intensity. Cycles asinh &rarr; linear &rarr; sqrt &rarr; log. <strong>asinh is the default</strong> because the deep stacks span a huge brightness range that a plain linear map would render as almost all black with a few white dots.</dd></div>
+        <div><dt>colormap</dt><dd>The colour ramp for that layer (varies per layer &mdash; e.g. the sky layers cycle their own band colour &harr; grayscale &harr; magma).</dd></div>
+        <div><dt>contrast</dt><dd>A single slider setting how wide the black-to-white brightness window is. For the change overlay this is a symmetric &plusmn;count window (in units of its own noise); for sky layers it's a percentage of that layer's natural range.</dd></div>
+        <div><dt>min cut / max cut</dt><dd>The same black-point/white-point, entered directly as numbers &mdash; the advanced version of the contrast slider, useful for an asymmetric window.</dd></div>
+        <div><dt>sky ctx</dt><dd>Shows/hides the real-sky survey backdrop (see <a href="#layers">above</a>). Off keeps empty sky pure black.</dd></div>
+        <div><dt>grid</dt><dd>An RA/Dec coordinate grid &mdash; a measuring tool, off by default since it can dominate the picture.</dd></div>
+        <div><dt>rotation</dt><dd>Rotates the whole view 0&ndash;360&deg;.</dd></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ═════════ SIDE PANELS ═════════ -->
+  <section id="panels" class="guide-sec">
+    <div class="wrap">
+      <span class="tag">06 &middot; The floating panels</span>
+      <h2>The four panels around the edges</h2>
+      <p class="lede">These are collapsed/out of the way by default so the sky stays the focus &mdash;
+        each one is one click (or one hover, for the status line) away.</p>
+      <div class="cards wide">
+        <div class="card">
+          <div class="card-h"><span class="card-t big">&#8801; Detections list</span><span class="badge" data-cls="cell">top-left</span></div>
+          <p class="card-sub">the full catalogue for this field</p>
+          <p style="color:var(--ink-2);font-size:13px;line-height:1.6">Click the <span class="kbd">&#8801;</span>
+             button (or press <span class="kbd">L</span>) to slide open a drawer listing every detection:
+             search by id or verdict, filter by SNR / braai-pass / sign, include or exclude bogus, and
+             sort. Clicking a row flies the view there and opens its detail drawer &mdash; the fastest way
+             to browse rather than hunt for markers by eye.</p>
+        </div>
+        <div class="card">
+          <div class="card-h"><span class="card-t big">Sky-base picker</span><span class="badge" data-cls="cell">top-left, below &#8801;</span></div>
+          <p class="card-sub">which real survey shows as backdrop</p>
+          <p style="color:var(--ink-2);font-size:13px;line-height:1.6">Choose among a few real all-sky
+             surveys (a colour photographic mosaic, the classic digitized plates, or a near-infrared
+             survey) for whatever shows through when <em>sky ctx</em> is on or you zoom out past our
+             field. The small <strong>i</strong> button explains what this layer is.</p>
+        </div>
+        <div class="card">
+          <div class="card-h"><span class="card-t big">Sky context</span><span class="badge" data-cls="verdict">bottom-left</span></div>
+          <p class="card-sub">named real objects nearby</p>
+          <p style="color:var(--ink-2);font-size:13px;line-height:1.6">A collapsed panel that, once
+             expanded, lists real catalogued astronomical objects (from SIMBAD) near the current view.
+             Click one to fly there &mdash; useful for orienting yourself against something already known,
+             independent of our own detections.</p>
+        </div>
+        <div class="card">
+          <div class="card-h"><span class="card-t big">Nearby detections</span><span class="badge" data-cls="candidate">bottom-right</span></div>
+          <p class="card-sub">our catalogue, filtered to what's on screen</p>
+          <p style="color:var(--ink-2);font-size:13px;line-height:1.6">Like the sidebar list, but scoped to
+             whatever is currently inside your field of view, sorted by signal-to-noise. Zoom in and more
+             (fainter) detections are revealed, mirroring how you'd actually explore an image. Click a row
+             for its detail drawer.</p>
+        </div>
+      </div>
+
+      <figure class="shot" style="max-width:280px">
+        <img src="guide-img/04-sidebar-crop.png" alt="The detections sidebar, open: a header showing the total count and honesty note, search box, SNR slider, braai-pass-only and include-bogus checkboxes, sign and sort dropdowns, and a scrollable list of detection rows each showing a coloured dot, row id, SNR, and any verdict badge." loading="lazy" width="280" height="900">
+        <figcaption><b>The detections sidebar, open</b> &mdash; every catalogued detection in this field, filterable and sortable, real data from the loaded catalogue.</figcaption>
+      </figure>
+
+      <div class="warnline" style="margin-top:16px">
+        <span class="m">&#9432;</span>
+        <span><b>A fifth banner</b> may appear bottom-centre if the page was built with the 2019&nbsp;BE5
+        recovery data: our pipeline's blindly-linked track of a real, previously-known asteroid, plotted
+        against its true JPL&nbsp;Horizons position. It's explicitly labelled a <strong>recovery, not a
+        discovery</strong> &mdash; the toggle switches the overlay on/off, and it's absent entirely on a
+        field that doesn't have this validation data.</span>
+      </div>
+
+      <p style="color:var(--ink-3);font-size:12.5px;line-height:1.6;margin-top:14px;max-width:70ch">One
+        more element, easy to miss: a small <strong>status line</strong> down the left-hand edge, above the
+        sky-context panel, reports what just happened &mdash; load progress, a tuning change, or an error
+        &mdash; and fades out on its own after a few seconds of inactivity.</p>
+    </div>
+  </section>
+
+  <!-- ═════════ DETECTION DRAWER ═════════ -->
+  <section id="drawer" class="guide-sec">
+    <div class="wrap">
+      <span class="tag">07 &middot; Click any marker</span>
+      <h2>The detection drawer</h2>
+      <p class="lede">Clicking a marker on the map, or a row in the sidebar / nearby-detections list, slides
+        a drawer in from the right with everything known about that one detection:</p>
+
+      <figure class="shot" style="max-width:360px">
+        <img src="guide-img/05-drawer-crop.png" alt="The detection drawer for a real catalogued source: the honesty banner at top, a tinted science/reference/difference thumbnail with its channel legend, a catalog-attributes table (row id, ra, dec, snr, segment flux, elongation, ellipticity, sign), and a Stage-4 verdict table (final verdict, braai P(real), braai pass, point-source type, type path, braai stamp source)." loading="lazy" width="360" height="760">
+        <figcaption><b>A real detail drawer</b> (source <code>src_p1_024</code>) &mdash; thumbnail, catalog attributes, and the Stage-4 classification verdict, exactly as the pipeline produced them.</figcaption>
+      </figure>
+
+      <div class="steps" style="list-style:none">
+        <ul style="margin:0;padding-left:0;list-style:none;display:grid;gap:9px;color:var(--ink-2);font-size:13.5px;line-height:1.6">
+          <li>&middot; A repeat of the honesty banner, so the framing travels with the data.</li>
+          <li>&middot; The detection's own <a href="#cutouts">cutout</a> &mdash; a small square of real
+            sky at that exact position, with a caption naming each panel it holds (science, reference,
+            difference, or whichever of those exist for that exposure).</li>
+          <li>&middot; Catalog attributes: sky position, signal-to-noise, sign, shape (elongation), and more.</li>
+          <li>&middot; The classification verdict: the real/bogus gate's pass/fail and confidence, an
+            object-type call if one was made, and the pipeline's final verdict &mdash; with any
+            uncalibrated probability struck through and any branch that never ran reading
+            <strong>not run</strong> rather than a silent "bogus."</li>
+        </ul>
+      </div>
+      <p style="color:var(--ink-3);font-size:12.5px;margin-top:12px">Close it with the
+        <span class="kbd">&times;</span> button, <span class="kbd">Esc</span>, or by clicking anywhere
+        outside the drawer.</p>
+    </div>
+  </section>
+
+  <!-- ═════════ THE CUTOUTS ═════════ -->
+  <section id="cutouts" class="guide-sec">
+    <div class="wrap">
+      <span class="tag">08 &middot; The picture inside the drawer</span>
+      <h2>Cutouts: the pixels behind every detection</h2>
+      <p class="lede">Every detection in the application now carries its own <strong>cutout</strong> &mdash;
+        a small square of real sky, cut straight from the images the measurement was made on, centred on
+        that detection's own position. It is the fastest way to check a number against reality: a row can
+        claim SNR&nbsp;500, but the cutout shows you whether that is a star, a streak, or a subtraction
+        artifact.</p>
+
+      <figure class="shot px" style="max-width:560px">
+        <img src="guide-img/cutout-triplet.png" alt="A three-panel cutout: a blue point source on black at left, a brighter green point source in the middle panel, and at right an amber ring with cyan flanks on an otherwise black square." width="191" height="63" loading="lazy">
+        <figcaption><b>A three-panel cutout</b> (detection <code>src_p1_010</code>, a catalogued variable
+          star) &mdash; <span style="color:var(--cy)">science</span>, <span style="color:var(--gr)">reference</span>,
+          <span style="color:var(--am)">difference</span>, left to right. The star is present in both
+          images; the difference panel shows what changed between them.</figcaption>
+      </figure>
+
+      <h3 style="font-size:14px;color:var(--ink);margin:26px 0 8px">The panels, and why there may not be three</h3>
+      <div class="gloss">
+        <div><dt><span class="dot" style="background:var(--cy)"></span>science</dt><dd><strong>This night.</strong> The single exposure the detection was made in &mdash; the "after".</dd></div>
+        <div><dt><span class="dot" style="background:var(--gr)"></span>reference</dt><dd><strong>Before.</strong> ZTF's deep co-add of the same sky, built from many earlier visits, so it is far quieter than any one night.</dd></div>
+        <div><dt><span class="dot" style="background:var(--am)"></span>difference</dt><dd><strong>What changed.</strong> Reference subtracted from science, in the amber/cyan language of <a href="#difference">section 04</a>.</dd></div>
+      </div>
+      <p style="color:var(--ink-2);font-size:13.5px;line-height:1.65;max-width:74ch;margin-top:12px">
+        The caption under a cutout always names the panels it actually has, and it will not always say
+        three. Most of the harvest was run in a motion-only mode that never downloads a science frame, so a
+        great many detections have a <strong>reference&nbsp;+&nbsp;difference</strong> pair, and some have
+        the <strong>difference alone</strong>. That is a statement about which images exist for that
+        exposure, not about the quality of the detection &mdash; read the caption rather than assuming a
+        fixed triplet.</p>
+
+      <div class="shotrow fit">
+        <figure class="shot px">
+          <img src="guide-img/cutout-streak.png" alt="A single-panel cutout: a bright amber diagonal streak crossing a black square." width="63" height="63" loading="lazy">
+          <figcaption><b>Difference only &mdash; a streak.</b> One of the pipeline's own detections of the
+            near-Earth asteroid <em>2019 BE5</em>: it moved far enough during the exposure to draw a line.
+            A known object, found blind &mdash; a recovery, not a discovery.</figcaption>
+        </figure>
+        <figure class="shot px">
+          <img src="guide-img/cutout-saturated.png" alt="A three-panel cutout of a saturated star: a blue spike, a green starburst with a black rectangular core, and a difference panel showing two cyan wings either side of a black gap." width="191" height="63" loading="lazy">
+          <figcaption><b>A saturated star.</b> The black core in the sky panels is where ZTF's own
+            data flags the pixels as unusable &mdash; what a very bright star does to a detector. Nothing
+            meaningful can be subtracted there, so the difference is leftover cyan wings either side of a
+            dead centre: an artifact, correctly rejected.</figcaption>
+        </figure>
+      </div>
+
+      <h3 style="font-size:14px;color:var(--ink);margin:26px 0 8px">Reading one</h3>
+      <ol class="steps">
+        <li><span><strong>Left to right is a story.</strong> Before, after, and what the subtraction made of the
+          pair. Look at the difference panel last, once you know what was there to begin with.</span></li>
+        <li><span><strong>Compare the two sky panels first.</strong> If the source is obviously brighter or
+          fainter in one, the change is real. If they look identical but the difference panel is loud, the
+          subtraction is what is loud &mdash; suspect a dipole.</span></li>
+        <li><span><strong>Judge the difference panel's shape</strong>, using the four shapes in
+          <a href="#difference">section 04</a>: compact blob, line, dipole, or saturated core.</span></li>
+        <li><span><strong>Trust the scale.</strong> Every panel of every cutout in an exposure is stretched by the
+          same measured noise level of the whole frame &mdash; not by its own brightest pixel &mdash; so a
+          faint residual looks faint and two cutouts can be compared honestly against each other.</span></li>
+        <li><span><strong>Then read the verdict beside it.</strong> The picture and the classification are two
+          independent opinions; a cutout that looks nothing like a star is a good reason to distrust a
+          confident-sounding label.</span></li>
+      </ol>
+      <p style="color:var(--ink-3);font-size:12.5px;margin-top:12px">Each panel is 63&nbsp;&times;&nbsp;63
+        pixels &mdash; the same stamp size ZTF puts in its own public alerts &mdash; and is cut by sky
+        coordinates, so all the panels land on the same star even though they come from different nights
+        and different pixel grids.</p>
+
+      <h3 style="font-size:14px;color:var(--ink);margin:26px 0 8px">Where to click for one</h3>
+      <div class="gloss">
+        <div><dt>this viewer</dt><dd>Click any marker on the map, or any row in the <span class="kbd">&#8801;</span> detections sidebar &mdash; the cutout is at the top of the drawer that slides in.</dd></div>
+        <div><dt><a href="survey.html">survey map</a></dt><dd>Pick an exposure and click a row in the list; or open one of the pre-built views (candidates, recoveries, brightest&hellip;) and click a row there; or zoom in past ~1.8&deg; and click a detection marker directly on the sky.</dd></div>
+        <div><dt><a href="cells.html">a sky cell</a></dt><dd>Open a cell, then click a row in its epoch detection table. In that cell's own difference viewer, click a marker, or press <span class="kbd">L</span> &mdash; every row in that list already shows its difference cutout as a thumbnail, and clicking one opens the full strip.</dd></div>
+        <div><dt>no cutout?</dt><dd>A handful of early runs carry a sky-position label that cannot be trusted, so their images cannot be identified on disk with certainty. Rather than show a nearby patch of sky and risk passing it off as the right one, the drawer says so plainly. The detection's own measurements are still its own.</dd></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ═════════ READING A DETECTION ═════════ -->
+  <section id="reading" class="guide-sec">
+    <div class="wrap">
+      <span class="tag">09 &middot; Vocabulary</span>
+      <h2>Reading a detection</h2>
+      <p class="lede">The handful of terms that show up on every marker, row and drawer.</p>
+      <div class="gloss">
+        <div><dt><span class="dot" style="background:var(--am)"></span>sign +1</dt><dd>Flux appeared or brightened between the reference and this exposure.</dd></div>
+        <div><dt><span class="dot" style="background:var(--cy)"></span>sign &minus;1</dt><dd>Flux faded &mdash; or, less interestingly, an alignment "dipole" artifact rather than a real fading source.</dd></div>
+        <div><dt>SNR</dt><dd>Signal-to-noise of the detection in the difference image; higher is more likely to be real.</dd></div>
+        <div><dt>braai pass</dt><dd>Whether the real/bogus classifier CNN accepted this as plausibly astrophysical rather than an artifact, with its own confidence score.</dd></div>
+        <div><dt>elongation</dt><dd>How stretched the detection's shape is &mdash; a high value can mean a fast-moving object (a streak) rather than a point source.</dd></div>
+        <div><dt><span class="badge" data-cls="recovery" style="margin-right:2px">recovery</span></dt><dd>A known, catalogued object our pipeline found on its own &mdash; validates the detector; it is not news.</dd></div>
+        <div><dt><span class="badge" data-cls="candidate" style="margin-right:2px">candidate</span></dt><dd>Unconfirmed; on a single field, usually an artifact until several link into a track elsewhere in the pipeline.</dd></div>
+        <div><dt><span class="badge" data-cls="verdict" style="margin-right:2px">verdict</span></dt><dd>A real/bogus + object-type classification (e.g. variable star, AGN) from the stationary branch.</dd></div>
+        <div><dt><span class="badge" data-cls="unchecked" style="margin-right:2px">not run</span></dt><dd>That branch never executed for this detection &mdash; a gap in coverage, never a negative result.</dd></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ═════════ MOUSE + KEYBOARD ═════════ -->
+  <section id="keys" class="guide-sec">
+    <div class="wrap">
+      <span class="tag">10 &middot; Cheatsheet</span>
+      <h2>Mouse &amp; keyboard</h2>
+      <div class="gloss">
+        <div><dt>drag</dt><dd>Pan the view.</dd></div>
+        <div><dt>scroll</dt><dd>Zoom in / out, centred on the cursor.</dd></div>
+        <div><dt><span class="kbd">&minus;</span> / <span class="kbd">+</span></dt><dd>Zoom out / in (toolbar buttons, same as scroll).</dd></div>
+        <div><dt>click marker</dt><dd>Open the detail drawer for that detection.</dd></div>
+        <div><dt><span class="kbd">L</span></dt><dd>Toggle the detections sidebar.</dd></div>
+        <div><dt><span class="kbd">E</span></dt><dd>Toggle marker emphasis (the toolbar's <em>markers: subtle / BOLD</em>).</dd></div>
+        <div><dt><span class="kbd">Esc</span></dt><dd>Close the detection drawer, or the detections sidebar if that is what is open.</dd></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ═════════ TROUBLESHOOTING ═════════ -->
+  <section id="faq" class="guide-sec">
+    <div class="wrap">
+      <span class="tag">11 &middot; If something looks wrong</span>
+      <h2>Troubleshooting</h2>
+      <div class="cards wide">
+        <div class="card">
+          <div class="card-h"><span class="card-t">"The page just shows an error about needing a local server."</span></div>
+          <p style="color:var(--ink-2);font-size:13px;line-height:1.6">You opened the file directly
+            (<code>file://</code>). The viewer fetches its imagery and catalogue over HTTP, which browsers
+            block for local files. Run <code>./serve.sh</code> from the project root and open the printed
+            address instead.</p>
+        </div>
+        <div class="card">
+          <div class="card-h"><span class="card-t">"The sky is completely black."</span></div>
+          <p style="color:var(--ink-2);font-size:13px;line-height:1.6">That's usually correct &mdash;
+            empty sky is deliberately rendered true black. If the field itself looks empty, check the
+            display panel's Layers list: a layer may be unchecked or its opacity down at 0%. Try
+            <strong>reset</strong> in the toolbar to restore every default.</p>
+        </div>
+        <div class="card">
+          <div class="card-h"><span class="card-t">"I don't see any markers."</span></div>
+          <p style="color:var(--ink-2);font-size:13px;line-height:1.6">Markers only exist inside this
+            page's one baked field/exposure (named in the strip at the top). If you've panned far away,
+            fly back with <strong>reset</strong>, or open the <span class="kbd">&#8801;</span> sidebar and
+            click any row to jump straight to it.</p>
+        </div>
+        <div class="card">
+          <div class="card-h"><span class="card-t">"Blink does nothing."</span></div>
+          <p style="color:var(--ink-2);font-size:13px;line-height:1.6">Blink needs both a sky layer and the
+            deep template layer present. If either is missing on this build, a status message names which
+            one &mdash; check the status line down the left-hand edge right after clicking.</p>
+        </div>
+        <div class="card">
+          <div class="card-h"><span class="card-t">"Why is there colour at all &mdash; is this real?"</span></div>
+          <p style="color:var(--ink-2);font-size:13px;line-height:1.6">It's synthetic two-band colour (ZTF
+            g+r only), not a real three-filter photo and not Rubin data &mdash; see
+            <a href="#honesty">What you're looking at</a>. If only one band was built, you'll see
+            grayscale instead, and the Layers panel will say so explicitly.</p>
+        </div>
+        <div class="card">
+          <div class="card-h"><span class="card-t">"The view seems to still be loading / jumping."</span></div>
+          <p style="color:var(--ink-2);font-size:13px;line-height:1.6">Normal on first load: the viewer
+            boots on the wide real sky, then flies in to the ~0.86&deg; ZTF field once imagery has arrived
+            &mdash; give it a few seconds before judging the picture.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ═════════ NEXT ═════════ -->
+  <section class="guide-sec" style="border-bottom:1px solid var(--line-2)">
+    <div class="wrap">
+      <span class="tag">Where to next</span>
+      <h2>Ready to open it</h2>
+      <p class="lede">You now know every panel on the page. Open the viewer, or zoom out first to the
+        wider harvest this one field sits inside.</p>
+      <div class="cards">
+        <a class="card" href="index.html">
+          <div class="card-h"><span class="card-t big">Difference viewer</span></div>
+          <p class="card-sub">open it now</p>
+          <div class="card-foot"><span>this guide's subject</span><span>&rarr;</span></div>
+        </a>
+        <a class="card" href="cells.html">
+          <div class="card-h"><span class="card-t big">Sky cells</span></div>
+          <p class="card-sub">every patch we've harvested</p>
+          <div class="card-foot"><span>repeat-visit browser</span><span>&rarr;</span></div>
+        </a>
+        <a class="card" href="survey.html">
+          <div class="card-h"><span class="card-t big">Survey map</span></div>
+          <p class="card-sub">every exposure, on the sky</p>
+          <div class="card-foot"><span>the full harvest</span><span>&rarr;</span></div>
+        </a>
+        <a class="card" href="../showcase/about.html">
+          <div class="card-h"><span class="card-t big">About the project</span></div>
+          <p class="card-sub">what this pipeline actually is</p>
+          <div class="card-foot"><span>the real write-up</span><span>&rarr;</span></div>
+        </a>
+        <!-- #sequence, not #viewer: tutorials.html has no id="viewer" (that
+             string is only a tab/CTA id), so the fragment silently did
+             nothing. #sequence is the acquisition -> classification -> motion
+             walkthrough this card actually promises. -->
+        <a class="card" href="../showcase/tutorials.html#sequence">
+          <div class="card-h"><span class="card-t big">Pipeline tutorial</span></div>
+          <p class="card-sub">the "why" behind what you're seeing</p>
+          <div class="card-foot"><span>acquisition &rarr; classification &rarr; motion</span><span>&rarr;</span></div>
+        </a>
+      </div>
+    </div>
+  </section>
+
+</main>
+
+<footer>
+  <div class="wrap">
+    <div class="foot-grid">
+      <div>
+        <div class="foot-mark">NOCTIS<small>Imaging<br>ZTF &middot; Palomar &middot; public archive</small></div>
+        <p class="foot-note">
+          This page documents the difference-image viewer only &mdash; it fetches nothing itself.
+          <strong>NOT a discovery feed.</strong>
+        </p>
+      </div>
+      <div><h5>The sequence</h5><ul>
+        <li><a href="../showcase/tutorial-acquisition.html">01 &middot; Acquisition</a></li>
+        <li><a href="../showcase/tutorial-alignment.html">02 &middot; Alignment</a></li>
+        <li><a href="../showcase/tutorial-subtraction.html">03 &middot; Subtraction</a></li>
+        <li><a href="../showcase/tutorial-detection.html">04 &middot; Detection</a></li>
+        <li><a href="../showcase/tutorial-classification.html">05 &middot; Classification</a></li>
+        <li><a href="../showcase/tutorial-motion.html">06 &middot; Motion</a></li>
+        <li><a href="../showcase/tutorial-viewer.html">07 &middot; Reading the viewer</a></li>
+      </ul></div>
+      <div><h5>Learn</h5><ul>
+        <li><a href="../showcase/index.html" data-magnet>Overview</a></li>
+        <li><a href="../showcase/about.html" data-magnet>About</a></li>
+        <li><a href="../showcase/tutorials.html" data-magnet>Tutorials</a></li>
+        <li><a href="../showcase/variable-star.html" data-magnet>Variable stars</a></li>
+        <li><a href="../showcase/agn.html" data-magnet>Active galactic nuclei</a></li>
+        <li><a href="../showcase/supernova.html" data-magnet>Supernovae</a></li>
+        <li><a href="../showcase/asteroid.html" data-magnet>Asteroids &amp; fast movers</a></li>
+        <li><a href="../showcase/satellite.html" data-magnet>Satellites</a></li>
+        <li><a href="../showcase/artifact.html" data-magnet>Cosmic rays &amp; artifacts</a></li>
+      </ul></div>
+      <div><h5>The data</h5><ul>
+        <li><a href="index.html">Difference viewer</a></li>
+        <li><a href="guide.html">Viewer guide</a></li>
+        <li><a href="survey.html">Survey browser</a></li>
+        <li><a href="cells.html">Sky cells</a></li>
+      </ul></div>
+    </div>
+    <div class="foot-bot">
+      <span>&copy; 2026 NOCTIS Imaging</span>
+    </div>
+  </div>
+</footer>
+
+<script>
+(function () {
+  'use strict';
+  // Theme toggle — identical contract to every other page in this family.
+  var root = document.documentElement, btn = document.getElementById('theme');
+  var LS_THEME = 'ztf-survey-theme';
+  try {
+    var saved = localStorage.getItem(LS_THEME);
+    if (saved === 'night' || saved === 'plate') root.dataset.theme = saved;
+  } catch (e) {}
+  function applyTheme(next) {
+    root.dataset.theme = next;
+    try { localStorage.setItem(LS_THEME, next); } catch (e) {}
+    document.dispatchEvent(new CustomEvent('noctis:theme'));
+  }
+  if (btn) {
+    btn.addEventListener('click', function () {
+      var next = root.dataset.theme === 'night' ? 'plate' : 'night';
+      var reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion:reduce)').matches;
+      if (document.startViewTransition && !reduce) {
+        document.startViewTransition(function () { applyTheme(next); });
+      } else {
+        applyTheme(next);
+      }
+    });
+  }
+})();
+</script>
+<script src="../site-audio.js" defer></script>
+</body>
+</html>

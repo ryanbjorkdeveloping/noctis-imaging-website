@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>NOCTIS ARRAY — Deep-Sky Object Detection</title>
-<meta name="description" content="NOCTIS ARRAY — a wide-field transient detection network. Nine gigapixels a night. Two hundred million static stars removed. What remains is what moved.">
+<meta name="description" content="A design skin over a real pipeline: public ZTF survey images aligned, subtracted and classified with pretrained models. 29 sky cells, 288,953 raw detections, zero novel discoveries claimed.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,100..900&family=JetBrains+Mono:wght@200;400;700&display=swap" rel="stylesheet">
@@ -86,7 +86,7 @@ body{
 img,svg,canvas{display:block;max-width:100%}
 a{color:inherit;text-decoration:none}
 button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
-h1,h2,h3,h4,p,figure,dl,dd{margin:0}
+h1,h2,h3,h4,h5,p,figure,figcaption,dl,dd{margin:0}
 ul,ol{margin:0;padding:0;list-style:none}
 
 /* ── utility type ───────────────────────────────────────────── */
@@ -297,21 +297,12 @@ html[data-theme="plate"] .scan{opacity:.16;mix-blend-mode:multiply}
 .tab-menu a{padding:9px 11px;white-space:nowrap;letter-spacing:.12em}
 .tab-menu a::after{left:11px;right:11px;bottom:5px}
 @media (max-width:900px){
-  /* About and the viewer tab are real navigation — they must survive every
-     breakpoint. Only "Overview" is droppable: the brand mark already goes home. */
+  /* The tab-hiding ladder now lives in ../site-nav.css so it is identical on
+     every page; only the local padding tweak stays here. */
   .nav-links{display:flex;margin-left:auto}
-  .nav-links .tab[href="#top"]{display:none}
   .tab-app{margin-left:0}
   .nav-links a{padding:7px 9px}
 }
-/* below this the wordmark has to go or the tabs run into the controls */
-/* Below this the grouped tab has to go, or .ctrl is pushed off the right edge
-   with NO scrollbar - invisible, unclickable, and it looks fine (measured
-   ctrl right edge 486px against a 390px viewport). Both explainer pages stay
-   reachable from every footer, the same trade the Cells tab already makes.
-   Dropping it here restores exactly the tab set the 390px layout was
-   originally verified against. */
-@media (max-width:700px){ .nav-links .tab-group{display:none} }
 @media (max-width:470px){ .brand-txt{display:none} }
 /* Shorten the label rather than dropping it — an unlabelled dot-and-arrow tab
    tells the reader nothing about where it goes. */
@@ -352,7 +343,11 @@ html[data-theme="plate"] .scan{opacity:.16;mix-blend-mode:multiply}
 .btn-i[aria-pressed="true"]{color:var(--cy);border-color:var(--cy)}
 
 /* ═════════ SECTION SHELL ═════════ */
-main{position:relative;z-index:1}
+/* main AND footer must BOTH clear the fixed #gl background canvas (position:fixed,
+   z-index:0 = a positioned element, so a STATIC footer paints UNDERNEATH it and the
+   opaque starfield hides it). The footer lives outside <main>, so it needs its own
+   lift — without this only .foot-grid li a survived, because it is position:relative. */
+main,footer{position:relative;z-index:1}
 section{position:relative}
 section[id]{scroll-margin-top:82px}   /* clear the fixed nav on anchor jumps */
 .shead{display:grid;gap:14px;margin-bottom:clamp(30px,4vw,58px)}
@@ -506,6 +501,7 @@ html[data-theme="plate"] .port{box-shadow:var(--shadow), inset 0 0 90px rgba(120
   font-family:var(--ff-m);font-size:9px;letter-spacing:.2em;text-transform:uppercase;color:var(--ink-3);
 }
 .port-lbl b{color:var(--cy);font-weight:400;transition:color .4s}
+.port-src{margin-right:auto}
 .port-foot{
   position:absolute;left:0;right:0;bottom:-1px;transform:translateY(100%);padding-top:7px;
   display:flex;justify-content:space-between;gap:12px;
@@ -657,6 +653,10 @@ html[data-theme="plate"] .port{box-shadow:var(--shadow), inset 0 0 90px rgba(120
 .mag:hover{color:var(--bg)}
 .mag:hover::before{transform:none}
 .mag:hover svg{transform:translateX(5px)}
+.mag-pair{display:flex;flex-wrap:wrap;gap:20px;justify-content:center}
+.cta-alt{font-family:var(--ff-m);font-size:10px;letter-spacing:.2em;text-transform:uppercase;
+  color:var(--ink-3);border-bottom:1px solid var(--line);padding-bottom:3px;transition:color .3s,border-color .3s}
+.cta-alt:hover{color:var(--cy);border-color:var(--cy)}
 
 /* ═════════ FOOTER ═════════ */
 footer{border-top:1px solid var(--line);padding-block:clamp(34px,5vw,64px) 30px;background:color-mix(in srgb,var(--bg) 88%,transparent)}
@@ -678,6 +678,70 @@ footer{border-top:1px solid var(--line);padding-block:clamp(34px,5vw,64px) 30px;
 .disc p{font-size:12.5px;color:var(--ink-3);line-height:1.55}
 .disc b{color:var(--ink-2);font-variation-settings:'wght' 600}
 
+/* ═════════ DISCLOSURE PANEL — ported verbatim from about.html ═════════ */
+.truth{
+  display:grid;grid-template-columns:150px minmax(0,1fr);
+  gap:clamp(16px,3vw,44px);align-items:start;
+  border:1px solid var(--line);border-left:2px solid var(--am);
+  background:var(--card);
+  backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);
+  padding:clamp(22px,3vw,40px);
+}
+.truth-k{display:flex;align-items:center;gap:12px}
+.truth-k .tag{color:var(--am);white-space:nowrap}
+.truth-k i{flex:1;height:1px;background:var(--am);opacity:.4}
+.truth h2{
+  font-size:clamp(22px,2.9vw,38px);line-height:1.06;letter-spacing:-.03em;
+  font-variation-settings:'wght' 640,'wdth' 92;margin-bottom:14px;
+}
+.truth p{color:var(--ink-2);font-size:clamp(13.5px,1vw,16px);line-height:1.62;max-width:66ch}
+.truth p + p{margin-top:12px}
+.truth strong{color:var(--ink);font-variation-settings:'wght' 600}
+@media (max-width:720px){
+  .truth{grid-template-columns:1fr;gap:18px}
+  .truth-k i{display:none}
+}
+.disc-links{display:flex;flex-wrap:wrap;gap:10px 26px;margin-top:20px}
+.disc-links a{font-family:var(--ff-m);font-size:10px;letter-spacing:.18em;text-transform:uppercase;
+  color:var(--cy);border-bottom:1px solid var(--line);padding-bottom:3px;transition:border-color .3s}
+.disc-links a:hover{border-color:var(--cy)}
+
+/* ═════════ SECTION BADGES — the fiction/fact line, legible in every screenful ═════════
+   .bdg-real is cyan and reads as an assertion; .bdg-sim is deliberately quieter,
+   because a simulation label should not compete with the numbers beside it.      */
+.bdg{display:inline-block;margin-left:10px;padding:3px 7px;border:1px solid currentColor;
+  font-family:var(--ff-m);font-size:9px;line-height:1;letter-spacing:.2em;text-transform:uppercase;
+  font-variation-settings:'wght' 400;vertical-align:middle;white-space:nowrap}
+.bdg-real{color:var(--cy)}
+.bdg-sim{color:var(--ink-3)}
+
+/* ═════════ ROUTING CARDS — same 1px-gutter cell language as .spec ═════════ */
+.rgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(232px,1fr));
+  gap:1px;background:var(--line-2);border:1px solid var(--line)}
+.ogrid{grid-template-columns:repeat(auto-fit,minmax(300px,1fr))}
+/* Nine tutorial cards only tile without a ragged empty cell at 1, 3 or 9
+   columns — auto-fit landed on 5 and left a hole. Pinned to 3, dropping
+   straight to 1 (a 2-column pass would leave the same hole).
+   At 760px the three cards are ~232px wide, the same floor .rgrid uses. */
+.rgrid-3{grid-template-columns:repeat(3,1fr)}
+@media (max-width:760px){ .rgrid-3{grid-template-columns:1fr} }
+.rcard{display:flex;flex-direction:column;gap:8px;background:var(--bg);
+  padding:clamp(18px,2.2vw,30px);border:1px solid transparent;
+  transition:background .4s var(--e-out),border-color .4s var(--e-out)}
+.rcard:hover{background:var(--bg-2);border-color:var(--cy)}
+.rcard .rn{font-family:var(--ff-m);font-size:10px;letter-spacing:.22em;color:var(--am)}
+.rcard h3{font-size:clamp(15.5px,1.35vw,18px);line-height:1.15;letter-spacing:-.015em;
+  font-variation-settings:'wght' 580,'wdth' 96;color:var(--ink)}
+.rcard p{font-size:12.8px;line-height:1.5;color:var(--ink-2);flex:1 1 auto}
+.rcard .rmeta{font-family:var(--ff-m);font-size:9px;letter-spacing:.16em;
+  text-transform:uppercase;color:var(--ink-3);margin-top:6px}
+.rcard-obj .rn{color:var(--vi)}
+.ocard{gap:11px;padding:clamp(24px,3vw,40px)}
+.ocard h3{font-size:clamp(21px,2.4vw,32px);font-variation-settings:'wght' 640,'wdth' 92}
+.ocard p{font-size:13.5px;line-height:1.58}
+.ocard .rmeta{color:var(--cy)}
+.hero-stats dd.hi-zero{color:var(--gr)}
+
 /* view transition for theme swap */
 ::view-transition-old(root),::view-transition-new(root){animation:none;mix-blend-mode:normal}
 ::view-transition-old(root){z-index:1}
@@ -689,6 +753,7 @@ footer{border-top:1px solid var(--line);padding-block:clamp(34px,5vw,64px) 30px;
   .hero-h .ch{opacity:1;transform:none}
 }
 </style>
+<link rel="stylesheet" href="../site-nav.css">
 </head>
 <body>
 
@@ -706,10 +771,10 @@ footer{border-top:1px solid var(--line);padding-block:clamp(34px,5vw,64px) 30px;
 <div id="fileGate" hidden>
   <div class="fg-card" role="dialog" aria-modal="true" aria-labelledby="fgTitle">
     <span class="tag">Viewer needs a local server</span>
-    <h3 id="fgTitle">The difference viewer reads real FITS data.</h3>
-    <p>This page opens fine from the filesystem, but the viewer fetches ~144&nbsp;MB of FITS and
-       catalogue files — and browsers block <code>fetch()</code> over <code>file://</code>.
-       Serve the project once and both pages work:</p>
+    <h3 id="fgTitle">These browsers read real FITS data.</h3>
+    <p>This page opens fine from the filesystem, but the survey, the sky cells and the viewer
+       fetch FITS and catalogue files — and browsers block <code>fetch()</code> over
+       <code>file://</code>. Serve the project once and every page works:</p>
     <div class="fg-cmd"><code id="fgCmd">./serve.sh</code><button id="fgCopy" type="button">copy</button></div>
     <p class="fg-alt">Then open <code>http://localhost:8765/showcase/</code></p>
     <div class="fg-row">
@@ -744,11 +809,15 @@ footer{border-top:1px solid var(--line);padding-block:clamp(34px,5vw,64px) 30px;
       <circle class="b-c" cx="16" cy="16" r="2.6"/>
       <path class="b-x" d="M16 1.5v6M16 24.5v6M1.5 16h6M24.5 16h6"/>
     </svg>
-    <span class="brand-txt">NOCTIS<small>Array · Ops</small></span>
+    <span class="brand-txt">NOCTIS<small>Imaging</small></span>
   </a>
   <nav class="nav-links" id="navLinks" aria-label="Primary">
-    <a class="tab on" href="#top" aria-current="page" data-magnet><span>Overview</span></a>
-    <a class="tab" href="about.html" data-magnet><span>About</span></a>
+    <a class="tab on" href="index.html" aria-current="page" data-nav="overview" data-magnet
+       title="The array, the sky it watches, and what the pipeline found"><span>Overview</span></a>
+    <a class="tab" href="about.html" data-nav="about" data-magnet
+       title="What this project is, and what it honestly is not"><span>About</span></a>
+    <a class="tab" href="tutorials.html" data-nav="tutorials" data-magnet
+       title="Every stage of the pipeline, explained in order"><span>Tutorials</span></a>
     <details class="tab-group" id="objTab">
       <summary class="tab" role="button" aria-label="Object explainers"><span>Objects</span><i class="caret" aria-hidden="true"></i></summary>
       <nav class="tab-menu" aria-label="Object explainers">
@@ -756,19 +825,22 @@ footer{border-top:1px solid var(--line);padding-block:clamp(34px,5vw,64px) 30px;
            title="What a variable star is, and how the pipeline types one"><span>Variable stars</span></a>
         <a class="tab" href="agn.html" data-magnet
            title="What an active galactic nucleus is, and how the pipeline types one"><span>Active galactic nuclei</span></a>
+        <a class="tab" href="supernova.html" data-magnet
+           title="A star that varies exactly once, and how a survey catches it"><span>Supernovae</span></a>
+        <a class="tab" href="asteroid.html" data-magnet
+           title="Rocks that move — as a dot between visits, or a streak inside one"><span>Asteroids &amp; fast movers</span></a>
+        <a class="tab" href="satellite.html" data-magnet
+           title="The long trails we put there ourselves, and why the pipeline separates them"><span>Satellites</span></a>
+        <a class="tab" href="artifact.html" data-magnet
+           title="Most of what a difference image finds is not an object at all"><span>Cosmic rays &amp; artifacts</span></a>
       </nav>
     </details>
-    <a class="tab" href="../ui/survey.html" data-magnet
+    <a class="tab" href="../ui/guide.html" data-nav="guide" data-magnet
+       title="How to use the ZTF difference-image viewer"><span>Viewer guide</span></a>
+    <a class="tab" href="../ui/survey.html" data-nav="survey" data-magnet
        title="Every ZTF exposure our pipeline has processed, and how it classified each"><span>Survey</span></a>
-    <a class="tab" href="../ui/cells.html" data-magnet
+    <a class="tab" href="../ui/cells.html" data-nav="cells" data-magnet
        title="Repeat-visit browser, one row per sky cell"><span>Cells</span></a>
-    <a class="tab tab-app" id="viewerTab" href="../ui/index.html" data-magnet
-       title="Open the real ZTF difference-image viewer">
-      <i class="live" aria-hidden="true"></i>
-      <span class="t-long">Difference viewer</span>
-      <span class="t-short">Viewer</span>
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h13M12 6l6 6-6 6"/></svg>
-    </a>
   </nav>
   <div class="ctrl">
     <button class="btn-i" id="sound" aria-pressed="false" aria-label="Toggle ambient audio" data-magnet>
@@ -791,39 +863,68 @@ footer{border-top:1px solid var(--line);padding-block:clamp(34px,5vw,64px) 30px;
   FIELD <b id="tField">N–0468</b> &nbsp;·&nbsp; α <b id="tRa">10:00:12</b> &nbsp;·&nbsp; δ <b id="tDec">+02°11′</b>
 </div>
 <div class="tele tr" id="teleR" aria-hidden="true">
-  SEEING <b id="tSee">1.28″</b> &nbsp;·&nbsp; m<sub>lim</sub> <b id="tMag">20.9</b> &nbsp;·&nbsp; UTC <b id="tUtc">--:--:--</b>
+  <!--SEEING <b id="tSee">1.28″</b> &nbsp;·&nbsp; m<sub>lim</sub> <b id="tMag">20.9</b> --> &nbsp;·&nbsp; UTC <b id="tUtc">--:--:--</b>
 </div>
 
 <main id="top">
 
 <!-- ═════════════════════ HERO ═════════════════════ -->
-<section class="hero">
+<section class="hero" id="hero">
   <div class="hero-grid" aria-hidden="true"></div>
-  <div class="wrap hero-top">
+  <!-- <div class="wrap hero-top">
     <div class="tag">Cerro&nbsp;Tácana · 24°37′S · 2 412 m<br>Array status — <span style="color:var(--gr)">■</span> nominal · 18 of 18 tubes</div>
     <div class="tag" style="text-align:right">Survey epoch 2031.4<br>Cadence 4.2 min · zg/zr/zi</div>
-  </div>
+  </div> -->
 
   <div class="wrap">
     <h1 class="hero-h" id="heroH">
-      <span class="ln" data-text="THE STARS,"></span>
-      <span class="ln" data-text="ALIGNED."></span>
+      <span class="ln" data-text="NOCTIS OBJECT"></span>
+      <span class="ln" data-text="DETECTION"></span>
     </h1>
     <div class="hero-body">
       <p class="hero-lede">
-        Every clear night NOCTIS reads <strong>nine gigapixels</strong> of sky, then removes the two hundred
-        million stars that were already there. What survives the subtraction is the only thing we care about:
-        <strong>what moved, what flared, what wasn&rsquo;t there yesterday.</strong>
+        Real ZTF survey images, run through a machine-learning pipeline that aligns them, subtracts the
+        static sky, and tries to say honestly what is left. <strong>The observatory below is invented.
+        The pipeline, the data and every number badged REAL are not.</strong>
       </p>
-      <dl class="hero-stats">
-        <div><dt>Frames / night</dt><dd data-count="1148" data-dur="1900">0</dd></div>
-        <div><dt>Residuals / night</dt><dd data-count="41208" data-dur="2300">0</dd></div>
-        <div><dt>Median latency</dt><dd data-count="9.4" data-dec="1" data-dur="1600">0<small>s</small></dd></div>
-      </dl>
+      <div>
+        <p class="tag" style="margin-bottom:10px">Figures from the repository <span class="bdg bdg-real">REAL</span></p>
+        <dl class="hero-stats">
+          <div><dt>Sky cells harvested</dt><dd data-count="29" data-dur="1500">0</dd></div>
+          <div><dt>Raw detections</dt><dd data-count="288953" data-dur="2300">0</dd></div>
+          <div><dt>Novel discoveries</dt><dd class="hi-zero" data-count="0" data-dur="1200">0</dd></div>
+        </dl>
+      </div>
     </div>
   </div>
 
   <div class="cue" aria-hidden="true"><span>Scroll to subtract</span><i></i></div>
+</section>
+
+<!-- ═════════════════════ DISCLOSURE ═════════════════════ -->
+<section id="disclosure" class="pad wrap" style="padding-block:clamp(34px,5vw,74px)" aria-labelledby="discH">
+  <div class="truth rv">
+    <div class="truth-k"><span class="tag">Read this first</span><i aria-hidden="true"></i></div>
+    <div>
+      <h2 id="discH">NOCTIS ARRAY is a design skin. Everything under it is real.</h2>
+      <p>There is no observatory called NOCTIS ARRAY. The name, the mark, the eighteen tubes, the Atacama
+         ridge and the 2031 dates are a design demonstration. What runs underneath is a real
+         difference-imaging and classification pipeline built on public Zwicky Transient Facility data
+         from Palomar, using pretrained models published by other people — <strong>braai</strong>,
+         <strong>ALeRCE</strong> and <strong>DeepStreaks</strong>.</p>
+      <p>It has recovered a known asteroid blind, produced classifier verdicts on real detections, and
+         flagged unconfirmed candidates. It has made <strong>zero novel discoveries</strong> and does not
+         claim any. Every section on this page carries a badge:
+         <span class="bdg bdg-real" style="margin-left:0">REAL</span> where the numbers come out of the
+         repository, <span class="bdg bdg-sim" style="margin-left:0">SIMULATION</span> where the visual
+         is a design piece.</p>
+      <p class="disc-links">
+        <a href="about.html" data-magnet>The honest project page &rarr;</a>
+        <a href="tutorials.html" data-magnet>How it actually works, in nine tutorials &rarr;</a>
+        <a href="../ui/index.html" data-magnet>Open the real data &rarr;</a>
+      </p>
+    </div>
+  </div>
 </section>
 
 <!-- ═════════════════════ 01 · SUBTRACTION SCRUB ═════════════════════ -->
@@ -833,60 +934,53 @@ footer{border-top:1px solid var(--line);padding-block:clamp(34px,5vw,64px) 30px;
 
       <div class="scrub-copy">
         <article class="step" data-step="0">
-          <div class="k"><b>01 — Science frame</b><i></i></div>
-          <h3>A 30-second exposure of somewhere very boring.</h3>
-          <p>Two hundred thousand sources in a single quadrant. Almost all of them have been sitting in
-             exactly that pixel for ten thousand years. Looking for a moving rock here by eye is a
-             category error — the interesting object is four counts brighter than its neighbour.</p>
+          <div class="k"><b>01 — Data collection</b><i></i></div>
+          <h3>Data Collection from ZTF Observatory</h3>
+          <p>Past data calibrated from the ZTF observatory is collected before anything else can happen.</p>
           <dl class="kv">
-            <div><dt>Exposure</dt><dd>30.0 s</dd></div>
-            <div><dt>Sources</dt><dd>203 411</dd></div>
-            <div><dt>Seeing</dt><dd>1.28″</dd></div>
+            <div><dt>Telescope</dt><dd>48-inch Oschin Schmidt</dd></div>
+            <div><dt>Archive</dt><dd>IRSA / NASA-IPAC</dd></div>
+            <div><dt>Cadence</dt><dd>~2 visits / night</dd></div>
           </dl>
         </article>
 
         <article class="step" data-step="1">
-          <div class="k"><b>02 — Deep reference</b><i></i></div>
-          <h3>Five years of the same sky, stacked until the noise gives up.</h3>
-          <p>Forty of the sharpest archival epochs, photometrically matched and median-combined.
-             Anything transient averages itself out of existence. What remains is the static sky —
-             a portrait of everything that <em>isn&rsquo;t</em> the story.</p>
+          <div class="k"><b>02 — Image Alignment</b><i></i></div>
+          <h3>Images Stack on top of one another.</h3>
+          <p>We take the reference image, which is our sharpest, best image visual and align it with the candidate images to be on the exact same coordinate plane. </p>
           <dl class="kv">
             <div><dt>Epochs</dt><dd>40</dd></div>
-            <div><dt>Baseline</dt><dd>5.1 yr</dd></div>
-            <div><dt>Noise floor</dt><dd>2.99 ADU</dd></div>
+            <div><dt>Seeing</dt><dd>1.3&ndash;1.7&Prime;</dd></div>
+            <div><dt>Self-sub guard</dt><dd>60+ days</dd></div>
           </dl>
         </article>
 
         <article class="step" data-step="2">
           <div class="k"><b>03 — Difference</b><i></i></div>
           <h3>Subtract. The universe goes almost completely black.</h3>
-          <p>PSF-matched, photometrically scaled, then differenced. Ninety-nine point nine percent of the
-             frame cancels to noise. Every star you were looking at a moment ago is simply <em>gone</em> —
-             and the handful of residuals left behind are the entire night&rsquo;s worth of news.</p>
+          <p>Subtract the stars and objects that are not moving or appear to have no change whatsoever. What's left is what's considered changes. Checked against ZTF's own official difference for the same exposure, ours carries roughly twelve times the residual noise &mdash; a reference-depth limit, not a broken method.</p>
           <dl class="kv">
-            <div><dt>Cancelled</dt><dd>99.94 %</dd></div>
-            <div><dt>Residual σ</dt><dd>6.9 ADU</dd></div>
-            <div><dt>Above 3σ</dt><dd>114</dd></div>
+            <div><dt>Residual &sigma;</dt><dd>6.9 ADU</dd></div>
+            <div><dt>vs ZTF's own diff</dt><dd>~12&times; noisier</dd></div>
+            <div><dt>Methods</dt><dd>ois &middot; PyZOGY</dd></div>
           </dl>
         </article>
 
         <article class="step" data-step="3">
           <div class="k"><b>04 — Detection</b><i></i></div>
-          <h3>One of those residuals is a rock, and it is not where it was.</h3>
-          <p>Segmentation at three sigma, deliberately over-inclusive — a missed faint mover is lost forever,
-             a false positive is merely cheap. Everything above threshold gets measured, stamped and handed
-             downstream. Judgement happens later, on purpose.</p>
+          <h3>Bogus, Real? What is it?</h3>
+          <p>Then, the detected candidates are analyzed by braai to see whether the candiate is a real detection or a bogus one. Afterward, it runs through the rest of the pipeline to classify what kind of object it is.
+          </p>
           <dl class="kv">
             <div><dt>Detections</dt><dd>114</dd></div>
             <div><dt>Elongated</dt><dd>61</dd></div>
-            <div><dt>Streak-like</dt><dd>4</dd></div>
+            <div><dt>Threshold</dt><dd>3&sigma;, both signs</dd></div>
           </dl>
         </article>
       </div>
 
       <figure class="port" id="port">
-        <figcaption class="port-lbl"><span>Quadrant view</span><b id="portMode">SCIENCE · zr</b></figcaption>
+        <figcaption class="port-lbl"><span>Quadrant view &middot; rendering <span class="bdg bdg-sim">SIMULATION</span></span><b id="portMode">SCIENCE &middot; zr</b></figcaption>
         <div class="port-scan" id="portScan"></div>
         <svg class="port-svg" viewBox="0 0 400 300" preserveAspectRatio="none" aria-hidden="true">
           <g class="ret dim" data-ret="0" transform="translate(96,196)">
@@ -904,25 +998,98 @@ footer{border-top:1px solid var(--line);padding-block:clamp(34px,5vw,64px) 30px;
             <text x="-19" y="-25">CAND · P 0.98 · SHORT</text>
           </g>
         </svg>
-        <figcaption class="port-foot"><span id="portL">Stretch · asinh</span><span id="portR">σ 6.9 · 3σ threshold</span></figcaption>
+        <figcaption class="port-foot"><span class="port-src">figures from the repository <span class="bdg bdg-real">REAL</span></span><span id="portL">Stretch · asinh</span><span id="portR">σ 6.9 · 3σ threshold</span></figcaption>
       </figure>
 
     </div>
   </div>
 </section>
 
-<!-- ═════════════════════ CANDIDATE STREAM ═════════════════════ -->
-<section class="pad scrimmed" aria-label="Live candidate stream">
+<!-- ═════════════════════ 01 · READ THE PIPELINE ═════════════════════ -->
+<section id="read" class="pad scrimmed" aria-labelledby="readH">
   <div class="wrap">
     <div class="shead rv">
-      <span class="num">— LIVE FEED</span>
-      <h2>Everything above three sigma, judged in nine milliseconds.</h2>
-      <p>The detector is deliberately credulous. The classifier is not. Each residual is cut into a
-         63×63 triplet — science, reference, difference — and pushed through a convolutional gate
-         before a human ever sees it.</p>
+      <span class="num">&mdash; 01 &middot; READ THE PIPELINE <span class="bdg bdg-real">REAL</span></span>
+      <h2 id="readH">Every step above, explained properly.</h2>
+      <p>Nine pages, read in order, each one assuming the one before it. The first seven walk the
+         pipeline start to finish; the last two are full guides to the object types it actually
+         classifies. Nothing in them is invented.</p>
+    </div>
+    <div class="rgrid rgrid-3">
+      <a class="rcard rv" data-d="1" href="tutorial-acquisition.html" data-magnet>
+        <span class="rn">01</span>
+        <h3>Acquisition</h3>
+        <p>Why one photograph is never enough, and where the images come from.</p>
+        <span class="rmeta">Palomar &middot; 48-inch Schmidt</span>
+      </a>
+      <a class="rcard rv" data-d="2" href="tutorial-alignment.html" data-magnet>
+        <span class="rn">02</span>
+        <h3>Alignment</h3>
+        <p>Pinning every epoch to one pixel grid so a fixed star never reads as motion.</p>
+        <span class="rmeta">WCS reprojection</span>
+      </a>
+      <a class="rcard rv" data-d="3" href="tutorial-subtraction.html" data-magnet>
+        <span class="rn">03</span>
+        <h3>Subtraction</h3>
+        <p>Match the blur, then the flux, then subtract. Order is not negotiable.</p>
+        <span class="rmeta">ois &middot; PyZOGY</span>
+      </a>
+      <a class="rcard rv" data-d="4" href="tutorial-detection.html" data-magnet>
+        <span class="rn">04</span>
+        <h3>Detection</h3>
+        <p>One row per blob above the noise, both signs, deliberately over-inclusive.</p>
+        <span class="rmeta">3&sigma; &middot; 63&times;63 stamps</span>
+      </a>
+      <a class="rcard rv" data-d="5" href="tutorial-classification.html" data-magnet>
+        <span class="rn">05</span>
+        <h3>Classification</h3>
+        <p>Real or bogus first, then what kind of object &mdash; and where it gets that wrong.</p>
+        <span class="rmeta">braai 0.957 native</span>
+      </a>
+      <a class="rcard rv" data-d="6" href="tutorial-motion.html" data-magnet>
+        <span class="rn">06</span>
+        <h3>Motion</h3>
+        <p>A fast asteroid is a streak, not a dot. Three gates, then a linker.</p>
+        <span class="rmeta">2019 BE5, recovered blind</span>
+      </a>
+      <a class="rcard rv" href="tutorial-viewer.html" data-magnet>
+        <span class="rn">07</span>
+        <h3>Reading the viewer</h3>
+        <p>What every layer, marker and label in the real tool means.</p>
+        <span class="rmeta">Aladin Lite v3</span>
+      </a>
+      <a class="rcard rcard-obj rv" href="variable-star.html" data-magnet>
+        <span class="rn">08</span>
+        <h3>Variable stars</h3>
+        <p>Stars that change brightness on a clock, and how the pipeline types one.</p>
+        <span class="rmeta">36 of 114 detections</span>
+      </a>
+      <a class="rcard rcard-obj rv" href="agn.html" data-magnet>
+        <span class="rn">09</span>
+        <h3>Active galactic nuclei</h3>
+        <p>A feeding black hole that flickers without a period.</p>
+        <span class="rmeta">12 of 114 detections</span>
+      </a>
+    </div>
+    <p class="tag rv" style="margin-top:16px">Start at the beginning &rarr;
+       <a href="tutorials.html" data-magnet style="color:var(--cy)">the tutorial index</a></p>
+  </div>
+</section>
+
+<!-- ═════════════════════ CANDIDATE STREAM ═════════════════════ -->
+<section id="stream" class="pad scrimmed" aria-label="Simulated candidate stream">
+  <div class="wrap">
+    <div class="shead rv">
+      <span class="num">&mdash; SIMULATION <span class="bdg bdg-sim">SIMULATION</span></span>
+      <h2>Everything above three sigma, judged before a human sees it.</h2>
+      <p>The detector is deliberately credulous; the classifier is not. Each residual is cut into a
+         63&times;63 triplet &mdash; science, reference, difference &mdash; and pushed through a
+         convolutional gate. The rows below are a simulation of that flow, generated in your browser.
+         The real ones are in the
+         <a href="../ui/survey.html" data-magnet style="color:var(--cy)">survey browser</a>.</p>
     </div>
     <div class="stream rv" data-d="1">
-      <div class="stream-h"><i class="dotpulse"></i><b>Detection stream</b><span id="streamMeta">quadrant n–0468 c03 q2 · 2031-05-18 08:42 UTC</span></div>
+      <div class="stream-h"><i class="dotpulse"></i><b>Detection stream</b><span id="streamMeta">simulated flow &middot; not a live feed</span></div>
       <div class="stream-body" id="streamBody"></div>
     </div>
   </div>
@@ -932,10 +1099,11 @@ footer{border-top:1px solid var(--line);padding-block:clamp(34px,5vw,64px) 30px;
 <section id="cascade" class="pad" aria-label="Classification cascade">
   <div class="wrap">
     <div class="shead rv">
-      <span class="num">02 — CASCADE</span>
-      <h2>Forty-one thousand residuals. Four are objects.</h2>
-      <p>Three ensembles in series, each one an argument the candidate has to survive. Nothing is
-         thrown away silently — every rejection is written down, with the score that caused it.</p>
+      <span class="num">02 &mdash; CASCADE <span class="bdg bdg-real">REAL</span></span>
+      <h2>Six hundred and thirty-six streaks. Two are the same asteroid.</h2>
+      <p>Three pretrained ensembles in series &mdash; this is DeepStreaks, published by ZTF, used as-is.
+         Each gate is an argument the candidate has to survive, and every rejection is written down with
+         the score that caused it. The counts below are one real exposure.</p>
     </div>
     <div class="casc">
       <div class="casc-canvas-wrap rv"><canvas id="cascadeCv" aria-label="Animated diagram: candidates flowing through three classification gates, most rejected"></canvas></div>
@@ -944,24 +1112,27 @@ footer{border-top:1px solid var(--line);padding-block:clamp(34px,5vw,64px) 30px;
           <div class="gate" data-magnet>
             <span class="gid">rb</span>
             <div><h4>Real / bogus</h4><p>Is this a source at all, or a cosmic ray, a dead column, a dipole from imperfect registration?</p></div>
-            <span class="gn" data-count="2914" data-dur="1800">0<small>surviving</small></span>
+            <span class="gn" data-count="636" data-dur="1800">0<small>stamps in</small></span>
           </div>
           <div class="gate" data-magnet>
             <span class="gid">kd</span>
             <div><h4>Keep / ditch</h4><p>The cosmic-ray filter proper. Permissive upstream on purpose; this is where the sharp edges go.</p></div>
-            <span class="gn" data-count="61" data-dur="1900">0<small>surviving</small></span>
+            <span class="gn" data-count="4" data-dur="1900">0<small>cosmic rays cut</small></span>
           </div>
           <div class="gate" data-magnet>
             <span class="gid">sl</span>
             <div><h4>Short / long</h4><p>A short trail is a fast asteroid. A long one is somebody&rsquo;s satellite. The array knows the difference.</p></div>
-            <span class="gn" data-count="4" data-dur="2000">0<small>candidates</small></span>
+            <span class="gn" data-count="2" data-dur="2000">0<small>short-streak candidates</small></span>
           </div>
         </div>
-        <div class="disc" style="margin-top:22px">
+        <p class="tag" style="margin-top:16px">630 routed bogus &middot; 0 false positives in 636 stamps</p>
+        <div class="disc" style="margin-top:20px">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 9v5M12 17.5v.01"/><path d="M10.3 3.9L2.5 17.4A2 2 0 004.2 20.4h15.6a2 2 0 001.7-3L13.7 3.9a2 2 0 00-3.4 0z"/></svg>
-          <p><b>A candidate is not a discovery.</b> Three of those four will be resolved against the minor-planet
-             catalogue and turn out to be perfectly well-known rocks. The array reports recoveries and candidates
-             as separate categories, and never conflates them.</p>
+          <p><b>A candidate is not a discovery.</b> Both of those two candidates resolved to 2019 BE5, an
+             asteroid already in the minor-planet catalogue. That is a recovery. Candidates that resolve to
+             nothing stay candidates, and a catalogue lookup that fails to complete is reported as
+             <em>unchecked</em> &mdash; never as a find.
+             <a href="tutorial-motion.html" data-magnet style="color:var(--cy)">How the three gates work &rarr;</a></p>
         </div>
       </div>
     </div>
@@ -977,8 +1148,8 @@ footer{border-top:1px solid var(--line);padding-block:clamp(34px,5vw,64px) 30px;
 <section id="linking" class="pad scrimmed" aria-label="Tracklet linking">
   <div class="wrap">
     <div class="shead rv">
-      <span class="num">03 — LINKING</span>
-      <h2>A dot is nothing. Three dots on a line, in order, is an orbit.</h2>
+      <span class="num">03 &mdash; LINKING <span class="bdg bdg-real">REAL</span></span>
+      <h2>A dot is nothing. Three dots on a line, in order, is a track.</h2>
       <p>A single streak is unfalsifiable. The linker fuses detections across exposures — and across
          adjacent fields, because a fast body leaves the frame between visits — into one track with a
          measured rate and position angle. Two points always make a line. The third is what makes it true.</p>
@@ -996,21 +1167,76 @@ footer{border-top:1px solid var(--line);padding-block:clamp(34px,5vw,64px) 30px;
       </div>
       <div class="rv" data-d="1">
         <dl class="readout">
-          <div><dt>Track ID</dt><dd>NCT-2031-B119</dd></div>
+          <div><dt>Object</dt><dd class="hi">2019 BE5</dd></div>
           <div><dt>Detections</dt><dd>7 across 2 fields</dd></div>
           <div><dt>Arc length</dt><dd>70.2 min</dd></div>
           <div><dt>Apparent rate</dt><dd class="hi">6 903 ″/hr</dd></div>
           <div><dt>Position angle</dt><dd>282.8°</dd></div>
-          <div><dt>Fit residual</dt><dd class="hi">9.4″ rms</dd></div>
+          <div><dt>Fit residual</dt><dd class="hi">11.2″ rms</dd></div>
           <div><dt>Catalogue match</dt><dd>rate ratio 1.04</dd></div>
           <div><dt>Classification</dt><dd style="color:var(--gr)">RECOVERY</dd></div>
         </dl>
         <p style="margin-top:20px;color:var(--ink-3);font-size:12.5px;line-height:1.6;max-width:44ch">
-          Found blind — no ephemeris was supplied to the detector. Matched afterwards against the
+          Found blind &mdash; no ephemeris was supplied to the detector. Matched afterwards against the
           minor-planet centre by <em>motion vector</em>, not position: the catalogue&rsquo;s own short-arc
-          solution was 430″ off, and only the measured rate confirmed identity.
+          solution was 430&Prime; off, and only the measured rate confirmed identity. Detection was never
+          told where to look. That is what makes it a recovery rather than a check.
+          <a href="tutorial-motion.html" data-magnet style="color:var(--cy)">The motion branch, in full &rarr;</a>
         </p>
       </div>
+    </div>
+  </div>
+</section>
+
+<!-- ═════════════════════ 04 · WHAT IT IS ═════════════════════ -->
+<section id="objects" class="pad" aria-labelledby="objH">
+  <div class="wrap">
+    <div class="shead rv">
+      <span class="num">&mdash; 04 &middot; WHAT IT IS <span class="bdg bdg-real">REAL</span></span>
+      <h2 id="objH">Most of what it finds never moves at all.</h2>
+      <p>The streak branch is one half. The other half asks a harder question of a source that sits
+         perfectly still and simply changes brightness: is it real, and what is it? A pretrained gate
+         scores the science/reference/difference triplet, then a second pass guesses the type.</p>
+    </div>
+    <dl class="spec rv" data-d="1">
+      <div>
+        <dt>Detections, one 2020 field</dt>
+        <dd data-count="114" data-dur="1600">0</dd>
+        <p class="note">45 bogus &middot; 36 variable star &middot; 12 AGN &middot; 21 uncertain.</p>
+      </div>
+      <div>
+        <dt>braai recall, ZTF's own stamps</dt>
+        <dd data-count="0.957" data-dec="3" data-dur="1800">0</dd>
+        <p class="note">On our own shallower cutouts it reaches only 0.05&ndash;0.14 &mdash; a registration
+           dipole, not a broken model. We publish both.</p>
+      </div>
+      <div>
+        <dt>Sources carrying an identification</dt>
+        <dd data-count="207619" data-dur="2100">0</dd>
+        <p class="note">Across the whole harvest: 13,224 variable stars, 163 AGN, 11 supernovae,
+           3 asteroids, 1,225 uncertain.</p>
+      </div>
+    </dl>
+    <div class="rgrid ogrid" style="margin-top:2px">
+      <a class="rcard ocard rv" data-d="2" href="variable-star.html" data-magnet>
+        <span class="rn">Object guide</span>
+        <h3>Variable stars</h3>
+        <p>A star that changes brightness on a clock &mdash; pulsating, erupting, or eclipsed by a
+           companion. The largest astrophysical class this pipeline reports: 36 of 114.</p>
+        <span class="rmeta">Read the guide &rarr;</span>
+      </a>
+      <a class="rcard ocard rv" data-d="3" href="agn.html" data-magnet>
+        <span class="rn">Object guide</span>
+        <h3>Active galactic nuclei</h3>
+        <p>A supermassive black hole feeding, flickering without a period. Twelve of 114 &mdash; and the
+           class the stamp classifier most often confuses with a variable star, at about 0.55.</p>
+        <span class="rmeta">Read the guide &rarr;</span>
+      </a>
+    </div>
+    <div class="disc rv" data-d="4" style="margin-top:24px">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 9v5M12 17.5v.01"/><path d="M10.3 3.9L2.5 17.4A2 2 0 004.2 20.4h15.6a2 2 0 001.7-3L13.7 3.9a2 2 0 00-3.4 0z"/></svg>
+      <p><b>Every one of these was already catalogued.</b> The pipeline classified known ZTF sources with
+         documented, published uncertainty. It did not find any of them for the first time.</p>
     </div>
   </div>
 </section>
@@ -1019,51 +1245,87 @@ footer{border-top:1px solid var(--line);padding-block:clamp(34px,5vw,64px) 30px;
 <section id="coverage" class="pad" aria-label="All-sky coverage">
   <div class="wrap">
     <div class="shead rv">
-      <span class="num">04 — COVERAGE</span>
-      <h2>Where we have already looked, and how recently.</h2>
-      <p>Equal-area Aitoff projection of the survey footprint. Cell brightness is time since last visit;
-         the galactic plane is deliberately deprioritised — too many stars, too little signal, too much
-         crowding for a clean subtraction.</p>
+      <span class="num">05 &mdash; COVERAGE <span class="bdg bdg-real">REAL</span></span>
+      <h2>The sky we have actually looked at.</h2>
+      <p>Here's a visual showing the real sky cells we've actually harvested from ZTF's archive — 29
+         quadrants of real data across five UT nights between 2018 and 2020, plotted at their true
+         coordinates. This is a bounded, resumable harvest of chosen sky, not a live nightly survey;
+         tile brightness is epoch depth — how many times that patch was revisited and stacked against
+         a shared reference.</p>
     </div>
     <div class="cover-wrap rv"><canvas id="sky"></canvas></div>
     <div class="cover-legend rv" data-d="1">
-      <span><b style="background:var(--cy);opacity:.85"></b>Visited &lt; 24 h</span>
-      <span><b style="background:var(--cy);opacity:.32"></b>Visited &lt; 7 d</span>
-      <span><b style="background:var(--ink-3);opacity:.4"></b>Stale &gt; 30 d</span>
-      <span><b style="background:var(--am)"></b>Track recovered tonight</span>
-      <span><b style="background:var(--vi)"></b>Unresolved candidate</span>
+      <span><b style="background:var(--cy);opacity:.95"></b>&ge; 10 epochs stacked</span>
+      <span><b style="background:var(--cy);opacity:.55"></b>4&ndash;9 epochs stacked</span>
+      <span><b style="background:var(--cy);opacity:.28"></b>1&ndash;3 epochs stacked</span>
+      <span><b style="background:var(--am)"></b>Known object recovered blind &mdash; 2019 BE5</span>
     </div>
+    <p class="tag rv" data-d="2" style="margin-top:14px">29 cells &middot; 209 exposures &middot; 288,953 raw detections &middot;
+       0 discoveries</p>
+    <p class="tag rv" data-d="3" style="margin-top:8px">
+       <a href="../ui/cells.html" data-magnet style="color:var(--cy)">browse the sky cells &rarr;</a>
+       &nbsp;&middot;&nbsp;
+       <a href="../ui/survey.html" data-magnet style="color:var(--cy)">browse every exposure &rarr;</a></p>
   </div>
 </section>
 
-<!-- ═════════════════════ SPEC ═════════════════════ -->
-<section class="pad scrimmed" aria-label="Instrument specification">
+<!-- ═════════════════════ 06 · THE REAL THING ═════════════════════ -->
+<section id="tools" class="pad scrimmed" aria-labelledby="toolsH">
   <div class="wrap">
     <div class="shead rv">
-      <span class="num">— INSTRUMENT</span>
-      <h2>Eighteen tubes, one shutter, no moving mirrors.</h2>
+      <span class="num">&mdash; 06 &middot; THE REAL THING <span class="bdg bdg-real">REAL</span></span>
+      <h2 id="toolsH">Four ways into the real data.</h2>
+      <p>Everything above this line is a page about a pipeline. These four are the pipeline's actual
+         output, rendering real ZTF observations in your browser. They need a local server &mdash; the
+         viewer fetches about 144 MB of FITS.</p>
     </div>
-    <dl class="spec rv" data-d="1">
-      <div><dt>Aperture, effective</dt><dd data-count="1.83" data-dec="2" data-dur="1700">0<small>m</small></dd><p class="note">Eighteen 43 cm astrographs on a single equatorial platform, co-pointed.</p></div>
-      <div><dt>Field of view</dt><dd data-count="94" data-dur="1500">0<small>deg²</small></dd><p class="note">One pointing covers four hundred and seventy full moons.</p></div>
-      <div><dt>Focal plane</dt><dd data-count="9.1" data-dec="1" data-dur="1800">0<small>Gpx</small></dd><p class="note">Backside-illuminated CMOS, 1.01″ per pixel, read in 1.4 s.</p></div>
-      <div><dt>Limiting magnitude</dt><dd data-count="21.4" data-dec="1" data-dur="1600">0<small>r</small></dd><p class="note">Per 30 s exposure at airmass 1.2, dark time, 5σ.</p></div>
-      <div><dt>Nightly volume</dt><dd data-count="14.2" data-dec="1" data-dur="1900">0<small>TB</small></dd><p class="note">Differenced, catalogued and discarded before dawn. Only the stamps survive.</p></div>
-      <div><dt>Alert latency</dt><dd data-count="9.4" data-dec="1" data-dur="1700">0<small>s</small></dd><p class="note">Shutter close to public broker, median, including the classification cascade.</p></div>
-    </dl>
+    <div class="rgrid">
+      <a class="rcard rv" data-d="1" href="../ui/index.html" data-magnet>
+        <span class="rn">01</span>
+        <h3>Difference viewer</h3>
+        <p>One field in depth. Science frame, change overlay and deep template as stackable layers, with every detection marked in sky coordinates and clickable.</p>
+        <span class="rmeta">Aladin Lite v3 &middot; field 468</span>
+      </a>
+      <a class="rcard rv" data-d="2" href="../ui/guide.html" data-magnet>
+        <span class="rn">02</span>
+        <h3>Viewer guide</h3>
+        <p>Every control, panel and label in that viewer, with real screenshots of the live interface &mdash; not a redrawn mockup.</p>
+        <span class="rmeta">Start here if it looks dense</span>
+      </a>
+      <a class="rcard rv" data-d="3" href="../ui/survey.html" data-magnet>
+        <span class="rn">03</span>
+        <h3>Survey browser</h3>
+        <p>Every exposure the pipeline has processed and how it classified each one. Recoveries, candidates and verdicts stay in separate categories.</p>
+        <span class="rmeta">29 cells &middot; 209 exposures</span>
+      </a>
+      <a class="rcard rv" data-d="4" href="../ui/cells.html" data-magnet>
+        <span class="rn">04</span>
+        <h3>Sky cells</h3>
+        <p>One patch of sky at a time. Step or blink through every repeat visit, aligned on a shared grid, with that visit's detections overlaid.</p>
+        <span class="rmeta">27 cells with image stacks</span>
+      </a>
+    </div>
   </div>
 </section>
 
 <!-- ═════════════════════ CTA ═════════════════════ -->
-<section class="cta wrap">
-  <span class="tag rv">Open data · no embargo · CC-BY-4.0</span>
+<section class="cta wrap" id="cta">
+  <span class="tag rv">Public ZTF data &middot; pretrained public models &middot; no discovery claimed</span>
   <h2 class="rv" data-d="1">Nothing moves unseen.</h2>
-  <p class="rv" data-d="2">Everything above is an invented instrument. The viewer behind this button is not —
-     it is our real ZTF difference-imaging pipeline, rendering real data from field&nbsp;468.</p>
-  <a class="mag rv" data-d="3" href="../ui/index.html" data-magnet id="viewerCta">
-    <span>Open the difference viewer</span>
-    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h15M13 6l6 6-6 6"/></svg>
-  </a>
+  <p class="rv" data-d="2">Everything above is an invented instrument wrapped around a real pipeline. The two
+     views behind these buttons are the pipeline itself, rendering real ZTF observations from
+     field&nbsp;468 and every other patch of sky it has processed.</p>
+  <div class="mag-pair rv" data-d="3">
+    <a class="mag" href="../ui/survey.html" data-magnet id="surveyCta">
+      <span>Browse the survey</span>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h15M13 6l6 6-6 6"/></svg>
+    </a>
+    <a class="mag" href="../ui/cells.html" data-magnet id="cellsCta">
+      <span>Open the sky cells</span>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h15M13 6l6 6-6 6"/></svg>
+    </a>
+  </div>
+  <p class="cta-alt-wrap rv" data-d="4"><a class="cta-alt" href="about.html" data-magnet>Or read what this project actually is &rarr;</a></p>
 </section>
 
 </main>
@@ -1072,32 +1334,38 @@ footer{border-top:1px solid var(--line);padding-block:clamp(34px,5vw,64px) 30px;
   <div class="wrap">
     <div class="foot-grid">
       <div>
-        <div class="foot-mark">NOCTIS<small>Deep-sky object detection<br>Cerro Tácana · Región de Atacama</small></div>
+        <div class="foot-mark">NOCTIS<small>Imaging<br>ZTF &middot; Palomar &middot; public archive</small></div>
       </div>
-      <div><h5>Survey</h5><ul>
+      <div><h5>On this page</h5><ul>
         <li><a href="#subtract" data-magnet>Difference imaging</a></li>
-        <li><a href="#cascade" data-magnet>Classification</a></li>
+        <li><a href="#read" data-magnet>Read the pipeline</a></li>
+        <li><a href="#cascade" data-magnet>Classification cascade</a></li>
         <li><a href="#linking" data-magnet>Tracklet linking</a></li>
+        <li><a href="#objects" data-magnet>What it is</a></li>
         <li><a href="#coverage" data-magnet>Sky coverage</a></li>
+        <li><a href="#tools" data-magnet>The real tools</a></li>
       </ul></div>
-      <div><h5>Data</h5><ul>
-        <li><a href="#top" data-magnet>Alert stream</a></li>
-        <li><a href="#top" data-magnet>Stamp archive</a></li>
-        <li><a href="#top" data-magnet>Cascade scores</a></li>
-        <li><a href="#top" data-magnet>Rejection log</a></li>
-      </ul></div>
-      <div><h5>Programme</h5><ul>
-        <li><a href="about.html" data-magnet>About the array</a></li>
+      <div><h5>Learn</h5><ul>
+        <li><a href="index.html" data-magnet>Overview</a></li>
+        <li><a href="about.html" data-magnet>About</a></li>
+        <li><a href="tutorials.html" data-magnet>Tutorials</a></li>
         <li><a href="variable-star.html" data-magnet>Variable stars</a></li>
         <li><a href="agn.html" data-magnet>Active galactic nuclei</a></li>
+        <li><a href="supernova.html" data-magnet>Supernovae</a></li>
+        <li><a href="asteroid.html" data-magnet>Asteroids &amp; fast movers</a></li>
+        <li><a href="satellite.html" data-magnet>Satellites</a></li>
+        <li><a href="artifact.html" data-magnet>Cosmic rays &amp; artifacts</a></li>
+      </ul></div>
+      <div><h5>The data</h5><ul>
         <li><a href="../ui/index.html" data-magnet>Difference viewer</a></li>
-        <li><a href="#top" data-magnet>Instrument paper</a></li>
-        <li><a href="#top" data-magnet>Contact</a></li>
+        <li><a href="../ui/guide.html" data-magnet>Viewer guide</a></li>
+        <li><a href="../ui/survey.html" data-magnet>Survey browser</a></li>
+        <li><a href="../ui/cells.html" data-magnet>Sky cells</a></li>
       </ul></div>
     </div>
     <div class="foot-bot">
-      <span>NOCTIS ARRAY — a fictional observatory, built as a design demonstration by Claude</span>
-      <span id="footClock">— · —</span>
+      <span>&copy; 2026 NOCTIS Imaging</span>
+      <span id="footClock">&mdash; &middot; &mdash;</span>
     </div>
   </div>
 </footer>
@@ -1790,9 +2058,9 @@ const scrub = (() => {
   let cur = -1;
 
   const MODES = [
-    ['SCIENCE · zr','Stretch · asinh','203 411 sources · 30 s'],
-    ['REFERENCE · deep coadd','40 epochs · median','baseline 5.1 yr · σ 2.99'],
-    ['DIFFERENCE · sci − ref','PSF-matched · Alard–Lupton','σ 6.9 · 99.94 % cancelled'],
+    ['SCIENCE · zr','Stretch · asinh','ZTF · 48-inch Schmidt'],
+    ['REFERENCE · deep coadd','40 epochs · median','seeing 1.3–1.7″ · guard 60 d'],
+    ['DIFFERENCE · sci − ref','PSF-matched · Alard–Lupton','σ 6.9 · ois / PyZOGY'],
     ['DIFFERENCE · detections','segmentation · 3σ · npix 5','114 above threshold']
   ];
 
@@ -2020,10 +2288,10 @@ const cursor = (() => {
   let W=0,H=0,D=1,parts=[],run=false,raf=0;
   const GATES=[.30,.545,.79];
   /* Cumulative survival probability, tested against ONE per-particle random so a
-     particle that fails an early gate can never reappear later. The true survey
-     ratios (41208 → 2914 → 61 → 4) are far too brutal to read as motion, so
-     these are the legible stand-ins — the honest numbers live in the gate list
-     beside the canvas. */
+     particle that fails an early gate can never reappear later. The real exposure
+     ratios (636 stamps in → 630 bogus → 4 cosmic rays → 2 short) are far too
+     brutal to read as motion, so these are the legible stand-ins — the honest
+     numbers live in the gate list beside the canvas. */
   const CUM = [.34,.105,.030];
 
   function css(v){ return getComputedStyle(document.documentElement).getPropertyValue(v).trim(); }
@@ -2184,7 +2452,7 @@ const cursor = (() => {
   tl(0,'08:02'); tl(0.25,'08:20'); tl(0.5,'08:37'); tl(0.75,'08:54'); tl(1,'09:12');
   const yl=(v,l)=>{const e=g('text',{x:L-9,y:y(v)+3,'text-anchor':'end',class:'plot-lbl'});e.textContent=l;grid.appendChild(e);};
   yl(0,'0.0'); yl(0.5,'1.1'); yl(1,'2.25');
-  const ax1=g('text',{x:(L+W-R)/2,y:H-8,'text-anchor':'middle',class:'plot-lbl'}); ax1.textContent='UTC  ·  2031-05-18  ·  arc 70.2 min'; grid.appendChild(ax1);
+  const ax1=g('text',{x:(L+W-R)/2,y:H-8,'text-anchor':'middle',class:'plot-lbl'}); ax1.textContent='UTC  ·  2019-01-31  ·  arc 70.2 min'; grid.appendChild(ax1);
   const ax2=g('text',{x:14,y:(T+H-B)/2,'text-anchor':'middle',class:'plot-lbl',transform:`rotate(-90 14 ${(T+H-B)/2})`}); ax2.textContent='great-circle offset  (deg)'; grid.appendChild(ax2);
 
   // field boundary marker — the track crosses into an adjacent field
@@ -2235,7 +2503,11 @@ const cursor = (() => {
 })();
 
 /* ═══════════════════════════════════════════════════════════════════════
-   10 · ALL-SKY COVERAGE — Aitoff equal-area projection, procedural
+   10 · ALL-SKY COVERAGE — Aitoff equal-area projection of the REAL harvest
+   The tiles below are not procedural — they are the 29 sky cells our own
+   ztf_data harvester has actually run (ra/dec + epoch count baked from
+   ui/data/survey/views/cells.json + summary.json, built 2026-08-13). See
+   ../ui/cells.html for the live, browsable version of this same data.
    ═══════════════════════════════════════════════════════════════════════ */
 (function sky(){
   const cv=$('#sky'); if(!cv) return;
@@ -2266,37 +2538,34 @@ const cursor = (() => {
     const [ax,ay]=aitoff(lam,phi);
     return [ W*0.5 + ax*RX, H*0.5 - ay*RY ];
   }
+  // 0h at map centre, wrapping at ±180° — matches the 12h/18h/0h/6h/12h labels below
+  const raLam = ra => (ra>180 ? ra-360 : ra) * Math.PI/180;
 
-  // deterministic pseudo-random so the map is stable across resizes
-  let seed=1337;
-  const rnd=()=>{ seed=(seed*1664525+1013904223)&0x7fffffff; return seed/0x7fffffff; };
+  // Real sky cells actually harvested: [ra_deg, dec_deg, n_epochs]
+  const REAL_CELLS = [
+    [139.102617,9.312055,16], [124.421758,15.654823,15], [124.627226,15.050949,14],
+    [163.719821,-12.262534,10], [140.727985,2.124063,10], [141.354204,16.499199,10],
+    [139.641689,23.685055,10], [132.771468,30.919366,10], [131.764203,30.910752,10],
+    [137.094926,30.874355,9], [136.088485,30.901056,9], [136.062414,30.035041,9],
+    [134.933208,30.914935,9], [133.925894,30.922103,9], [133.922241,30.055649,9],
+    [134.920526,30.048573,9], [137.059865,30.00869,8], [284.395667,2.107791,4],
+    [291.32382,2.103245,4], [295.175517,9.29053,4], [299.465734,16.476924,4],
+    [149.834788,2.124105,3], [122.703785,15.062115,3], [123.731254,15.059352,2],
+    [127.246499,16.501077,2], [126.34537,16.51504,2], [125.311412,16.519156,2],
+    [122.496227,15.648675,2], [46.240874,-5.067654,1]
+  ];
+  // 2019 BE5 — the one known object recovered blind by the linker
+  const REAL_RECOVERY = { ra:123.893682, dec:15.162557 };
+  // real angular size of a ZTF quadrant footprint, measured from its corners
+  const CELL_DEG = 0.84;
 
   let cells=[], marks=[];
   function build(){
-    seed=1337; cells=[]; marks=[];
-    for(let dec=-78; dec<=78; dec+=6){
-      const phi=dec*Math.PI/180;
-      const step = 6/Math.max(0.18, Math.cos(phi));
-      for(let ra=-180; ra<180; ra+=step){
-        const lam=ra*Math.PI/180;
-        // galactic-plane exclusion: crude great circle inclined 62°
-        const gb = Math.asin(Math.sin(phi)*Math.cos(1.0821) - Math.cos(phi)*Math.sin(lam-3.36)*Math.sin(1.0821));
-        const nearPlane = Math.abs(gb) < 0.22;
-        // declination limit of the site
-        const visible = dec > -88 && dec < 42;
-        let age;
-        if(!visible) age = 3;                 // never observed
-        else if(nearPlane) age = 2;           // deprioritised
-        else age = rnd()<0.42?0:(rnd()<0.6?1:2);
-        cells.push({lam,phi,age,w:step*Math.PI/180});
-      }
-    }
-    for(let i=0;i<26;i++){
-      let lam,phi;
-      do{ lam=(rnd()*2-1)*Math.PI; phi=(rnd()*1.4-0.75); }
-      while(Math.abs(phi)>1.25);
-      marks.push({lam,phi,kind: rnd()<0.72?'rec':'cand', ph:rnd()*6.28});
-    }
+    cells = REAL_CELLS.map(([ra,dec,n])=>({
+      lam: raLam(ra), phi: dec*Math.PI/180,
+      tier: n>=10 ? 0 : (n>=4 ? 1 : 2), n
+    }));
+    marks = [{ lam: raLam(REAL_RECOVERY.ra), phi: REAL_RECOVERY.dec*Math.PI/180, ph:0 }];
   }
 
   function size(){
@@ -2315,28 +2584,22 @@ const cursor = (() => {
     const tt=(performance.now()-t0)/1000;
     ctx.clearRect(0,0,W,H);
 
-    // footprint cells
-    // clip the footprint to the projection boundary so no tile spills outside
-    ctx.save();
-    ctx.beginPath();
-    for(let dec=-90;dec<=90;dec+=1){ const [sx,sy]=px(-Math.PI+1e-4,dec*Math.PI/180); dec===-90?ctx.moveTo(sx,sy):ctx.lineTo(sx,sy); }
-    for(let dec=90;dec>=-90;dec-=1){ const [sx,sy]=px(Math.PI-1e-4,dec*Math.PI/180); ctx.lineTo(sx,sy); }
-    ctx.closePath(); ctx.clip();
-
-    const CELL_H = RY*(6*Math.PI/180)*0.74;
+    // real harvested cells — glowing tile (halo + core) per covered quadrant,
+    // brightness tiered by real epoch depth (tier 0 = deepest stack)
+    const ALPHA = [ [0.32,0.95], [0.18,0.6], [0.10,0.32] ];
+    // ∂x/∂λ ≈ cos φ near the centre line, so a fixed real angular size (CELL_DEG)
+    // keeps a near-constant screen size once the aspect term cancels the λ compression
+    const cw = Math.max(7*D, RX*CELL_DEG*Math.PI/180);
+    const ch = Math.max(7*D, RY*CELL_DEG*Math.PI/180);
+    ctx.fillStyle=COL.cy;
     for(const c of cells){
       const [sx,sy]=px(c.lam,c.phi);
-      // ∂x/∂λ ≈ cos φ near the centre line, so a constant-sky-area cell keeps a
-      // near-constant screen width once the aspect term cancels the λ step
-      const w = Math.max(1.2, RX*c.w*Math.cos(c.phi)*0.74);
-      const h = Math.max(1.2, CELL_H);
-      if(c.age===0){ ctx.fillStyle=COL.cy; ctx.globalAlpha=0.62; }
-      else if(c.age===1){ ctx.fillStyle=COL.cy; ctx.globalAlpha=0.22; }
-      else if(c.age===2){ ctx.fillStyle=COL.dim; ctx.globalAlpha=0.26; }
-      else { ctx.fillStyle=COL.dim; ctx.globalAlpha=0.07; }
-      ctx.fillRect(sx-w/2, sy-h/2, w, h);
+      const [aHalo,aCore]=ALPHA[c.tier];
+      ctx.globalAlpha=aHalo;
+      ctx.fillRect(sx-cw*0.95, sy-ch*0.95, cw*1.9, ch*1.9);
+      ctx.globalAlpha=aCore;
+      ctx.fillRect(sx-cw/2, sy-ch/2, cw, ch);
     }
-    ctx.restore();
     ctx.globalAlpha=1;
 
     // graticule
@@ -2371,20 +2634,15 @@ const cursor = (() => {
     for(let dec=-88;dec<=88;dec+=2){ const [sx,sy]=px(lam0,dec*Math.PI/180); dec===-88?ctx.moveTo(sx,sy):ctx.lineTo(sx,sy);}
     ctx.stroke(); ctx.globalAlpha=1;
 
-    // detections
+    // real recovery — 2019 BE5, found blind by the linker and matched to a known object
     for(const m of marks){
       const [sx,sy]=px(m.lam,m.phi);
       const pu = 0.5+0.5*Math.sin(tt*1.6+m.ph);
-      const col = m.kind==='rec'?COL.am:COL.vi;
       ctx.globalAlpha=0.16+0.16*pu;
-      ctx.fillStyle=col;
+      ctx.fillStyle=COL.am;
       ctx.beginPath(); ctx.arc(sx,sy,(5+pu*5)*D,0,6.2832); ctx.fill();
-      ctx.globalAlpha=1; ctx.fillStyle=col;
+      ctx.globalAlpha=1; ctx.fillStyle=COL.am;
       ctx.beginPath(); ctx.arc(sx,sy,1.9*D,0,6.2832); ctx.fill();
-      if(m.kind==='cand'){
-        ctx.strokeStyle=col; ctx.globalAlpha=.75; ctx.lineWidth=1*D;
-        ctx.beginPath(); ctx.arc(sx,sy,7*D,0,6.2832); ctx.stroke(); ctx.globalAlpha=1;
-      }
     }
 
     // labels
@@ -2416,10 +2674,11 @@ const cursor = (() => {
    ═══════════════════════════════════════════════════════════════════════ */
 (function marquee(){
   const el=$('#marq'); if(!el) return;
-  const items=['9.1 gigapixel focal plane','4.2 minute cadence','difference imaging · Alard–Lupton',
-    '3σ segmentation · deliberately inclusive','real / bogus · keep / ditch · short / long',
-    'tracklet linking across adjacent fields','9.4 second alert latency','no embargo · CC-BY-4.0',
-    'Cerro Tácana · 2 412 m'];
+  const items=['difference imaging · Alard–Lupton','3σ segmentation · deliberately inclusive',
+    '63×63 science / reference / difference triplets','real / bogus · keep / ditch · short / long',
+    'tracklet linking across adjacent fields','pretrained models · braai · ALeRCE · DeepStreaks',
+    'public ZTF archive · IRSA at NASA/IPAC','recoveries · candidates · verdicts · unchecked',
+    'zero novel discoveries claimed'];
   const make=()=>items.map(i=>`<span>${i}</span>`).join('');
   el.innerHTML = make()+make();
 })();
@@ -2468,7 +2727,10 @@ $('#sound').addEventListener('click', function(){
   // Only file:// is a problem. Served over http(s) the links just work.
   if(location.protocol !== 'file:') return;
 
-  const open = e=>{ e.preventDefault(); gate.hidden=false; document.body.style.overflow='hidden'; };
+  // Point "open anyway" at the link that was actually clicked, not a hardcoded page.
+  const open = function(e){ e.preventDefault(); const a=$('#fgAnyway');
+    if(a && this.getAttribute) a.href=this.getAttribute('href');
+    gate.hidden=false; document.body.style.overflow='hidden'; };
   // Gate EVERY link into ui/, not a hardcoded id list: both ui/ pages need http
   // (fetch() is blocked on file://), and an id list silently misses any tab added
   // later — which is exactly what happened when the Survey tab was added.

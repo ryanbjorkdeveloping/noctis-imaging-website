@@ -44,29 +44,29 @@
   function injectStyle() {
     const css = `
 #ztf-be5-banner {
-  position: absolute; bottom: 14px; left: 50%; transform: translateX(-50%);
+  position: fixed; bottom: 14px; left: 50%; transform: translateX(-50%);
   z-index: 1050;
-  background: rgba(11,14,22,0.92); color: #cfd7e6;
-  padding: 8px 14px; border-radius: 6px;
-  font: 12px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
-  border: 1px solid rgba(255,255,255,0.14);
+  background: var(--card-2, rgba(11,14,22,0.92)); color: var(--ink, #cfd7e6);
+  padding: 8px 14px; border-radius: 2px;
+  font: 12px/1.45 var(--ff-d, -apple-system, sans-serif);
+  border: 1px solid var(--line, rgba(255,255,255,0.14));
   white-space: nowrap; pointer-events: none; display: none;
 }
-#ztf-be5-banner b { color: #ff8c42; }
-#ztf-be5-banner .truth { color: #22d3ee; }
-#ztf-be5-banner .rx { color: #ffd166; }
+#ztf-be5-banner b { color: var(--am, #ff8c42); }
+#ztf-be5-banner .truth { color: var(--cy, #22d3ee); }
+#ztf-be5-banner .rx { color: var(--am, #ffd166); }
 #ztf-be5-toggle {
-  position: absolute; bottom: 60px; left: 14px; z-index: 1050;
-  background: rgba(11,14,22,0.92); color: #cfd7e6;
-  padding: 6px 12px; border-radius: 6px; cursor: pointer;
-  font: 12px/1 -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
-  border: 1px solid rgba(255,255,255,0.16);
+  position: fixed; bottom: 58px; left: 50%; transform: translateX(-50%); z-index: 1050;
+  background: var(--card-2, rgba(11,14,22,0.92)); color: var(--ink, #cfd7e6);
+  padding: 6px 12px; border-radius: 2px; cursor: pointer;
+  font: 11px/1 var(--ff-m, monospace); letter-spacing: .06em; text-transform: uppercase;
+  border: 1px solid var(--line, rgba(255,255,255,0.16));
   display: none; user-select: none;
 }
-#ztf-be5-toggle:hover { background: rgba(34,211,238,0.18); border-color: #22d3ee; color: #22d3ee; }
+#ztf-be5-toggle:hover { background: color-mix(in srgb, var(--cy, #22d3ee) 18%, transparent); border-color: var(--cy, #22d3ee); color: var(--cy, #22d3ee); }
 #ztf-be5-toggle .led {
   display: inline-block; width: 8px; height: 8px; border-radius: 50%;
-  background: #8ce99a; margin-right: 6px; vertical-align: middle;
+  background: var(--gr, #8ce99a); margin-right: 6px; vertical-align: middle;
 }
 #ztf-be5-toggle.off .led { background: #ff6b6b; }
 #ztf-tracks-canvas {
@@ -75,10 +75,10 @@
 }
 #ztf-tracks-tooltip {
   position: fixed; top: 0; left: 0; display: none;
-  background: rgba(11,14,22,0.94); color: #cfd7e6;
-  border: 1px solid rgba(255,255,255,0.18); border-radius: 6px;
+  background: var(--card-2, rgba(11,14,22,0.94)); color: var(--ink, #cfd7e6);
+  border: 1px solid var(--line, rgba(255,255,255,0.18)); border-radius: 2px;
   padding: 7px 10px; max-width: 380px;
-  font: 12px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  font: 12px/1.45 var(--ff-d, -apple-system, sans-serif);
   white-space: nowrap; pointer-events: none; z-index: 1100;
   box-shadow: 0 6px 18px rgba(0,0,0,0.45);
 }

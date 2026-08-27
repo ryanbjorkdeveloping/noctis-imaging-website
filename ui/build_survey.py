@@ -24,6 +24,7 @@ import json
 import os
 import sys
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import config  # noqa: F401,E402  LOAD-BEARING: before paths.py reaches ztfquery
@@ -66,7 +67,54 @@ def _category(d):
         return "candidate"
     if d["braai_pass"]:
         return "verdict"
+    # A catalogue-matched type IS a classification of a real source, and
+    # _exposure_class already counts n_typed as a "verdicts" exposure - without this
+    # an exposure could colour as verdicts on the map while every one of its rows
+    # said "no classification branch flagged this one".
+    if d["pathB_type"] or d["pathA_type"]:
+        return "verdict"
     return "none"
+
+
+def _realness(d):
+    """The real/bogus axis, computed in Python beside _category for the same reason.
+
+    THREE states, never two. "A branch never ran" is not a rejection, and the map must
+    not draw it as one - the same discipline novelty_status and pathB_matched already
+    follow. Returns (realness, by):
+
+      real        a model accepted it: braai passed the stamp, ALeRCE matched a
+                  catalogued object, or it linked into a track.
+      bogus       a model REJECTED it: braai scored the stamp and it failed, or the
+                  DeepStreaks cascade routed the streak stamp BOGUS / COSMIC_RAY.
+      unevaluated nothing that answers real-vs-bogus ever looked at it.
+
+    Deliberately NOT on this axis:
+      - SHORT_NEA_CANDIDATE. The cascade accepted it AS A STREAK, but per-detection
+        SHORT rows are dominated by artifacts until they link, so calling them "real"
+        would overstate exactly the claim this project refuses to make. _category
+        already carries them as "candidate" and the UI draws that as its own tier.
+      - LONG_SATELLITE. A satellite is a real object, just not an asteroid - a
+        rejection by the science question, not by a realness model.
+
+    `by` names the branch that decided, so the marker tooltip can say "braai rejected
+    this stamp" rather than the unqualified word "bogus".
+    """
+    if d["track_uid"]:
+        return "real", "linked into a track"
+    if d["braai_pass"]:
+        return "real", "braai passed the stamp"
+    if d["pathB_type"] or d["pathA_type"]:
+        # Note this can co-exist with a failed braai score. The catalogue match is the
+        # stronger evidence (braai's rb is unreliable on saturated stamps), and
+        # final_verdict already carries the "braai: low confidence real" caveat.
+        return "real", "matched a catalogued object"
+    if d["braai_p_real"] is not None and not d["braai_pass"]:
+        return "bogus", "braai rejected the stamp"
+    if d["streak_route"] in ("BOGUS", "COSMIC_RAY"):
+        return "bogus", "the streak cascade rejected it as " + (
+            "a cosmic ray" if d["streak_route"] == "COSMIC_RAY" else "not a real streak")
+    return "unevaluated", None
 
 
 def _exposure_class(row, has_recovery):
@@ -80,7 +128,17 @@ def _exposure_class(row, has_recovery):
 
 
 def _select_detections(con, eid):
-    """streak candidates + braai passers + track members + the top-N by SNR."""
+    """streak candidates + braai passers + TYPED sources + track members + top-N SNR.
+
+    The typed clause is not redundant with the top-N. classify.py identifies a source
+    by cross-matching a catalogued ALeRCE object, and that answer has nothing to do
+    with how bright the source is in THIS exposure - a securely identified variable
+    star sitting at rank 400 by SNR is exactly as real as one at rank 4. Before this
+    clause existed, 1601 detections carrying a real object identification were
+    computed, stored, and then silently dropped at export time, so the UI could not
+    show them at all. Every detection the pipeline considers a real, identified
+    object now reaches the browser.
+    """
     return con.execute(
         "SELECT d.*, m.track_uid, t.honesty_class"
         "  FROM detections d"
@@ -89,18 +147,23 @@ def _select_detections(con, eid):
         " WHERE d.exposure_id=:e AND ("
         "        d.streak_route IN ('SHORT_NEA_CANDIDATE','LONG_SATELLITE')"
         "     OR d.braai_pass=1 OR m.track_uid IS NOT NULL"
+        "     OR d.pathB_type IS NOT NULL OR d.pathA_type IS NOT NULL"
         "     OR d.row_id IN (SELECT row_id FROM detections WHERE exposure_id=:e"
         "                     ORDER BY snr DESC LIMIT :n))"
         " ORDER BY d.snr DESC", {"e": eid, "n": TOP_N_BY_SNR}).fetchall()
 
 
-def _det_json(d, thumb_rel):
+def _det_json(d, thumb_rel, thumb_channels=()):
+    realness, realness_by = _realness(d)
     return {
         "det_uid": d["det_uid"], "row_id": d["row_id"],
         "ra": _f(d["ra"]), "dec": _f(d["dec"]),
         "snr": _f(d["snr"], 2), "sign": d["sign"],
         "elongation": _f(d["elongation"], 3), "on_edge": bool(d["on_edge"]),
         "category": _category(d),
+        # the real/bogus axis, separate from category's honesty class
+        "realness": realness,
+        "realness_by": realness_by,
         "streak_route": d["streak_route"], "streak_pa": _f(d["streak_pa"], 2),
         # three literal words, never a bool. NULL = the branch never ran, which is
         # different again from 'unchecked' (it ran and the service was unreachable).
@@ -110,6 +173,16 @@ def _det_json(d, thumb_rel):
         "braai_p_real": _f(d["braai_p_real"], 4),
         "braai_pass": None if d["braai_p_real"] is None else bool(d["braai_pass"]),
         "braai_stamp_source": d["braai_stamp_source"],
+        # same three-state discipline as novelty_status above: NULL = the stationary
+        # branch never looked at this detection at all (streak-routed, or outside
+        # classify.py's snr/scope cut); false = it DID ask ALeRCE and there was
+        # genuinely no catalogued object there (the common, honest outcome for a
+        # random field — most background sources were never alerted on); true = a
+        # real match, and final_verdict below is populated. Collapsing false into
+        # "not run" (as the export did before this field existed) reads as "the
+        # pipeline never touched this row", which is false — it was asked and
+        # answered "nothing here".
+        "pathB_matched": None if d["pathB_matched"] is None else bool(d["pathB_matched"]),
         "type": d["pathB_type"] or d["pathA_type"],
         "type_path": d["type_path"],
         "type_calibrated": None if d["pathA_calibrated"] is None
@@ -117,6 +190,11 @@ def _det_json(d, thumb_rel):
         "final_verdict": d["final_verdict"],
         "track_uid": d["track_uid"],
         "thumb": thumb_rel,
+        # Which planes the stamp actually contains, left to right. NOT always three:
+        # a streaks_only harvest downloads only the difference, and ZTF's cached
+        # reference exists for most cells but not all. The drawer captions itself
+        # from this, so it can never claim a channel the image does not hold.
+        "thumb_channels": list(thumb_channels),
     }
 
 
@@ -142,15 +220,23 @@ def build(out_root=OUT_ROOT, limit=None, thumbs=True):
         exposures = exposures[:limit]
 
     index, n_thumbs, n_shown, n_total = [], 0, 0, 0
+    # {exposure_id: (channels, {row_id: rel})} — so a view row can carry the
+    # same cutout the exposure drill-down does, instead of the drawer going
+    # blank the moment a reader arrives from Candidates rather than the map.
+    thumb_index = {}
     for e in exposures:
         eid = e["exposure_id"]
         dets = _select_detections(con, eid)
+        thumb_map, channels = (_exposure_thumbs(e, dets, out_root)
+                               if thumbs else ({}, []))
+        if thumb_map:
+            thumb_index[eid] = (channels, thumb_map)
         rows = []
         for d in dets:
-            trel = _thumb_for(e, d, out_root) if thumbs else None
+            trel = thumb_map.get(d["row_id"])
             if trel:
                 n_thumbs += 1
-            rows.append(_det_json(d, trel))
+            rows.append(_det_json(d, trel, channels if trel else []))
         n_shown += len(rows)
         n_total += e["n_detections"]
 
@@ -194,7 +280,7 @@ def build(out_root=OUT_ROOT, limit=None, thumbs=True):
     _write(os.path.join(out_root, "tracks.json"),
            {"schema": SCHEMA, "built": built, "tracks": tracks})
 
-    views = _build_views(con, tracks)
+    views = _build_views(con, tracks, thumb_index)
     for name, payload in views.items():
         _write(os.path.join(out_root, "views", f"{name}.json"), payload)
 
@@ -277,31 +363,46 @@ def _dedupe_physical(rows):
     return list(best.values())
 
 
-def _build_views(con, tracks):
+def _build_views(con, tracks, thumb_index=None):
     """Cross-exposure questions a per-exposure shard cannot answer.
 
     Each is one query and one small file, fetched on demand. Adding a view later is
     one more query here - no schema change, no UI rework.
+
+    thumb_index is {exposure_id: (channels, {row_id: rel})}, built by the exposure
+    pass, so a view row carries the same cutout as its per-exposure twin.
     """
+    thumb_index = thumb_index or {}
     def det_rows(where, params=(), limit=None):
-        # quadrant_ambiguous travels WITH the detection: without it a card cannot warn
-        # that the exposure's (ccdid,qid) label is untrustworthy, and the caveat only
-        # surfaced once a reader drilled all the way into the exposure.
-        return [{
-            "det_uid": r["det_uid"], "exposure_id": r["exposure_id"],
-            "row_id": r["row_id"], "ra": _f(r["ra"]), "dec": _f(r["dec"]),
-            "snr": _f(r["snr"], 2), "ut_date": r["ut_date"],
-            "streak_route": r["streak_route"], "novelty_status": r["novelty_status"],
-            "nearest_known": r["nearest_known"] or None,
-            "braai_p_real": _f(r["braai_p_real"], 4),
-            "final_verdict": r["final_verdict"],
-            "science_filefracday": r["science_filefracday"],
-            "quadrant_ambiguous": bool(r["quadrant_ambiguous"]),
-        } for r in con.execute(
-            "SELECT d.*, e.ut_date, e.science_filefracday, e.quadrant_ambiguous"
+        # Built by _det_json, the SAME function the per-exposure shards use, so a row
+        # opened from a view and the same row opened from the map render an identical
+        # drawer. Duplicating the field list here is how the two drifted before: a view
+        # row had no `thumb`, so arriving via Candidates showed no cutout at all.
+        out = []
+        for r in con.execute(
+            # the track_members join is what lets _realness see a linked detection; a
+            # track member listed in top_snr would otherwise read "unevaluated"
+            "SELECT d.*, e.ut_date, e.science_filefracday, e.quadrant_ambiguous,"
+            "       m.track_uid, t.honesty_class"
             " FROM detections d JOIN exposures e USING(exposure_id)"
-            f" WHERE {where} ORDER BY d.snr DESC"
-            + ("" if limit is None else f" LIMIT {int(limit)}"), params)]
+            " LEFT JOIN track_members m"
+            "   ON m.exposure_id=d.exposure_id AND m.row_id=d.row_id"
+            " LEFT JOIN tracks t ON t.track_uid=m.track_uid"
+                f" WHERE {where} ORDER BY d.snr DESC"
+                + ("" if limit is None else f" LIMIT {int(limit)}"), params):
+            ch, tmap = thumb_index.get(r["exposure_id"], ((), {}))
+            trel = tmap.get(r["row_id"])
+            row = _det_json(r, trel, ch if trel else ())
+            row.update({
+                "exposure_id": r["exposure_id"], "ut_date": r["ut_date"],
+                "science_filefracday": r["science_filefracday"],
+                # quadrant_ambiguous travels WITH the detection: without it a card
+                # cannot warn that the exposure's (ccdid,qid) label is untrustworthy,
+                # and the caveat only surfaced once a reader drilled all the way in.
+                "quadrant_ambiguous": bool(r["quadrant_ambiguous"]),
+            })
+            out.append(row)
+        return out
 
     views = {}
     # SHORT-routed AND actually novelty-checked. A row whose SkyBoT lookup never
@@ -444,38 +545,97 @@ def _build_summary(con, tracks, index, n_shown, n_total, built, views):
 # ---------------------------------------------------------------- thumbnails
 
 
-def _thumb_for(exposure, det, out_root):
-    """Render one (3,63,63) cutout to thumbs/<exposure_id>/<row_id>.png.
+def _stamp_source(exposure):
+    """ExposureStamps for one exposure, or None if its difference is unresolvable.
 
-    Sharded by exposure_id because row_id is unique only WITHIN an exposure - a flat
-    namespace would collide across the survey. SCALE=1 (63x189, ~4 KB): at ~15k
-    exported detections that is ~60 MB rather than ~450 MB at the viewer's SCALE=3.
+    A `quadrant_ambiguous` legacy run carries a WRONG (ccdid, qid) label, so the strict
+    resolve finds nothing; ExposureStamps then identifies the frame by which footprint
+    actually CONTAINS the region centre this run recorded from its own diff's WCS (see
+    det_stamps.diff_by_footprint). That is a proof, not the relaxed glob that caused
+    the original bug - and when it cannot prove a unique frame it returns None, so the
+    drawer says "no cutout" rather than showing a different patch of sky.
     """
-    if not det["stamp_rel"] or not exposure["run_dir"]:
-        return None
-    src = os.path.join(exposure["run_dir"], det["stamp_rel"])
-    if not os.path.exists(src):
-        return None
-    rel = os.path.join("thumbs", str(exposure["exposure_id"]), f"{det['row_id']}.png")
-    dst = os.path.join(out_root, rel)
-    if os.path.exists(dst):
-        return rel
+    from det_stamps import ExposureStamps
     try:
-        import numpy as np
-        from PIL import Image
-        sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                                        "thumbs"))
-        from build_thumbs import normalize_channel, tint_panel
-        arr = np.load(src)
-        if arr.shape != (3, 63, 63):
-            return None
-        strip = np.concatenate([tint_panel(normalize_channel(arr[i]), i)
-                                for i in range(3)], axis=1)
-        os.makedirs(os.path.dirname(dst), exist_ok=True)
-        Image.fromarray(np.clip(strip * 255.0, 0, 255).astype(np.uint8)).save(dst)
-        return rel
+        src = ExposureStamps(exposure["science_filefracday"], exposure["field"],
+                             exposure["ccdid"], exposure["qid"],
+                             ra=exposure["ra_center"], dec=exposure["dec_center"])
     except Exception:
         return None
+    if not src.usable:
+        src.close()
+        return None
+    return src
+
+
+def _exposure_thumbs(exposure, dets, out_root):
+    """Render a stamp per detection for ONE exposure. -> ({row_id: rel}, channels).
+
+    Per EXPOSURE, not per detection, because the expensive part is opening the images
+    (a full fpack decompress of the difference) and every detection in the exposure
+    cuts from the same three planes. The channel list is likewise a property of the
+    exposure, so it is resolved once and handed to every row.
+
+    Resumable: an exposure whose PNGs are all already on disk never opens a FITS file
+    at all, so re-running the export after adding one night costs only that night.
+    """
+    eid = exposure["exposure_id"]
+    rel_dir = os.path.join("thumbs", str(eid))
+    abs_dir = os.path.join(out_root, rel_dir)
+    meta_path = os.path.join(abs_dir, "channels.json")
+
+    wanted = {d["row_id"]: os.path.join(rel_dir, f"{d['row_id']}.png") for d in dets}
+    if os.path.exists(meta_path):
+        try:
+            with open(meta_path) as f:
+                channels = json.load(f)["channels"]
+            have = {r: rel for r, rel in wanted.items()
+                    if os.path.exists(os.path.join(out_root, rel))}
+            if len(have) == len(wanted):
+                return have, channels
+        except (ValueError, KeyError, OSError):
+            pass
+
+    src = _stamp_source(exposure)
+    if src is None:
+        return {}, []
+
+    try:
+        import numpy as np  # noqa: F401  (imported for the PIL round-trip below)
+        from PIL import Image
+    except ImportError:
+        src.close()
+        return {}, []
+
+    os.makedirs(abs_dir, exist_ok=True)
+    out, channels = {}, src.channels
+    try:
+        for d in dets:
+            rel = wanted[d["row_id"]]
+            dst = os.path.join(out_root, rel)
+            if os.path.exists(dst):
+                out[d["row_id"]] = rel
+                continue
+            if d["ra"] is None or d["dec"] is None:
+                continue
+            try:
+                arr, got = src.stamp_rgb(d["ra"], d["dec"])
+            except Exception:
+                continue
+            if arr is None:
+                continue
+            if got != channels:
+                # a source near the edge of the reference footprint lost a plane; the
+                # strip would be a different width than the caption promises
+                continue
+            Image.fromarray(arr).save(dst, "PNG", optimize=True)
+            out[d["row_id"]] = rel
+    finally:
+        src.close()
+
+    if out:
+        _write(meta_path, {"channels": channels, "n": len(out)})
+    return out, channels
 
 
 def _now():

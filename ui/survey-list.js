@@ -56,6 +56,29 @@
   }
   window.__svyEmitDetection = emit;
 
+  // The same real/bogus axis the map draws, worded the same way. `realness_by` is
+  // shown verbatim so "bogus" is never left unqualified — in this store almost every
+  // bogus row is the streak cascade saying "not a real streak", which is a narrower
+  // claim than "not a real object".
+  var REAL_LABEL = { real: "REAL", bogus: "bogus", unevaluated: "not evaluated" };
+
+  /* The badge reads BOTH Python-computed fields. A SHORT streak candidate sits off the
+     real/bogus axis on purpose (see _realness) - but labelling it "not evaluated"
+     contradicts the row right beside it saying SHORT_NEA_CANDIDATE, because the
+     cascade did evaluate it, it just evaluated a different question. So when the axis
+     is silent and the category is not, the category speaks. */
+  function badge(d) {
+    var rn = d.realness || "unevaluated";
+    if (rn === "unevaluated" && (d.category === "candidate" || d.category === "recovery")) {
+      return { cls: d.category, text: d.category,
+        why: d.category === "recovery"
+          ? "linked into a track that matches a catalogued object"
+          : "the streak cascade accepted it as a streak — unconfirmed until it links" };
+    }
+    return { cls: rn, text: REAL_LABEL[rn] || rn,
+      why: d.realness_by || "no branch produced a real/bogus judgement" };
+  }
+
   function rowHtml(d) {
     var bits = [];
     if (d.snr !== null) bits.push("S/N " + num(d.snr, 1));
@@ -63,13 +86,27 @@
     if (d.novelty_status) bits.push(d.novelty_status === "unchecked"
       ? "novelty not checked" : "novelty: " + d.novelty_status);
     if (d.nearest_known) bits.push("near " + esc(d.nearest_known));
-    return '<div class="row" data-cat="' + esc(d.category) + '" data-uid="' +
-      esc(d.det_uid) + '">' +
+    var b = badge(d);
+    return '<div class="row" data-cat="' + esc(d.category) + '" data-real="' +
+      esc(d.realness || "unevaluated") + '" data-uid="' + esc(d.det_uid) + '">' +
       '<div class="row-top"><span class="row-id">' + esc(d.row_id) + "</span>" +
-      '<span class="cat" data-cat="' + esc(d.category) + '">' +
-      esc(CAT_LABEL[d.category] || d.category) + "</span></div>" +
+      '<span class="realness" data-real="' + esc(b.cls) + '" title="' + esc(b.why) +
+      '">' + esc(b.text) + "</span></div>" +
       '<div class="row-sub">' + esc(headline(d)) + "</div>" +
-      '<div class="row-sub">' + esc(bits.join(" · ")) + "</div></div>";
+      '<div class="row-sub"><span class="cat" data-cat="' + esc(d.category) + '">' +
+      esc(CAT_LABEL[d.category] || d.category) + "</span> " +
+      esc(bits.join(" · ")) + "</div></div>";
+  }
+
+  /* Real first, then candidates, then bogus, then unevaluated - within a tier still by
+     SNR (the export already orders by SNR desc). A reader opening an exposure with
+     1000 detections should not have to scroll past 900 rejections to find the four
+     the pipeline actually stands behind. */
+  var TIER = { real: 0, bogus: 2, unevaluated: 3 };
+  function tier(d) {
+    if (d.realness === "real") return 0;
+    if (d.category === "candidate" || d.category === "recovery") return 1;
+    return TIER[d.realness] === undefined ? 3 : TIER[d.realness];
   }
 
   function render(ev) {
@@ -101,7 +138,17 @@
       list.innerHTML = '<div class="empty">No showable detections in this exposure.</div>';
       return;
     }
-    var html = dets.map(rowHtml).join("");
+    var ordered = dets.slice().sort(function (a, b) {
+      var t = tier(a) - tier(b);
+      return t !== 0 ? t : (b.snr || 0) - (a.snr || 0);
+    });
+    var counts = { real: 0, bogus: 0, unevaluated: 0 };
+    dets.forEach(function (d) {
+      if (counts[d.realness] !== undefined) counts[d.realness]++;
+    });
+    var html = '<div class="tally"><b>' + counts.real + " real</b> · " +
+      counts.bogus + " bogus · " + counts.unevaluated + " not evaluated</div>" +
+      ordered.map(rowHtml).join("");
     if (t.shown < t.total) {
       html += '<div class="truncnote">Showing ' + t.shown.toLocaleString() + " of " +
         t.total.toLocaleString() + " detections — the rest scored below every " +

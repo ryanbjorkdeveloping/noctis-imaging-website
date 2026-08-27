@@ -127,6 +127,10 @@ html[data-theme="plate"] .scan{opacity:.14;mix-blend-mode:multiply}
 .brand svg{width:22px;height:22px;overflow:visible}
 .brand .b-cell{fill:none;stroke:var(--cy);stroke-width:1.3}
 .brand .b-dot{fill:var(--am)}
+/* the homepage "array" glyph — same mark, so every page's brand reads identically */
+.brand .b-r{fill:none;stroke:var(--cy);stroke-width:1.3}
+.brand .b-c{fill:var(--am)}
+.brand .b-x{stroke:var(--cy);stroke-width:1.3}
 .brand-txt{font-family:var(--ff-m);font-size:11px;letter-spacing:.28em;text-transform:uppercase;line-height:1}
 .brand-txt small{display:block;font-size:8.5px;letter-spacing:.2em;color:var(--ink-3);margin-top:3px}
 .nav-links{display:flex;gap:2px;margin-left:auto}
@@ -175,11 +179,10 @@ html[data-theme="plate"] .scan{opacity:.14;mix-blend-mode:multiply}
 .btn-i:hover{border-color:var(--cy);color:var(--cy);background:color-mix(in srgb,var(--cy) 8%,transparent)}
 .btn-i svg{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:1.4;stroke-linecap:round}
 
-/* Symmetric with the showcase pages: below 900px drop only the CURRENT page's
-   own tab and keep the cross-page ones, so navigation never disappears. */
+/* Which tabs survive which width is decided ONCE, in ../site-nav.css, so the
+   header is identical on every page that carries it. Only spacing lives here. */
 @media (max-width:900px){
   .nav-links{display:flex;margin-left:auto}
-  .nav-links .tab[href="cells.html"]{display:none}
   .tab-app{margin-left:0}
   .nav-links a{padding:7px 9px}
 }
@@ -323,17 +326,37 @@ section[id]{scroll-margin-top:86px}
 @media (max-width:560px){.cards,.cards.wide{grid-template-columns:1fr}}
 .card{
   border:1px solid var(--line);background:var(--card);
-  padding:14px 15px 13px;display:flex;flex-direction:column;gap:10px;
   position:relative;overflow:hidden;text-align:left;width:100%;
   transition:border-color .35s,background .35s,transform .35s var(--e-out);
 }
+.card-body{padding:14px 15px 13px;display:flex;flex-direction:column;gap:10px}
+
+/* ── the difference-image thumbnail every cell card carries ─────────────── */
+.cell-thumb{
+  position:relative;width:100%;overflow:hidden;background:#000;
+  border-bottom:1px solid var(--line);aspect-ratio:1021/1024;
+}
+.cell-thumb-l{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;image-rendering:pixelated}
+.cell-thumb-ov{mix-blend-mode:screen}
+.cell-thumb-tag{
+  position:absolute;right:6px;bottom:6px;font-family:var(--ff-m);font-size:8px;
+  letter-spacing:.14em;text-transform:uppercase;color:var(--ink);
+  background:color-mix(in srgb,var(--bg) 70%,transparent);border:1px solid var(--line);
+  padding:2px 6px;
+}
+.cell-thumb-empty{
+  aspect-ratio:1021/1024;display:flex;align-items:center;justify-content:flex-start;gap:8px;
+  padding:16px;text-align:left;color:var(--ink-3);font-size:11.5px;line-height:1.5;
+  background:color-mix(in srgb,var(--bg-2) 60%,transparent);border-bottom:1px solid var(--line);
+}
+.cell-thumb-empty .m{color:var(--am);flex:0 0 auto;font-family:var(--ff-m);font-size:13px}
 .card::after{
   content:'';position:absolute;left:0;bottom:0;width:100%;height:1px;background:var(--cy);
   transform:scaleX(0);transform-origin:0 50%;transition:transform .6s var(--e-out);
 }
-button.card{cursor:pointer}
-button.card:hover{border-color:color-mix(in srgb,var(--cy) 55%,var(--line));transform:translateY(-2px)}
-button.card:hover::after{transform:scaleX(1)}
+a.card,button.card{cursor:pointer}
+a.card:hover,button.card:hover{border-color:color-mix(in srgb,var(--cy) 55%,var(--line));transform:translateY(-2px)}
+a.card:hover::after,button.card:hover::after{transform:scaleX(1)}
 .card-h{display:flex;justify-content:space-between;align-items:baseline;gap:10px}
 .card-t{
   font-family:var(--ff-m);font-size:12.5px;letter-spacing:.02em;color:var(--ink);
@@ -362,7 +385,7 @@ button.card:hover::after{transform:scaleX(1)}
   color:var(--ink-3);border-top:1px solid var(--line-2);padding-top:9px;margin-top:auto;
   display:flex;justify-content:space-between;gap:10px;align-items:center;
 }
-button.card:hover .card-foot{color:var(--cy)}
+a.card:hover .card-foot,button.card:hover .card-foot{color:var(--cy)}
 
 /* ── badges: class, novelty, branch state ───────────────────────────────── */
 .badge{
@@ -425,6 +448,8 @@ button.card:hover .card-foot{color:var(--cy)}
 }
 .hint{color:var(--ink-3);font-size:13px;line-height:1.6;max-width:80ch}
 .hint b{color:var(--ink-2);font-weight:400;font-family:var(--ff-m);font-size:12px}
+.hint a{color:var(--cy);text-decoration:underline;text-underline-offset:2px;transition:color .3s}
+.hint a:hover{color:var(--ink)}
 
 /* ── epoch timeline: cards positioned by obsjd, lanes to avoid overlap ─── */
 .tl-wrap{
@@ -470,27 +495,30 @@ button.card:hover .card-foot{color:var(--cy)}
 .tbl-scroll{overflow-x:auto;border:1px solid var(--line-2)}
 
 /* ═════════ FOOTER ═════════ */
+/* Same footer design as the showcase pages (see showcase/about.html) — one
+   visual system across the whole site: 4-column grid, large wordmark, the
+   same type scale and rhythm. Only the column CONTENT differs per page. */
 footer{
   border-top:1px solid var(--line);margin-top:clamp(40px,6vw,80px);
-  padding-block:clamp(28px,4vw,52px) 26px;
+  padding-block:clamp(34px,5vw,64px) 30px;
   background:color-mix(in srgb,var(--bg) 88%,transparent);
 }
-.foot-grid{display:grid;grid-template-columns:minmax(0,1.5fr) repeat(2,minmax(0,.8fr));gap:clamp(18px,3vw,44px)}
+.foot-grid{display:grid;grid-template-columns:minmax(0,1.4fr) repeat(3,minmax(0,.8fr));gap:clamp(20px,3vw,48px)}
 @media (max-width:860px){.foot-grid{grid-template-columns:1fr 1fr}}
-.foot-grid h5{font-family:var(--ff-m);font-size:9px;letter-spacing:.24em;text-transform:uppercase;color:var(--ink-3);margin-bottom:13px}
+.foot-grid h5{font-family:var(--ff-m);font-size:9px;letter-spacing:.24em;text-transform:uppercase;color:var(--ink-3);margin-bottom:14px}
 .foot-grid li{margin-bottom:8px}
-.foot-grid li a{font-size:13.5px;color:var(--ink-2);transition:color .3s}
+.foot-grid li a{font-size:13.5px;color:var(--ink-2);transition:color .3s;position:relative}
 .foot-grid li a:hover{color:var(--cy)}
-.foot-mark{font-size:clamp(24px,3.4vw,44px);line-height:.92;letter-spacing:-.035em;font-variation-settings:'wght' 700,'wdth' 82}
+.foot-mark{font-size:clamp(30px,4.4vw,60px);line-height:.9;letter-spacing:-.04em;font-variation-settings:'wght' 700,'wdth' 80}
 .foot-mark small{
-  display:block;font-size:10.5px;letter-spacing:.22em;color:var(--ink-3);margin-top:13px;
+  display:block;font-size:11px;letter-spacing:.24em;color:var(--ink-3);margin-top:14px;
   font-family:var(--ff-m);font-variation-settings:'wght' 400,'wdth' 100;text-transform:uppercase;line-height:1.7;
 }
 .foot-note{margin-top:16px;color:var(--ink-2);font-size:13px;line-height:1.6;max-width:60ch}
 .foot-note strong{color:var(--ink);font-variation-settings:'wght' 600}
 .foot-bot{
   display:flex;justify-content:space-between;gap:18px;flex-wrap:wrap;
-  margin-top:clamp(26px,4vw,48px);padding-top:18px;border-top:1px solid var(--line-2);
+  margin-top:clamp(34px,5vw,64px);padding-top:20px;border-top:1px solid var(--line-2);
   font-family:var(--ff-m);font-size:9.5px;letter-spacing:.16em;text-transform:uppercase;color:var(--ink-3);
 }
 
@@ -535,8 +563,11 @@ footer{
 .stk-view{
   position:relative;overflow:hidden;margin:14px 0 0;
   /* aspect-ratio is set inline from the baked grid; the cap keeps a tall
-     quadrant from pushing the controls off-screen */
-  max-height:min(74vh,760px);max-width:100%;
+     quadrant from pushing the controls off-screen. Now used ONLY by the
+     dedicated cell-viewer.html page (cell.html embeds a link, not the
+     viewer itself), so this can afford to be much taller — full-page,
+     not a panel squeezed next to other information. */
+  max-height:min(88vh,1500px);max-width:100%;
   border:1px solid var(--line);border-radius:4px;
   background:#000;cursor:grab;touch-action:none;
 }
@@ -604,3 +635,8 @@ footer{
   .stk-view{max-height:min(56vh,440px)}
   .stk-label{font-size:10.5px}
 }
+
+/* Detection rows open the shared cutout drawer (survey-detail.js) — say so. */
+.dettable tbody tr { cursor: pointer; }
+.dettable tbody tr:hover { background: color-mix(in srgb, var(--cy) 9%, transparent); }
+.dettable tbody tr:focus-visible { outline: 1px solid var(--cy); outline-offset: -1px; }

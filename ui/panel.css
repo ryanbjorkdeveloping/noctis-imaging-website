@@ -4,7 +4,7 @@
 .ztf-panel-overlay,
 .ztf-panel-drawer {
   position: fixed;
-  z-index: 1500;            /* above the foundation header (#header uses 1000) */
+  z-index: 1500;            /* above the nav (1200) and every floating panel (1000-1450) */
   top: 0;
   height: 100vh;
 }
@@ -32,11 +32,11 @@
   right: 0;
   width: 360px;
   max-width: 92vw;                 /* don't overflow on tiny screens */
-  background: #0b0e16;             /* matches foundation #0b0e16 */
-  color: #cfd7e6;
-  font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  background: var(--bg);             /* matches foundation var(--bg) */
+  color: var(--ink);
+  font: 14px/1.5 var(--ff-d);
   box-shadow: -4px 0 24px rgba(0, 0, 0, 0.5);
-  border-left: 1px solid rgba(255, 255, 255, 0.08);
+  border-left: 1px solid var(--line);
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -53,30 +53,30 @@
   align-items: flex-start;
   gap: 10px;
   padding: 12px 14px 10px 14px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  border-bottom: 1px solid color-mix(in srgb, var(--ink) 6%, transparent);
   flex: 0 0 auto;
 }
 .ztf-panel-banner {
   flex: 1 1 auto;
   font-size: 11px;
   line-height: 1.45;
-  color: #8b95a7;                  /* muted, matches #header .honest */
+  color: var(--ink-2);                  /* muted, matches #hbar */
   margin: 0;
 }
 .ztf-panel-banner b {
-  color: #ffd166;                  /* accent, matches header */
+  color: var(--am);                  /* accent, matches header */
   font-weight: 600;
 }
 .ztf-panel-close {
   flex: 0 0 auto;
   appearance: none;
   background: transparent;
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  color: #cfd7e6;
+  border: 1px solid var(--line);
+  color: var(--ink);
   width: 28px;
   height: 28px;
-  border-radius: 6px;
-  font: 16px/1 -apple-system, system-ui, sans-serif;
+  border-radius: 2px;
+  font: 16px/1 var(--ff-d);
   cursor: pointer;
   display: flex;
   align-items: center;
@@ -84,8 +84,8 @@
   transition: background 120ms, border-color 120ms;
 }
 .ztf-panel-close:hover {
-  background: rgba(255, 209, 102, 0.12);
-  border-color: #ffd166;
+  background: color-mix(in srgb, var(--am) 12%, transparent);
+  border-color: var(--am);
 }
 
 /* Scrollable body. */
@@ -100,9 +100,9 @@
 .ztf-panel-thumb-wrap {
   width: 100%;
   margin-bottom: 12px;
-  background: #050709;
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  border-radius: 6px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 2px;
   overflow: hidden;
   display: flex;
   justify-content: center;
@@ -117,11 +117,11 @@
 .ztf-panel-channels {
   display: flex;
   font-size: 10px;
-  color: #8b95a7;
+  color: var(--ink-2);
   justify-content: space-around;
   margin-top: -8px;
   margin-bottom: 14px;
-  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  font-family: var(--ff-m);
 }
 .ztf-panel-channels span b { font-weight: 600; }
 .ztf-panel-channels .ztf-panel-c-sci b    { color: #6b9bff; }  /* blue */
@@ -134,8 +134,8 @@
   font-size: 10px;
   letter-spacing: 0.08em;
   text-transform: uppercase;
-  color: #6b7585;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+  color: var(--ink-3);
+  border-bottom: 1px solid var(--line-2);
   padding-bottom: 4px;
 }
 
@@ -150,24 +150,24 @@
 .ztf-panel-dl dd {
   margin: 0;
   padding: 3px 0;
-  border-bottom: 1px dotted rgba(255, 255, 255, 0.04);
+  border-bottom: 1px dotted var(--line-2);
   word-break: break-word;
 }
 .ztf-panel-dl dt {
-  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  font-family: var(--ff-m);
   font-size: 12px;
-  color: #8b95a7;
+  color: var(--ink-2);
 }
 .ztf-panel-dl dd {
   font-size: 13px;
-  color: #e6ebf5;
+  color: var(--ink);
 }
-.ztf-panel-dl dd.ztf-panel-bool-true  { color: #8ce99a; }
+.ztf-panel-dl dd.ztf-panel-bool-true  { color: var(--gr); }
 .ztf-panel-dl dd.ztf-panel-bool-false { color: #ff6b6b; }
 .ztf-panel-dl dd.ztf-panel-verdict-bogus     { color: #ff6b6b; }
-.ztf-panel-dl dd.ztf-panel-verdict-uncertain { color: #ffd166; }
-.ztf-panel-dl dd.ztf-panel-verdict-real     { color: #8ce99a; }
-.ztf-panel-dl dd.ztf-panel-na { color: #6b7585; font-style: italic; }
+.ztf-panel-dl dd.ztf-panel-verdict-uncertain { color: var(--am); }
+.ztf-panel-dl dd.ztf-panel-verdict-real     { color: var(--gr); }
+.ztf-panel-dl dd.ztf-panel-na { color: var(--ink-3); font-style: italic; }
 
 /* Missing-thumbnail stub. */
 .ztf-panel-thumb-missing {
@@ -176,11 +176,11 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  color: #6b7585;
+  color: var(--ink-3);
   font-size: 12px;
-  background: #050709;
-  border: 1px dashed rgba(255, 255, 255, 0.10);
-  border-radius: 6px;
+  background: var(--bg);
+  border: 1px dashed var(--line);
+  border-radius: 2px;
   margin-bottom: 14px;
 }
 
@@ -192,13 +192,13 @@
   align-items: center;
   justify-content: center;
   text-align: center;
-  color: #6b7585;
+  color: var(--ink-3);
   padding: 24px;
   gap: 10px;
 }
 .ztf-panel-empty .ztf-panel-empty-icon {
   font-size: 28px;
-  color: #ffd166;
+  color: var(--am);
 }
 .ztf-panel-empty .ztf-panel-empty-text {
   font-size: 13px;
@@ -213,7 +213,7 @@
   font-size: 12px;
   background: rgba(255, 107, 107, 0.08);
   border: 1px solid rgba(255, 107, 107, 0.2);
-  border-radius: 6px;
+  border-radius: 2px;
   margin-bottom: 14px;
 }
 .ztf-panel-hidden { display: none !important; }

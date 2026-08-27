@@ -27,7 +27,12 @@
     none: "Detected and measured. No classification branch flagged this one."
   };
 
-  var drawer, thumbEl, bodyEl, titleEl;
+  /* Both pages that open this drawer live in ui/, so one relative prefix serves
+     both. Exposed as a global override for any future page at a different depth. */
+  var THUMB_BASE = window.__svyThumbBase || "data/survey/";
+
+  var drawer, thumbEl, figEl, capEl, noStampEl, bodyEl, titleEl;
+  var openedAt = 0;
 
   function esc(s) {
     return String(s === null || s === undefined ? "" : s)
@@ -46,12 +51,17 @@
       '<button id="svy-close" aria-label="Close">&times;</button>' +
       '<h3 id="svy-title"></h3>' +
       '<div id="svy-banner"></div>' +
-      '<img id="svy-thumb" alt="science / reference / difference cutouts">' +
-      '<div class="chan">left to right: science · reference · difference ' +
-      "(63×63 px each)</div>" +
+      '<figure id="svy-fig"><img id="svy-thumb" alt="cutout stamps around this ' +
+      'detection"><figcaption class="chan"></figcaption>' +
+      '<div class="chan-note">63×63 px each, cut on this detection\'s sky ' +
+      'position. Same scale in every panel.</div></figure>' +
+      '<div id="svy-nostamp" class="banner"></div>' +
       '<div id="svy-body"></div>';
     document.body.appendChild(drawer);
     thumbEl = drawer.querySelector("#svy-thumb");
+    figEl = drawer.querySelector("#svy-fig");
+    capEl = drawer.querySelector("#svy-fig .chan");
+    noStampEl = drawer.querySelector("#svy-nostamp");
     bodyEl = drawer.querySelector("#svy-body");
     titleEl = drawer.querySelector("#svy-title");
 
@@ -60,6 +70,13 @@
       if (e.key === "Escape") close();
     });
     document.addEventListener("click", function (e) {
+      // The click that OPENS the drawer must not also close it. That was invisible
+      // while the only emitter was a .row element, but a click on a detection marker
+      // lands on the Aladin canvas, which is "outside" by every test here — the
+      // drawer opened on mousedown and shut again on the matching click. Ignore
+      // document clicks for a moment after an open instead of whitelisting the
+      // canvas, so clicking empty sky still dismisses.
+      if (Date.now() - openedAt < 350) return;
       if (drawer.classList.contains("open") && !drawer.contains(e.target) &&
         !e.target.closest(".row")) close();
     });
@@ -89,6 +106,55 @@
       "which is not a discovery";
   }
 
+  /* Channel captions. The strip is NOT always three panels: a streaks_only harvest
+     downloads only the difference, and ZTF's cached reference exists for most cells
+     but not all — so the caption is generated from the channel list the exporter
+     recorded for that image, never assumed. Claiming a "science · reference ·
+     difference" triplet over a two-panel image would be the caption lying about the
+     pixels, which is the one thing this page must not do. */
+  var CHAN_NAME = {
+    sci: ["science", "this night"],
+    ref: ["reference", "ZTF's deep co-add"],
+    diff: ["difference", "what changed"]
+  };
+  var CHAN_LONG = {
+    sci: "science frame from the night this detection was made",
+    ref: "ZTF's deep reference co-add of the same sky",
+    diff: "difference: amber where flux appeared, cyan where it faded"
+  };
+
+  function setThumb(thumb, channels) {
+    if (!thumb) {
+      figEl.style.display = "none";
+      thumbEl.removeAttribute("src");
+      /* Say WHY there is no picture. The only exposures that cannot produce one are
+         the legacy `quadrant_ambiguous` runs, whose (ccdid, qid) label predates the
+         resolve_local fix — no file on disk can be identified as theirs, and a
+         relaxed match would show a DIFFERENT quadrant, i.e. a different patch of
+         sky, with nothing on screen to reveal the substitution. Blank silence would
+         read as "the pipeline never looked". */
+      noStampEl.style.display = "";
+      noStampEl.textContent = "No cutout for this detection — its exposure's " +
+        "images could not be identified on disk (a legacy run with an untrustworthy " +
+        "quadrant label). The measurement below is still this detection's own.";
+      return;
+    }
+    noStampEl.style.display = "none";
+    figEl.style.display = "";
+    thumbEl.src = THUMB_BASE + thumb;
+    var ch = (channels && channels.length) ? channels : ["diff"];
+    // one caption cell per panel, on a grid of the same column count, so a label sits
+    // under the panel it names instead of a run-on list the reader has to count off
+    capEl.style.gridTemplateColumns = "repeat(" + ch.length + ", 1fr)";
+    capEl.innerHTML = ch.map(function (c) {
+      var n = CHAN_NAME[c] || [c, ""];
+      return "<span><b>" + esc(n[0]) + "</b>" +
+        (n[1] ? "<i>" + esc(n[1]) + "</i>" : "") + "</span>";
+    }).join("");
+    thumbEl.alt = ch.map(function (c) { return CHAN_LONG[c] || c; }).join("; ") +
+      ". 63 by 63 pixels each, centred on this detection's sky position.";
+  }
+
   function render(ev) {
     var det = ev.detail.detection || ev.detail;
     var ex = ev.detail.exposure;
@@ -96,20 +162,34 @@
 
     titleEl.textContent = det.row_id || ev.detail.row_id || "detection";
     var cat = det.category || "none";
+    /* The real/bogus verdict leads, because that is the first question a reader has
+       and the map now encodes it in the marker shape. It is stated WITH the branch
+       that decided: "bogus" alone would read as "not a real object", when almost
+       every bogus row here is only the streak cascade saying "not a real streak". */
+    var rn = det.realness || "unevaluated";
+    var head = {
+      real: ["REAL", "A model accepted this detection"],
+      bogus: ["bogus", "A model rejected this detection"],
+      unevaluated: ["not evaluated", "No real/bogus branch ever looked at this detection"]
+    }[rn];
+    var why = det.realness_by;
+    // the axis is deliberately silent on streak candidates; the category is not
+    if (rn === "unevaluated" && (cat === "candidate" || cat === "recovery")) {
+      head = [cat, cat === "recovery"
+        ? "Linked into a track that matches a catalogued object"
+        : "The streak cascade accepted this as a streak"];
+      why = cat === "recovery" ? null : "unconfirmed until it links into a track";
+    }
     drawer.querySelector("#svy-banner").innerHTML =
+      '<div class="verdict-head" data-real="' + esc(rn) + '">' +
+      '<span class="realness" data-real="' + esc(head[0] === "REAL" ? "real" : head[0]) +
+      '">' + esc(head[0]) + "</span><span>" + esc(head[1]) +
+      (why ? " — " + esc(why) : "") + "</span></div>" +
       '<div class="banner" data-cat="' + esc(cat) + '">' + esc(BANNER[cat] || "") +
       "</div>";
 
-    var thumb = det.thumb || ev.detail.thumb;
-    if (thumb) {
-      thumbEl.src = "data/survey/" + thumb;
-      thumbEl.style.display = "";
-      thumbEl.nextElementSibling.style.display = "";
-    } else {
-      thumbEl.removeAttribute("src");
-      thumbEl.style.display = "none";
-      thumbEl.nextElementSibling.style.display = "none";
-    }
+    setThumb(det.thumb || ev.detail.thumb,
+             det.thumb_channels || ev.detail.thumb_channels);
 
     var html = '<div class="svy-sec">Measured</div>' + dl([
       ["RA / Dec", num(det.ra, 5) + " , " + num(det.dec, 5)],
@@ -162,6 +242,7 @@
 
     bodyEl.innerHTML = html;
     drawer.classList.add("open");
+    openedAt = Date.now();
   }
 
   window.addEventListener("ztf:detection-click", render);

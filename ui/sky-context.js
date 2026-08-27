@@ -104,11 +104,13 @@
       }
     });
 
+    // Default COLLAPSED, same rationale as ui/nearby.js — a clean first paint;
+    // an explicit "0" (the user reopened it before) un-collapses.
     try {
-      if (localStorage.getItem("ztf-sky-collapsed") === "1") {
-        applyCollapsed(true);
-      }
-    } catch (_) { /* localStorage may be blocked; ignore */ }
+      applyCollapsed(localStorage.getItem("ztf-sky-collapsed") !== "0");
+    } catch (_) {
+      applyCollapsed(true);
+    }
   }
 
   function applyCollapsed(c) {

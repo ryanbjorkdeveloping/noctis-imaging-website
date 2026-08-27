@@ -1,0 +1,1339 @@
+<!doctype html>
+<html lang="en" data-theme="night">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Satellites &mdash; NOCTIS ARRAY</title>
+<meta name="description" content="Why satellite trails look like fast asteroids in a difference image, what actually separates a short streak from a long one, and why this pipeline refuses to link satellite-routed streaks into tracks — a real honesty constraint, explained through a fictional observatory.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,100..900&family=JetBrains+Mono:wght@200;400;700&display=swap" rel="stylesheet">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><circle cx='16' cy='16' r='13' fill='none' stroke='%237ae2ff' stroke-width='1.5'/><circle cx='16' cy='16' r='2.5' fill='%23ff8a3d'/><path d='M16 1v6M16 25v6M1 16h6M25 16h6' stroke='%237ae2ff' stroke-width='1.5'/></svg>">
+
+<style>
+/* ═══════════════════════════════════════════════════════════════
+   NOCTIS ARRAY — design tokens
+   Identical to index.html. This page is standalone by design:
+   two files, one system, no shared stylesheet to go stale.
+     night  → operations console, deep-space dark
+     plate  → photographic glass-plate negative, warm paper archive
+   ═══════════════════════════════════════════════════════════════ */
+:root{
+  --bg:#04060c;
+  --bg-2:#080d18;
+  --ink:#e8edf8;
+  --ink-2:#96a1bb;
+  --ink-3:#59647e;
+  --line:rgba(160,185,235,.16);
+  --line-2:rgba(160,185,235,.075);
+  --cy:#7ae2ff;
+  --am:#ff8a3d;
+  --vi:#a68bfa;
+  --gr:#5ff2b4;
+  --card:rgba(11,17,30,.58);
+  --card-2:rgba(11,17,30,.86);
+  --shadow:0 30px 80px -30px rgba(0,0,0,.9);
+  --canvas-op:1;
+  --scrim:rgba(4,6,12,.72);
+  --sel:rgba(122,226,255,.28);
+
+  --ff-d:'Archivo','Helvetica Neue',Arial,sans-serif;
+  --ff-m:'JetBrains Mono',ui-monospace,SFMono-Regular,Menlo,monospace;
+
+  --gut:clamp(18px,4.2vw,72px);
+  --maxw:1480px;
+  --e-out:cubic-bezier(.16,1,.3,1);
+  --e-io:cubic-bezier(.76,0,.24,1);
+}
+html[data-theme="plate"]{
+  --bg:#e9e3d6;
+  --bg-2:#ded6c5;
+  --ink:#14120c;
+  --ink-2:#453f2f;
+  --ink-3:#5f5847;   /* the plate base is bright — ink-3 has to carry real weight */
+  --line:rgba(30,26,14,.22);
+  --line-2:rgba(30,26,14,.1);
+  --cy:#0e6b7d;
+  --am:#a8410c;
+  --vi:#59379c;
+  --gr:#1d6b46;
+  --card:rgba(246,242,232,.72);
+  --card-2:rgba(246,242,232,.93);
+  --shadow:0 30px 70px -34px rgba(60,48,20,.5);
+  --scrim:rgba(233,227,214,.74);
+  --sel:rgba(14,107,125,.22);
+}
+
+*,*::before,*::after{box-sizing:border-box}
+html,body{margin:0;padding:0}
+html{
+  -webkit-text-size-adjust:100%;
+  scroll-behavior:auto;
+  overflow-x:hidden;
+}
+body{
+  color:var(--ink);
+  font-family:var(--ff-d);
+  font-variation-settings:'wdth' 100,'wght' 400;
+  font-size:16px;
+  line-height:1.55;
+  overflow-x:clip;
+  -webkit-font-smoothing:antialiased;
+  text-rendering:optimizeLegibility;
+  transition:background .5s var(--e-out),color .5s var(--e-out);
+  /* Ambient bed. If about-sky.js never loads, the page still has a sky.
+     If it does, its canvas paints over this. */
+  background:
+    radial-gradient(1100px 680px at 72% 18%,color-mix(in srgb,var(--vi) 13%,transparent),transparent 62%),
+    radial-gradient(860px 620px at 16% 74%,color-mix(in srgb,var(--cy) 10%,transparent),transparent 60%),
+    var(--bg);
+  background-attachment:fixed;
+}
+::selection{background:var(--sel);color:var(--ink)}
+img,svg,canvas{display:block;max-width:100%}
+a{color:inherit;text-decoration:none}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
+h1,h2,h3,h4,h5,p,figure,figcaption,dl,dd{margin:0}
+ul,ol{margin:0;padding:0;list-style:none}
+:focus-visible{outline:2px solid var(--cy);outline-offset:3px}
+
+/* ── utility type ───────────────────────────────────────────── */
+.mono{font-family:var(--ff-m);font-weight:400;letter-spacing:.08em;text-transform:uppercase}
+.tag{
+  font-family:var(--ff-m);font-size:10.5px;letter-spacing:.22em;text-transform:uppercase;
+  color:var(--ink-3);
+}
+.rule{height:1px;background:var(--line);width:100%}
+.wrap{width:100%;max-width:var(--maxw);margin-inline:auto;padding-inline:var(--gut)}
+.skip{
+  position:absolute;left:-9999px;top:0;z-index:130;
+  font-family:var(--ff-m);font-size:10px;letter-spacing:.2em;text-transform:uppercase;
+  background:var(--bg);border:1px solid var(--cy);color:var(--cy);padding:12px 18px;
+}
+.skip:focus{left:var(--gut);top:12px}
+
+/* ═════════ PROCEDURAL SKY (owned by about-sky.js) ═════════ */
+#about-sky{
+  position:fixed;inset:0;width:100%;height:100%;
+  z-index:0;pointer-events:none;
+  opacity:var(--canvas-op);
+  transition:opacity .6s var(--e-out);
+}
+
+/* film grain + CCD scanlines, composited over everything */
+.overlay-fx{position:fixed;inset:0;z-index:6;pointer-events:none;mix-blend-mode:overlay;opacity:.5}
+.overlay-fx::after{
+  content:'';position:absolute;inset:-50%;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)' opacity='.5'/%3E%3C/svg%3E");
+  animation:grainShift 6s steps(6) infinite;
+}
+@keyframes grainShift{
+  0%{transform:translate(0,0)}16%{transform:translate(-3%,2%)}33%{transform:translate(2%,-3%)}
+  50%{transform:translate(-2%,-2%)}66%{transform:translate(3%,1%)}83%{transform:translate(-1%,3%)}100%{transform:translate(0,0)}
+}
+.scan{
+  position:fixed;inset:0;z-index:5;pointer-events:none;opacity:.35;
+  background:repeating-linear-gradient(to bottom,rgba(255,255,255,.035) 0 1px,transparent 1px 3px);
+  mix-blend-mode:soft-light;
+}
+html[data-theme="plate"] .overlay-fx{mix-blend-mode:multiply;opacity:.34}
+html[data-theme="plate"] .scan{opacity:.16;mix-blend-mode:multiply}
+
+/* ═════════ CUSTOM CURSOR ═════════ */
+.cur,.cur-dot{position:fixed;top:0;left:0;z-index:60;pointer-events:none;will-change:transform}
+.cur{
+  width:38px;height:38px;margin:-19px 0 0 -19px;
+  border:1px solid var(--cy);border-radius:50%;
+  opacity:.75;
+  transition:width .3s var(--e-out),height .3s var(--e-out),margin .3s var(--e-out),
+             opacity .3s,border-color .3s;
+}
+.cur::before,.cur::after{content:'';position:absolute;background:var(--cy);opacity:.9}
+.cur::before{left:50%;top:-7px;width:1px;height:5px;transform:translateX(-50%)}
+.cur::after{left:50%;bottom:-7px;width:1px;height:5px;transform:translateX(-50%)}
+.cur-dot{width:4px;height:4px;margin:-2px 0 0 -2px;border-radius:50%;background:var(--am)}
+.cur.is-hot{width:64px;height:64px;margin:-32px 0 0 -32px;opacity:1;border-color:var(--am)}
+.cur.is-hot::before,.cur.is-hot::after{background:var(--am)}
+.cur-read{
+  position:absolute;left:26px;top:20px;white-space:nowrap;
+  font-family:var(--ff-m);font-size:9px;letter-spacing:.14em;color:var(--cy);
+  opacity:0;transition:opacity .35s;text-transform:uppercase;
+}
+.cur.show-read .cur-read{opacity:.85}
+@media (hover:none),(pointer:coarse){.cur,.cur-dot{display:none}}
+
+/* ═════════ FILE:// GUARD ═════════ */
+#fileGate{
+  position:fixed;inset:0;z-index:120;display:grid;place-items:center;
+  background:color-mix(in srgb,var(--bg) 78%,transparent);
+  backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);
+  padding:var(--gut);
+  animation:fgIn .4s var(--e-out);
+}
+#fileGate[hidden]{display:none}
+@keyframes fgIn{from{opacity:0}to{opacity:1}}
+.fg-card{
+  width:min(560px,100%);background:var(--card-2);border:1px solid var(--line);
+  padding:clamp(22px,3.2vw,34px);box-shadow:var(--shadow);
+  display:grid;gap:14px;
+}
+.fg-card h3{font-size:clamp(19px,2.1vw,26px);line-height:1.14;letter-spacing:-.02em;
+  font-variation-settings:'wght' 600,'wdth' 94}
+.fg-card p{color:var(--ink-2);font-size:13.5px;line-height:1.6}
+.fg-card code{font-family:var(--ff-m);font-size:.92em;color:var(--cy)}
+.fg-cmd{display:flex;align-items:center;gap:10px;border:1px solid var(--line);
+  padding:11px 13px;background:color-mix(in srgb,var(--cy) 5%,transparent)}
+.fg-cmd code{flex:1;font-size:13px;color:var(--ink)}
+.fg-cmd button{font-family:var(--ff-m);font-size:9.5px;letter-spacing:.18em;
+  text-transform:uppercase;color:var(--ink-3);border:1px solid var(--line);padding:5px 9px;
+  transition:color .3s,border-color .3s}
+.fg-cmd button:hover{color:var(--cy);border-color:var(--cy)}
+.fg-alt{font-size:12.5px}
+.fg-row{display:flex;gap:10px;flex-wrap:wrap;margin-top:4px}
+.fg-btn{font-family:var(--ff-m);font-size:10px;letter-spacing:.2em;text-transform:uppercase;
+  border:1px solid var(--cy);color:var(--cy);padding:12px 20px;
+  transition:background .35s var(--e-out),color .35s}
+.fg-btn:hover{background:var(--cy);color:var(--bg)}
+.fg-ghost{border-color:var(--line);color:var(--ink-3)}
+.fg-ghost:hover{background:transparent;border-color:var(--ink-3);color:var(--ink)}
+
+/* ═════════ NAV ═════════ */
+.nav{
+  position:fixed;top:0;left:0;right:0;z-index:40;
+  display:flex;align-items:center;gap:18px;
+  padding:16px var(--gut);
+  transition:background .4s,backdrop-filter .4s,border-color .4s;
+  border-bottom:1px solid transparent;
+}
+.nav.stuck{
+  background:color-mix(in srgb,var(--bg) 72%,transparent);
+  backdrop-filter:blur(16px) saturate(1.2);
+  -webkit-backdrop-filter:blur(16px) saturate(1.2);
+  border-bottom-color:var(--line-2);
+}
+.brand{display:flex;align-items:center;gap:10px;flex:0 0 auto}
+.brand svg{width:22px;height:22px;overflow:visible}
+.brand .b-r{fill:none;stroke:var(--cy);stroke-width:1.3}
+.brand .b-c{fill:var(--am)}
+.brand .b-x{stroke:var(--cy);stroke-width:1.3}
+.brand-txt{font-family:var(--ff-m);font-size:11px;letter-spacing:.28em;text-transform:uppercase;line-height:1}
+.brand-txt small{display:block;font-size:8.5px;letter-spacing:.2em;color:var(--ink-3);margin-top:3px}
+.nav-links{display:flex;gap:2px;margin-left:auto}
+.nav-links a{
+  font-family:var(--ff-m);font-size:10px;letter-spacing:.18em;text-transform:uppercase;
+  color:var(--ink-2);padding:7px 12px;position:relative;transition:color .3s;
+}
+.nav-links a span{position:relative;z-index:1}
+.nav-links a::after{
+  content:'';position:absolute;left:12px;right:12px;bottom:4px;height:1px;
+  background:var(--cy);transform:scaleX(0);transform-origin:0 50%;
+  transition:transform .45s var(--e-out);
+}
+.nav-links a:hover{color:var(--ink)}
+.nav-links a:hover::after,.nav-links a.on::after{transform:scaleX(1)}
+.nav-links a.on{color:var(--ink)}
+
+/* ── the app tab ─────────────────────────────────────────────────────
+   This one LEAVES the page for the real tool, so it is deliberately not
+   styled like the in-page tabs: bordered, accented, with a live dot and an
+   egress arrow. Its ::after underline is suppressed — the border is the
+   affordance. */
+.tab{display:inline-flex;align-items:center;gap:8px}
+.tab-app{
+  border:1px solid var(--line);border-radius:2px;
+  color:var(--cy);padding:7px 13px;margin-left:8px;
+  background:color-mix(in srgb,var(--cy) 6%,transparent);
+  transition:color .3s,border-color .3s,background .3s;
+}
+.tab-app::after{display:none}
+.tab-app:hover{color:var(--bg);border-color:var(--cy);background:var(--cy)}
+.tab-app svg{width:13px;height:13px;fill:none;stroke:currentColor;stroke-width:1.6;
+  stroke-linecap:round;transition:transform .4s var(--e-out)}
+.tab-app:hover svg{transform:translateX(3px)}
+.tab-app .live{
+  width:5px;height:5px;border-radius:50%;background:var(--gr);flex:0 0 auto;
+  box-shadow:0 0 0 0 var(--gr);animation:pulse 2.2s infinite;
+}
+.tab-app:hover .live{background:var(--bg);box-shadow:none}
+/* The explainer pages share ONE grouped tab. Two more flat tabs do not fit:
+   five already forced a drop at 390px (see the nav breakpoint note below).
+   <details> keeps it usable on touch, where a :hover menu never opens, and
+   needs no JS. */
+.tab-group{position:relative}
+.tab-group>summary{
+  list-style:none;cursor:pointer;display:inline-flex;align-items:center;gap:7px;
+  font-family:var(--ff-m);font-size:10px;letter-spacing:.18em;text-transform:uppercase;
+  color:var(--ink-2);padding:7px 12px;transition:color .3s;
+}
+.tab-group>summary::-webkit-details-marker{display:none}
+.tab-group>summary::marker{content:''}
+.tab-group>summary:hover,.tab-group[open]>summary,.tab-group.here>summary{color:var(--ink)}
+.tab-group>summary .caret{
+  width:6px;height:6px;border-right:1px solid currentColor;border-bottom:1px solid currentColor;
+  transform:rotate(45deg) translateY(-2px);transition:transform .3s var(--e-out);
+}
+.tab-group[open]>summary .caret{transform:rotate(-135deg) translateY(1px)}
+.tab-menu{
+  position:absolute;top:calc(100% + 4px);right:0;z-index:70;min-width:210px;
+  display:flex;flex-direction:column;padding:5px;
+  background:var(--card-2);border:1px solid var(--line);border-radius:4px;
+  box-shadow:var(--shadow);backdrop-filter:blur(10px);
+}
+.tab-menu a{padding:9px 11px;white-space:nowrap;letter-spacing:.12em}
+.tab-menu a::after{left:11px;right:11px;bottom:5px}
+@keyframes pulse{0%{box-shadow:0 0 0 0 color-mix(in srgb,var(--gr) 70%,transparent)}70%{box-shadow:0 0 0 9px transparent}100%{box-shadow:0 0 0 0 transparent}}
+@media (max-width:900px){
+  /* The tab-hiding ladder now lives in ../site-nav.css so it is identical on
+     every page; only the local padding tweak stays here. */
+  .nav-links{display:flex;margin-left:auto}
+  .tab-app{margin-left:0}
+  .nav-links a{padding:7px 9px}
+}
+/* Shorten the label rather than dropping it — an unlabelled dot-and-arrow tab
+   tells the reader nothing about where it goes. */
+.tab-app .t-short{display:none}
+@media (max-width:470px){ .brand-txt{display:none} }
+@media (max-width:560px){
+  .tab-app .t-long{display:none}
+  .tab-app .t-short{display:inline}
+  .tab-app{padding:7px 11px;gap:7px}
+  .brand-txt small{display:none}
+}
+.ctrl{display:flex;gap:8px;align-items:center;margin-left:14px}
+/* A 4th real-nav tab (Cells) made narrow phones too tight: at 390px the sound/
+   theme buttons in .ctrl were pushed off the right edge of the viewport
+   entirely (measured ctrl right-edge 460px against a 390px viewport — not a
+   scroll, an invisible, unclickable overlap). Tighten spacing further rather
+   than drop a tab; verified this brings ctrl's right edge back under the
+   viewport width with room to spare. */
+@media (max-width:560px){
+  .nav{gap:6px}
+  .nav-links{gap:0}
+  /* 6px of side padding still left ctrl's right edge at 394px against a 390px
+     viewport - a 4px clip of the last button, which the earlier note claimed
+     was "under the viewport with room to spare". Measured, it was not. 4px
+     here trims ~8px across the remaining tabs and actually clears it. */
+  .nav-links a{padding:6px 4px}
+  .tab-app{padding:6px 8px;gap:5px;margin-left:4px}
+  .ctrl{margin-left:6px;gap:4px}
+  .btn-i{width:28px;height:28px}
+}
+@media (max-width:390px){
+  /* Still 19px over at exactly 390px after the 560px pass (measured 409px
+     right-edge). One more trim, scoped tight so it never touches wider phones. */
+  .nav-links a{padding:6px 2px}
+  .ctrl{margin-left:3px;gap:3px}
+}
+.btn-i{
+  width:34px;height:34px;display:grid;place-items:center;
+  border:1px solid var(--line);border-radius:2px;color:var(--ink-2);
+  transition:border-color .3s,color .3s,background .3s;
+}
+.btn-i:hover{border-color:var(--cy);color:var(--cy);background:color-mix(in srgb,var(--cy) 8%,transparent)}
+.btn-i svg{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:1.4;stroke-linecap:round}
+.btn-i .on-mark{opacity:0}
+.btn-i[aria-pressed="true"] .on-mark{opacity:1}
+.btn-i[aria-pressed="true"]{color:var(--cy);border-color:var(--cy)}
+
+/* ═════════ SECTION SHELL ═════════ */
+main{position:relative;z-index:1}
+section{position:relative}
+section[id]{scroll-margin-top:82px}
+.pad{padding-block:clamp(64px,10vh,148px)}
+.scrimmed{background:linear-gradient(to bottom,transparent,var(--scrim) 12%,var(--scrim) 88%,transparent)}
+.shead{display:grid;gap:14px;margin-bottom:clamp(30px,4vw,58px)}
+.shead .num{font-family:var(--ff-m);font-size:10px;letter-spacing:.3em;color:var(--am)}
+.shead h2{
+  font-size:clamp(28px,4.2vw,58px);line-height:1;letter-spacing:-.025em;
+  font-variation-settings:'wght' 620,'wdth' 92;
+  max-width:19ch;
+}
+.shead p{max-width:56ch;color:var(--ink-2);font-size:clamp(14px,1.05vw,16.5px)}
+
+/* reveal */
+.rv{opacity:0;transform:translate3d(0,26px,0);transition:opacity .9s var(--e-out),transform 1.05s var(--e-out)}
+.rv.in{opacity:1;transform:none}
+.rv[data-d="1"]{transition-delay:.09s}.rv[data-d="2"]{transition-delay:.18s}
+.rv[data-d="3"]{transition-delay:.27s}.rv[data-d="4"]{transition-delay:.36s}
+.rv[data-d="5"]{transition-delay:.45s}.rv[data-d="6"]{transition-delay:.54s}
+
+/* ═════════ HERO ═════════ */
+.ahero{
+  min-height:clamp(520px,76svh,880px);
+  display:flex;flex-direction:column;justify-content:flex-end;
+  padding-top:clamp(120px,18vh,190px);
+  padding-bottom:clamp(26px,5vh,56px);
+  position:relative;
+}
+.ahero-grid{
+  position:absolute;inset:0;pointer-events:none;z-index:-1;
+  background-image:linear-gradient(90deg,var(--line-2) 1px,transparent 1px);
+  background-size:calc(100%/6) 100%;
+  opacity:.6;
+  -webkit-mask-image:linear-gradient(to bottom,transparent,#000 20%,#000 78%,transparent);
+          mask-image:linear-gradient(to bottom,transparent,#000 20%,#000 78%,transparent);
+}
+.ahero-top{display:flex;justify-content:space-between;gap:20px;flex-wrap:wrap;margin-bottom:clamp(28px,7vh,86px)}
+.ahero-top .tag{line-height:1.7}
+.ah{
+  font-size:clamp(44px,9.4vw,148px);
+  line-height:.86;letter-spacing:-.045em;
+  font-variation-settings:'wght' 780,'wdth' 88;
+  margin-bottom:clamp(18px,2.4vw,32px);
+}
+.ah .ln{display:block;overflow:hidden;padding-bottom:.06em}
+.ah .ch{
+  display:inline-block;
+  transform:translate3d(0,110%,0) rotate(4deg);
+  opacity:0;
+  transition:transform 1.15s var(--e-out),opacity .8s var(--e-out);
+}
+.ah .ch.sp{width:.28em}
+body.lit .ah .ch{transform:none;opacity:1}
+.ah em{font-style:normal;color:var(--am)}
+.ahero-body{
+  display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);
+  gap:clamp(20px,4vw,64px);align-items:end;
+}
+.ahero-lede{max-width:48ch;color:var(--ink-2);font-size:clamp(14.5px,1.15vw,18px);line-height:1.62}
+.ahero-lede strong{color:var(--ink);font-variation-settings:'wght' 600}
+.ahero-meta{display:grid;gap:1px;background:var(--line-2);border:1px solid var(--line)}
+.ahero-meta div{background:color-mix(in srgb,var(--bg) 72%,transparent);padding:11px 14px;
+  display:flex;justify-content:space-between;gap:14px;align-items:baseline}
+.ahero-meta dt{font-family:var(--ff-m);font-size:9px;letter-spacing:.2em;color:var(--ink-3);text-transform:uppercase}
+.ahero-meta dd{font-family:var(--ff-m);font-size:12.5px;color:var(--ink);font-variant-numeric:tabular-nums}
+@media (max-width:860px){.ahero-body{grid-template-columns:1fr}}
+
+/* ═════════ DISCLOSURE PANEL — the honesty statement ═════════ */
+.truth{
+  display:grid;grid-template-columns:150px minmax(0,1fr);
+  gap:clamp(16px,3vw,44px);align-items:start;
+  border:1px solid var(--line);border-left:2px solid var(--am);
+  background:var(--card);
+  backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);
+  padding:clamp(22px,3vw,40px);
+}
+.truth-k{display:flex;align-items:center;gap:12px}
+.truth-k .tag{color:var(--am);white-space:nowrap}
+.truth-k i{flex:1;height:1px;background:var(--am);opacity:.4}
+.truth h2{
+  font-size:clamp(22px,2.9vw,38px);line-height:1.06;letter-spacing:-.03em;
+  font-variation-settings:'wght' 640,'wdth' 92;margin-bottom:14px;
+}
+.truth p{color:var(--ink-2);font-size:clamp(13.5px,1vw,16px);line-height:1.62;max-width:66ch}
+.truth p + p{margin-top:12px}
+.truth strong{color:var(--ink);font-variation-settings:'wght' 600}
+@media (max-width:720px){
+  .truth{grid-template-columns:1fr;gap:18px}
+  .truth-k i{display:none}
+}
+
+/* ═════════ PROSE COLUMNS ═════════ */
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(258px,1fr));gap:clamp(22px,3.2vw,54px)}
+.col h3{
+  font-size:clamp(17px,1.5vw,21px);line-height:1.2;letter-spacing:-.015em;
+  font-variation-settings:'wght' 600,'wdth' 94;margin-bottom:10px;
+}
+.col h3 b{color:var(--am);font-family:var(--ff-m);font-size:10px;font-weight:400;
+  letter-spacing:.24em;display:block;margin-bottom:9px}
+.col p{color:var(--ink-2);font-size:14.5px;line-height:1.62}
+.col p + p{margin-top:11px}
+.lead{
+  font-size:clamp(17px,1.9vw,25px);line-height:1.4;letter-spacing:-.015em;
+  color:var(--ink);font-variation-settings:'wght' 480,'wdth' 96;max-width:34ch;
+}
+.lead em{font-style:normal;color:var(--am)}
+
+/* ═════════ THE SITE ═════════ */
+.site{display:grid;grid-template-columns:minmax(0,.88fr) minmax(0,1.12fr);gap:clamp(24px,4vw,64px);align-items:start}
+@media (max-width:900px){.site{grid-template-columns:1fr}}
+.sitestat{display:grid;gap:1px;background:var(--line-2);border:1px solid var(--line);margin-top:clamp(20px,3vw,34px)}
+.sitestat div{background:color-mix(in srgb,var(--bg) 80%,transparent);padding:13px 15px;
+  display:flex;justify-content:space-between;gap:14px;align-items:baseline;transition:background .4s}
+.sitestat dt{font-family:var(--ff-m);font-size:9px;letter-spacing:.2em;color:var(--ink-3);text-transform:uppercase}
+.sitestat dd{font-family:var(--ff-m);font-size:14px;color:var(--ink);font-variant-numeric:tabular-nums;text-align:right}
+
+.fig{border:1px solid var(--line);background:color-mix(in srgb,var(--bg-2) 62%,transparent);
+  padding:clamp(14px,1.8vw,22px)}
+.fig svg{width:100%;height:auto;display:block;overflow:visible}
+.fig-h{display:flex;justify-content:space-between;align-items:baseline;gap:14px;
+  padding-bottom:12px;margin-bottom:12px;border-bottom:1px solid var(--line-2)}
+.fig-h b{font-family:var(--ff-m);font-size:11px;font-weight:400;color:var(--cy);
+  letter-spacing:.12em;font-variant-numeric:tabular-nums;white-space:nowrap}
+.fig-note{margin-top:14px;font-size:12.5px;color:var(--ink-3);line-height:1.5;max-width:48ch}
+.figs{display:grid;grid-template-columns:repeat(auto-fit,minmax(296px,1fr));
+  gap:clamp(18px,2.4vw,34px);margin-top:clamp(18px,2.4vw,34px)}
+
+.f-lbl{font-family:var(--ff-m);font-size:8px;letter-spacing:.14em;fill:var(--ink-3);text-transform:uppercase}
+.f-lbl-am{fill:var(--am)}
+.f-lbl-cy{fill:var(--cy)}
+.f-ax{stroke:var(--line);stroke-width:1}
+.f-gd{stroke:var(--line-2);stroke-width:1}
+.f-inv{stroke:var(--am);stroke-width:1;stroke-dasharray:4 4;opacity:.75}
+.ridge-fill{fill:color-mix(in srgb,var(--cy) 9%,transparent);opacity:0;transition:opacity 1s var(--e-out) .3s}
+.ridge-line{fill:none;stroke:var(--cy);stroke-width:1.3;stroke-dasharray:3200;stroke-dashoffset:3200;
+  transition:stroke-dashoffset 2.2s var(--e-out)}
+.fig svg.draw .ridge-fill{opacity:1}
+.fig svg.draw .ridge-line{stroke-dashoffset:0}
+.mast{stroke:var(--am);stroke-width:1.2}
+.mast-d{fill:var(--am)}
+.bar{fill:var(--cy);opacity:.72;transform:scaleY(0);transform-box:fill-box;transform-origin:50% 100%;
+  transition:transform .85s var(--e-out)}
+.fig svg.draw .bar{transform:none}
+.bar-hi{fill:var(--am);opacity:.9}
+.med{stroke:var(--am);stroke-width:1;stroke-dasharray:3 3}
+
+/* ═════════ IMAGE STAMPS — hand-drawn close-up / difference-image panels.
+   Colours here are fixed hex, not theme tokens: each panel is meant to read
+   as an actual instrument photograph, which shouldn't repaint itself when a
+   reader flips the site between night and plate mode. ═════════ */
+.stamp-frame{fill:#0b101c}
+.stamp-frame-diff{fill:#04060a}
+.stamp-grid{stroke:rgba(160,185,235,.09);stroke-width:.5}
+.stamp-star{fill:#93a1c4}
+.stamp-ret{fill:none;stroke-width:1.1}
+.stamp-ret-cy{stroke:#7ae2ff}
+.stamp-ret-am{stroke:#ff9a52}
+.stamp-lbl{font-family:var(--ff-m);font-size:6.4px;letter-spacing:.1em;fill:#7c88a8;text-transform:uppercase}
+.stamp-core-ink{fill:#eef2fb}
+.stamp-core-am{fill:#ff9a52}
+.stamp-core-cy{fill:#7ae2ff}
+.stop-ink{stop-color:#eef2fb}
+.stop-ink0{stop-color:#eef2fb;stop-opacity:0}
+.stop-am{stop-color:#ff9a52}
+.stop-am0{stop-color:#ff9a52;stop-opacity:0}
+.stop-cy{stop-color:#7ae2ff}
+.stop-cy0{stop-color:#7ae2ff;stop-opacity:0}
+.stop-vi{stop-color:#b79bfb}
+.stop-vi0{stop-color:#b79bfb;stop-opacity:0}
+
+/* ═════════ TIMELINE HOST ═════════ */
+.tl-intro{max-width:60ch;color:var(--ink-2);font-size:clamp(14px,1.05vw,16.5px);
+  margin-bottom:clamp(24px,3.4vw,44px)}
+.tl-missing{margin-top:18px;border:1px dashed var(--line);padding:16px 18px;
+  font-family:var(--ff-m);font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--ink-3)}
+.tl-missing[hidden]{display:none}
+
+/* ═════════ DISCIPLINES ═════════ */
+.dgrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1px;
+  background:var(--line-2);border:1px solid var(--line)}
+@media (max-width:1000px){.dgrid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:620px){.dgrid{grid-template-columns:1fr}}
+.dcard{background:color-mix(in srgb,var(--bg) 86%,transparent);
+  padding:clamp(20px,2.4vw,32px);position:relative;overflow:hidden;transition:background .4s}
+.dcard::after{
+  content:'';position:absolute;left:0;bottom:0;width:100%;height:1px;background:var(--cy);
+  transform:scaleX(0);transform-origin:0 50%;transition:transform .8s var(--e-out);
+}
+.dcard:hover::after{transform:scaleX(1)}
+.dcard .glyph{width:44px;height:44px;margin-bottom:18px;color:var(--cy);
+  fill:none;stroke:currentColor;stroke-width:1.15;stroke-linecap:round;stroke-linejoin:round;overflow:visible}
+.dcard .glyph .hot{stroke:var(--am)}
+.dcard .glyph .hotf{fill:var(--am);stroke:none}
+.dcard h3{font-size:16.5px;line-height:1.2;letter-spacing:-.012em;
+  font-variation-settings:'wght' 600,'wdth' 94;margin-bottom:9px}
+.dcard p{font-size:13.5px;color:var(--ink-3);line-height:1.55}
+.dcard .who{margin-top:14px;font-family:var(--ff-m);font-size:9px;letter-spacing:.2em;
+  text-transform:uppercase;color:var(--ink-3);border-top:1px solid var(--line-2);padding-top:11px}
+
+/* ═════════ PRINCIPLES ═════════ */
+.prin li{
+  display:grid;grid-template-columns:auto minmax(0,1fr);gap:clamp(16px,3vw,44px);
+  padding:clamp(18px,2.4vw,30px) 0;border-top:1px solid var(--line-2);
+}
+.prin li:first-child{border-top:1px solid var(--line)}
+.prin .pn{font-family:var(--ff-m);font-size:11px;letter-spacing:.2em;color:var(--am);padding-top:5px}
+.prin h3{font-size:clamp(17px,1.9vw,24px);line-height:1.2;letter-spacing:-.02em;
+  font-variation-settings:'wght' 600,'wdth' 93;margin-bottom:8px}
+.prin p{color:var(--ink-2);font-size:14.5px;line-height:1.6;max-width:62ch}
+.disc{border:1px solid var(--line-2);padding:16px 18px;display:flex;gap:14px;align-items:flex-start;
+  background:color-mix(in srgb,var(--card) 60%,transparent);max-width:70ch;margin-top:clamp(26px,3.4vw,44px)}
+.disc svg{flex:0 0 auto;width:16px;height:16px;stroke:var(--am);fill:none;stroke-width:1.4;margin-top:2px}
+.disc p{font-size:12.5px;color:var(--ink-3);line-height:1.55}
+.disc b{color:var(--ink-2);font-variation-settings:'wght' 600}
+/* --ink-3 sits under 4.5:1 against --bg in night theme (site-wide, inherited
+   from about.html) — that's a pre-existing issue out of scope to fix
+   site-wide here, but the .disc note is the honesty disclaimer, the one
+   paragraph on this page that most needs to stay legible, so bump it locally. */
+.disc p{color:var(--ink-2)}
+.ahero-meta dt{color:var(--ink-2)}
+
+/* ═════════ CTA ═════════ */
+.cta{text-align:center;display:grid;justify-items:center;gap:clamp(18px,2.6vw,32px);
+  padding-block:clamp(74px,12vh,160px)}
+.cta h2{font-size:clamp(32px,6.6vw,98px);line-height:.9;letter-spacing:-.045em;
+  font-variation-settings:'wght' 700,'wdth' 86;max-width:16ch}
+.cta p{color:var(--ink-2);max-width:52ch}
+.mag{
+  position:relative;display:inline-flex;align-items:center;gap:16px;
+  padding:19px 34px;border:1px solid var(--cy);color:var(--cy);
+  font-family:var(--ff-m);font-size:11px;letter-spacing:.26em;text-transform:uppercase;
+  overflow:hidden;will-change:transform;
+  transition:color .4s var(--e-out);
+}
+.mag span{position:relative;z-index:1}
+.mag svg{position:relative;z-index:1;width:16px;height:16px;stroke:currentColor;fill:none;stroke-width:1.4;
+  transition:transform .5s var(--e-out)}
+.mag::before{content:'';position:absolute;inset:0;background:var(--cy);
+  transform:translateY(101%);transition:transform .55s var(--e-out)}
+.mag:hover{color:var(--bg)}
+.mag:hover::before{transform:none}
+.mag:hover svg{transform:translateX(5px)}
+.mag-pair{display:flex;flex-wrap:wrap;gap:20px;justify-content:center}
+.cta-alt{font-family:var(--ff-m);font-size:10px;letter-spacing:.2em;text-transform:uppercase;
+  color:var(--ink-3);border-bottom:1px solid var(--line);padding-bottom:3px;transition:color .3s,border-color .3s}
+.cta-alt:hover{color:var(--cy);border-color:var(--cy)}
+
+/* ═════════ FOOTER ═════════ */
+footer{border-top:1px solid var(--line);padding-block:clamp(34px,5vw,64px) 30px;
+  background:color-mix(in srgb,var(--bg) 88%,transparent)}
+.foot-grid{display:grid;grid-template-columns:minmax(0,1.4fr) repeat(3,minmax(0,.8fr));gap:clamp(20px,3vw,48px)}
+.foot-grid h5{font-family:var(--ff-m);font-size:9px;letter-spacing:.24em;text-transform:uppercase;
+  color:var(--ink-3);margin-bottom:14px}
+.foot-grid li{margin-bottom:8px}
+.foot-grid li a{font-size:13.5px;color:var(--ink-2);transition:color .3s;position:relative}
+.foot-grid li a:hover{color:var(--cy)}
+.foot-mark{font-size:clamp(30px,4.4vw,60px);line-height:.9;letter-spacing:-.04em;
+  font-variation-settings:'wght' 700,'wdth' 80}
+.foot-mark small{display:block;font-size:11px;letter-spacing:.24em;color:var(--ink-3);margin-top:14px;
+  font-family:var(--ff-m);font-variation-settings:'wght' 400,'wdth' 100;text-transform:uppercase;line-height:1.7}
+.foot-bot{display:flex;justify-content:space-between;gap:18px;flex-wrap:wrap;
+  margin-top:clamp(34px,5vw,64px);padding-top:20px;border-top:1px solid var(--line-2);
+  font-family:var(--ff-m);font-size:9.5px;letter-spacing:.16em;text-transform:uppercase;color:var(--ink-3)}
+@media (max-width:860px){.foot-grid{grid-template-columns:1fr 1fr}}
+
+/* view transition for theme swap */
+::view-transition-old(root),::view-transition-new(root){animation:none;mix-blend-mode:normal}
+::view-transition-old(root){z-index:1}
+::view-transition-new(root){z-index:2}
+
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation-duration:.001ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}
+  .rv{opacity:1;transform:none}
+  .ah .ch{opacity:1;transform:none}
+  .ridge-fill{opacity:1}
+  .ridge-line{stroke-dashoffset:0}
+  .bar{transform:none}
+}
+</style>
+<link rel="stylesheet" href="../site-nav.css">
+</head>
+<body>
+
+<a class="skip" href="#main">Skip to content</a>
+
+<!-- ═════════ AMBIENT TEXTURE — no procedural sky canvas on this page;
+     the body's radial-gradient background bed (above) carries the scene,
+     film grain + scanlines still composite over it for consistency. ═════════ -->
+<div class="scan" aria-hidden="true"></div>
+<div class="overlay-fx" aria-hidden="true"></div>
+
+<!-- ═════════ CURSOR ═════════ -->
+<div class="cur" aria-hidden="true"><div class="cur-read" id="curRead">—</div></div>
+<div class="cur-dot" aria-hidden="true"></div>
+
+<!-- ═════════ FILE:// GUARD ═════════ -->
+<div id="fileGate" hidden>
+  <div class="fg-card" role="dialog" aria-modal="true" aria-labelledby="fgTitle">
+    <span class="tag">Viewer needs a local server</span>
+    <h3 id="fgTitle">These browsers read real FITS data.</h3>
+    <p>This page opens fine from the filesystem, but the viewer fetches ~144 MB of FITS and
+       catalogue files — and browsers block <code>fetch()</code> over <code>file://</code>.
+       Serve the project once and both pages work:</p>
+    <div class="fg-cmd"><code id="fgCmd">./serve.sh</code><button id="fgCopy" type="button">copy</button></div>
+    <p class="fg-alt">Then open <code>http://localhost:8765/showcase/</code></p>
+    <div class="fg-row">
+      <button id="fgClose" type="button" class="fg-btn">Got it</button>
+      <a id="fgAnyway" href="../ui/index.html" class="fg-btn fg-ghost">Open anyway</a>
+    </div>
+  </div>
+</div>
+
+<!-- ═════════ NAV ═════════ -->
+<header class="nav" id="nav">
+  <a class="brand" href="index.html" data-magnet>
+    <svg viewBox="0 0 32 32" aria-hidden="true">
+      <circle class="b-r" cx="16" cy="16" r="12.5"/>
+      <circle class="b-c" cx="16" cy="16" r="2.6"/>
+      <path class="b-x" d="M16 1.5v6M16 24.5v6M1.5 16h6M24.5 16h6"/>
+    </svg>
+    <span class="brand-txt">NOCTIS<small>Imaging</small></span>
+  </a>
+  <nav class="nav-links" id="navLinks" aria-label="Primary">
+    <a class="tab" href="index.html" data-nav="overview" data-magnet
+       title="The array, the sky it watches, and what the pipeline found"><span>Overview</span></a>
+    <a class="tab" href="about.html" data-nav="about" data-magnet
+       title="What this project is, and what it honestly is not"><span>About</span></a>
+    <a class="tab" href="tutorials.html" data-nav="tutorials" data-magnet
+       title="Every stage of the pipeline, explained in order"><span>Tutorials</span></a>
+    <details class="tab-group here" id="objTab">
+      <summary class="tab" role="button" aria-label="Object explainers"><span>Objects</span><i class="caret" aria-hidden="true"></i></summary>
+      <nav class="tab-menu" aria-label="Object explainers">
+        <a class="tab" href="variable-star.html" data-magnet
+           title="What a variable star is, and how the pipeline types one"><span>Variable stars</span></a>
+        <a class="tab" href="agn.html" data-magnet
+           title="What an active galactic nucleus is, and how the pipeline types one"><span>Active galactic nuclei</span></a>
+        <a class="tab" href="supernova.html" data-magnet
+           title="A star that varies exactly once, and how a survey catches it"><span>Supernovae</span></a>
+        <a class="tab" href="asteroid.html" data-magnet
+           title="Rocks that move — as a dot between visits, or a streak inside one"><span>Asteroids &amp; fast movers</span></a>
+        <a class="tab on" href="satellite.html" aria-current="page" data-magnet
+           title="The long trails we put there ourselves, and why the pipeline separates them"><span>Satellites</span></a>
+        <a class="tab" href="artifact.html" data-magnet
+           title="Most of what a difference image finds is not an object at all"><span>Cosmic rays &amp; artifacts</span></a>
+      </nav>
+    </details>
+    <a class="tab" href="../ui/guide.html" data-nav="guide" data-magnet
+       title="How to use the ZTF difference-image viewer"><span>Viewer guide</span></a>
+    <a class="tab" href="../ui/survey.html" data-nav="survey" data-magnet
+       title="Every ZTF exposure our pipeline has processed, and how it classified each"><span>Survey</span></a>
+    <a class="tab" href="../ui/cells.html" data-nav="cells" data-magnet
+       title="Repeat-visit browser, one row per sky cell"><span>Cells</span></a>
+  </nav>
+  <div class="ctrl">
+    <button class="btn-i" id="sound" aria-pressed="false" aria-label="Toggle ambient audio" data-magnet>
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M4 9v6h4l5 4V5L8 9H4z"/>
+        <path class="on-mark" d="M16.5 8.5a5 5 0 010 7M19 6a8.5 8.5 0 010 12"/>
+      </svg>
+    </button>
+    <button class="btn-i" id="theme" aria-label="Switch between night and plate mode" data-magnet>
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <circle cx="12" cy="12" r="5"/>
+        <path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.5 1.5M17.6 17.6l1.5 1.5M19.1 4.9l-1.5 1.5M6.4 17.6l-1.5 1.5"/>
+      </svg>
+    </button>
+  </div>
+</header>
+
+<main id="main">
+<!-- ═════════════════════ HERO ═════════════════════ -->
+<section class="ahero" aria-labelledby="satH">
+  <div class="ahero-grid" aria-hidden="true"></div>
+  <div class="wrap">
+    <div class="ahero-top">
+      <div class="tag">Field notes<br>Satellites</div>
+      <div class="tag" style="text-align:right">Altitude 300&ndash;1200 km<br>Crossing &lt;1 s</div>
+    </div>
+
+    <h1 class="ah" id="satH">
+      <span class="ln">LINES DRAWN BY</span>
+      <span class="ln">THINGS WE SENT UP.</span>
+    </h1>
+
+    <div class="ahero-body">
+      <p class="ahero-lede">
+        Not every streak in a difference image is a rock. A satellite in low Earth orbit crosses
+        the entire field of view in under a second, laying a bright line edge to edge through
+        whatever the telescope was actually trying to observe. It is a real object, moving fast, in
+        a sharply defined trail &mdash; which is to say it looks exactly like the near-Earth
+        asteroid the pipeline is hunting, right up until you measure how long the line is.
+        <strong>The instrument below is invented. The problem is extremely real.</strong>
+      </p>
+      <dl class="ahero-meta">
+        <div><dt>Altitude</dt><dd>300&ndash;1200 km</dd></div>
+        <div><dt>Orbital speed</dt><dd>~7.5 km/s</dd></div>
+        <div><dt>Trail length</dt><dd>Edge to edge</dd></div>
+        <div><dt>Licence</dt><dd>CC-BY-4.0</dd></div>
+      </dl>
+    </div>
+  </div>
+</section>
+
+<!-- ═════════════════════ ORIENTATION NOTE ═════════════════════ -->
+<section class="wrap" id="orientation" aria-label="Orientation" style="padding-block:clamp(20px,3vw,40px)">
+  <p class="lead rv">NOCTIS ARRAY does not exist. <em>The satellite problem does</em> &mdash; and
+    this page explains it the way a real time-domain difference-imaging pipeline actually has to
+    think about it.</p>
+</section>
+
+<!-- ═════════════════════ 01 · WHAT CROSSES ═════════════════════ -->
+<section class="pad scrimmed" id="what-crosses" aria-labelledby="whatH">
+  <div class="wrap">
+    <div class="shead rv">
+      <span class="num">&mdash; 01 &middot; WHAT CROSSES</span>
+      <h2 id="whatH">Sunlight reflecting off hardware, a few hundred kilometres up.</h2>
+      <p>A satellite is not glowing. It is a piece of metal and solar panel catching sunlight while
+         the ground beneath it is already in darkness &mdash; which is precisely why the worst
+         contamination happens in the hours right after dusk and right before dawn, the same
+         twilight windows a survey most wants for low-airmass observing.</p>
+    </div>
+
+    <p class="lead rv" data-d="1" style="margin-bottom:clamp(26px,3.4vw,44px)">
+      Nothing astronomical moves this fast. <em>That is both the problem and the solution.</em>
+    </p>
+
+    <div class="cols rv" data-d="2">
+      <div class="col">
+        <h3><b>Low Earth orbit</b>Fast because it is close.</h3>
+        <p>An object at a few hundred kilometres altitude orbits at roughly 7.5 kilometres per
+           second and completes a lap in about ninety minutes. From the ground that translates to
+           angular speeds around a degree per second &mdash; five or six orders of magnitude faster
+           than even an extreme near-Earth asteroid. A telescope with a one-degree field sees the
+           whole crossing in about a second.</p>
+      </div>
+      <div class="col">
+        <h3><b>Not just satellites</b>Rocket bodies and debris too.</h3>
+        <p>The same signature comes from spent upper stages, discarded hardware and collision
+           fragments, of which there are far more than there are working spacecraft. Tumbling
+           objects glint &mdash; their reflected brightness flashes as different faces rotate into
+           the sunlight &mdash; which turns a smooth trail into a dashed or beaded one and gives
+           an already awkward shape another way to confuse a detector.</p>
+      </div>
+      <div class="col">
+        <h3><b>The population is growing</b>Fast, and by design.</h3>
+        <p>Large communications constellations have added tens of thousands of objects to low Earth
+           orbit within a few years, and the planned totals are larger still. For a wide-field
+           survey this is not an occasional nuisance but a structural change in the data: a
+           meaningful fraction of exposures now carry at least one trail, and no amount of careful
+           scheduling avoids them entirely.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ═════════════════════ 02 · TELLING THEM APART ═════════════════════ -->
+<section class="pad" id="telling-apart" aria-labelledby="apartH">
+  <div class="wrap">
+    <div class="shead rv">
+      <span class="num">&mdash; 02 &middot; TELLING THEM APART</span>
+      <h2 id="apartH">Both are streaks. One of them ends inside the frame.</h2>
+      <p>A near-Earth asteroid at close approach draws a trail of tens of pixels &mdash; long
+         enough to be obvious, short enough to have two visible ends. A satellite draws a line
+         across the entire detector. Length is the discriminator, and it is a clean one.</p>
+    </div>
+
+    <p class="lead rv" data-d="1" style="margin-bottom:clamp(26px,3.4vw,44px)">
+      A fast asteroid leaves a mark. <em>A satellite leaves a scar.</em>
+    </p>
+
+    <div class="rv" data-d="2">
+      <div class="figs">
+        <figure class="fig">
+          <figcaption class="fig-h"><span class="tag">Short</span><b>fast asteroid</b></figcaption>
+          <svg viewBox="0 0 120 120" role="img" aria-label="A difference image containing a short amber streak that begins and ends well inside the frame, with both ends visible.">
+            <defs>
+              <pattern id="stGridA" width="10" height="10" patternUnits="userSpaceOnUse"><path d="M10 0H0V10" class="stamp-grid"/></pattern>
+              <linearGradient id="stTrailA" x1="0" y1="1" x2="1" y2="0">
+                <stop class="stop-am0" offset="0"/><stop class="stop-am" offset=".5"/><stop class="stop-am0" offset="1"/>
+              </linearGradient>
+            </defs>
+            <rect class="stamp-frame-diff" width="120" height="120"/>
+            <rect width="120" height="120" fill="url(#stGridA)"/>
+            <line x1="38" y1="80" x2="82" y2="42" stroke="url(#stTrailA)" stroke-width="11" stroke-linecap="round" opacity=".55"/>
+            <line x1="40" y1="78" x2="80" y2="44" stroke="#ff9a52" stroke-width="3.4" stroke-linecap="round" fill="none"/>
+            <g class="stamp-ret stamp-ret-am"><path d="M34 84h-8M86 38h8"/></g>
+            <text x="6" y="114" class="stamp-lbl">both ends inside the frame</text>
+          </svg>
+          <figcaption class="fig-note">A short trail. It starts and stops within the cutout, so the
+            object was inside the field for the whole exposure &mdash; consistent with an asteroid
+            at thousands of arcseconds per hour.</figcaption>
+        </figure>
+
+        <figure class="fig">
+          <figcaption class="fig-h"><span class="tag">Long</span><b>satellite</b></figcaption>
+          <svg viewBox="0 0 120 120" role="img" aria-label="A difference image containing a long amber streak that runs from one edge of the frame clean through to the opposite edge, with no visible ends.">
+            <defs>
+              <pattern id="stGridB" width="10" height="10" patternUnits="userSpaceOnUse"><path d="M10 0H0V10" class="stamp-grid"/></pattern>
+              <linearGradient id="stTrailB" x1="0" y1="1" x2="1" y2="0">
+                <stop class="stop-am" offset="0"/><stop class="stop-am" offset="1"/>
+              </linearGradient>
+            </defs>
+            <rect class="stamp-frame-diff" width="120" height="120"/>
+            <rect width="120" height="120" fill="url(#stGridB)"/>
+            <line x1="0" y1="116" x2="120" y2="8" stroke="url(#stTrailB)" stroke-width="13" stroke-linecap="butt" opacity=".34"/>
+            <line x1="0" y1="116" x2="120" y2="8" stroke="#ff9a52" stroke-width="3.2" stroke-linecap="butt" fill="none"/>
+            <text x="6" y="114" class="stamp-lbl">edge to edge &middot; no ends</text>
+          </svg>
+          <figcaption class="fig-note">A long trail. It enters at one edge and leaves at the other,
+            so the object crossed the whole field during the exposure &mdash; far too fast to be
+            anything in orbit around the Sun.</figcaption>
+        </figure>
+
+        <figure class="fig">
+          <figcaption class="fig-h"><span class="tag">Long &middot; tumbling</span><b>glinting</b></figcaption>
+          <svg viewBox="0 0 120 120" role="img" aria-label="A difference image of a tumbling satellite: the edge-to-edge trail is broken into a series of bright dashes where the object glinted as it rotated.">
+            <defs>
+              <pattern id="stGridC" width="10" height="10" patternUnits="userSpaceOnUse"><path d="M10 0H0V10" class="stamp-grid"/></pattern>
+            </defs>
+            <rect class="stamp-frame-diff" width="120" height="120"/>
+            <rect width="120" height="120" fill="url(#stGridC)"/>
+            <line x1="0" y1="112" x2="120" y2="12" stroke="#ff9a52" stroke-width="10" opacity=".16" fill="none"/>
+            <line x1="0" y1="112" x2="120" y2="12" stroke="#ff9a52" stroke-width="3.4" fill="none"
+                  stroke-linecap="butt" stroke-dasharray="10 7"/>
+            <text x="6" y="114" class="stamp-lbl">rotation modulates the trail</text>
+          </svg>
+          <figcaption class="fig-note">A tumbling body flashes as different faces catch the Sun,
+            breaking one trail into a beaded chain &mdash; which a naive detector may split into
+            several separate "objects".</figcaption>
+        </figure>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ═════════════════════ IN THIS ACTUAL PROJECT ═════════════════════ -->
+<section class="wrap" id="in-this-project" aria-labelledby="truthH2" style="padding-block:clamp(20px,3vw,40px)">
+  <div class="truth rv">
+    <div class="truth-k"><span class="tag">In this actual project</span><i aria-hidden="true"></i></div>
+    <div>
+      <h2 id="truthH2">Satellites are not a science product here. They are a gate the pipeline has to pass.</h2>
+      <p>The streak branch runs a pretrained three-gate cascade over every elongated detection. The
+         first gate asks whether the trail is real at all; the second, deliberately stricter one,
+         throws out cosmic rays; the third and last asks <strong>short or long</strong>. Short means
+         an asteroid candidate and continues down the pipeline. <strong>Long means satellite, and
+         stops there.</strong></p>
+      <p>Across <strong>666,811 detections in 503 processed exposures</strong>, that final gate has
+         routed <strong>16 detections to LONG_SATELLITE</strong>, against 1,057 short asteroid
+         candidates, 2,343 cosmic rays and 419,160 rejections. The satellite count is low for a
+         mundane reason rather than an impressive one: our stamps are cut around catalogued
+         detections in archival fields chosen for reference depth, and a full-frame satellite trail
+         tends to fragment into many separate detections rather than presenting as one clean object.
+         We do not claim this as a satellite census.</p>
+      <p><strong>The gate earns its place for an honesty reason, not a scientific one.</strong> A
+         satellite streak is fast enough to link into a track exactly like an asteroid &mdash; but
+         satellites are not in the minor-planet catalogue our novelty filter queries. So a satellite
+         track would come back "no known fast mover at this position" and read as
+         <em>novel</em>: a fabricated discovery, produced by a correctly-functioning pipeline
+         asking the wrong catalogue. The linker is therefore restricted to short-routed candidates
+         only. The short-versus-long gate already told us which was which; the design decision is
+         simply to honour it.</p>
+      <p>The cascade itself is validated on real data. Run against the two dozen genuine ZTF streak
+         stamps published with the pretrained model, its real-versus-bogus gate accepted
+         <strong>24 of 24</strong>, and routed 21 of them as short asteroid candidates &mdash;
+         with the remaining three correctly ditched by the cosmic-ray gate as messy or
+         edge-clipped.</p>
+    </div>
+  </div>
+</section>
+
+<!-- ═════════════════════ 03 · WHY IT IS GETTING HARDER ═════════════════════ -->
+<section class="pad scrimmed" id="getting-harder" aria-labelledby="hardH">
+  <div class="wrap">
+    <div class="shead rv">
+      <span class="num">&mdash; 03 &middot; WHY IT IS GETTING HARDER</span>
+      <h2 id="hardH">This is now a data-quality problem for every wide-field survey on Earth.</h2>
+      <p>Filtering trails out is straightforward. Filtering them out <em>without</em> filtering out
+         the fast-moving asteroids you were looking for, in a sky that carries more of them every
+         year, is not.</p>
+    </div>
+
+    <div class="cols rv" data-d="1">
+      <div class="col">
+        <h3><b>A trail damages more than itself</b>Contamination is not local.</h3>
+        <p>A bright line across a frame does not merely occupy its own pixels. It disturbs the
+           background estimate around it, can saturate and bleed along detector columns, and leaves
+           subtraction residuals on either side once the frame is differenced against a reference
+           that has no trail in it. One satellite can degrade a region far wider than the line it
+           drew.</p>
+      </div>
+      <div class="col">
+        <h3><b>The cut is not free</b>Every filter costs real detections.</h3>
+        <p>Any rule aggressive enough to remove satellite trails reliably will also remove some
+           genuine fast movers, because at the extreme end the two populations overlap in exactly
+           the property being cut on. This is the same asymmetry that runs through the whole
+           pipeline: a rejected artefact costs nothing, a rejected real object is gone. Which is why
+           the decision is made by a trained gate that can be measured, rather than by a hand-tuned
+           length threshold nobody can audit.</p>
+      </div>
+    </div>
+
+    <div class="disc rv" data-d="2">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l9 16H3l9-16zM12 9v5M12 17v.5"/></svg>
+      <p><b>Worth saying plainly.</b> Satellites are not a flaw in the sky. They are useful
+         infrastructure that happens to sit between telescopes and everything beyond them, and the
+         mitigation work &mdash; darkening coatings, orientation control, published ephemerides so
+         observatories can schedule around passes &mdash; is real and ongoing. From this pipeline's
+         narrow point of view they are simply a class it must recognise and set aside before it is
+         allowed to say the word "candidate" about anything else.</p>
+    </div>
+  </div>
+</section>
+
+<!-- ═════════════════════ CTA ═════════════════════ -->
+<section class="cta wrap">
+  <span class="tag rv">The one real thing here</span>
+  <h2 class="rv" data-d="1">Go see what the cascade actually routed.</h2>
+  <p class="rv" data-d="2">The array, the altitude and the field notes above are invented. The
+     browsers below are not &mdash; they open the same working ZTF pipeline whose short-versus-long
+     gate is described in the panel above.</p>
+  <div class="mag-pair rv" data-d="3">
+    <a class="mag" href="../ui/survey.html" data-magnet id="surveyCta">
+      <span>Browse the survey</span>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h15M13 6l6 6-6 6"/></svg>
+    </a>
+    <a class="mag" href="../ui/cells.html" data-magnet id="cellsCta">
+      <span>Open the sky cells</span>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h15M13 6l6 6-6 6"/></svg>
+    </a>
+  </div>
+  <a class="cta-alt rv" data-d="4" href="index.html" data-magnet>Back to the overview</a>
+</section>
+
+</main>
+
+<footer>
+  <div class="wrap">
+    <div class="foot-grid">
+      <div>
+        <div class="foot-mark">NOCTIS<small>Imaging<br>ZTF &middot; Palomar &middot; public archive</small></div>
+      </div>
+      <div><h5>On this page</h5><ul>
+        <li><a href="#what-crosses" data-magnet>What crosses</a></li>
+        <li><a href="#telling-apart" data-magnet>Telling them apart</a></li>
+        <li><a href="#in-this-project" data-magnet>In this project</a></li>
+        <li><a href="#getting-harder" data-magnet>Why it is getting harder</a></li>
+      </ul></div>
+      <div><h5>Learn</h5><ul>
+        <li><a href="index.html" data-magnet>Overview</a></li>
+        <li><a href="about.html" data-magnet>About</a></li>
+        <li><a href="tutorials.html" data-magnet>Tutorials</a></li>
+        <li><a href="variable-star.html" data-magnet>Variable stars</a></li>
+        <li><a href="agn.html" data-magnet>Active galactic nuclei</a></li>
+        <li><a href="supernova.html" data-magnet>Supernovae</a></li>
+        <li><a href="asteroid.html" data-magnet>Asteroids &amp; fast movers</a></li>
+        <li><a href="satellite.html" data-magnet>Satellites</a></li>
+        <li><a href="artifact.html" data-magnet>Cosmic rays &amp; artifacts</a></li>
+      </ul></div>
+      <div><h5>The data</h5><ul>
+        <li><a href="../ui/index.html" data-magnet>Difference viewer</a></li>
+        <li><a href="../ui/guide.html" data-magnet>Viewer guide</a></li>
+        <li><a href="../ui/survey.html" data-magnet>Survey browser</a></li>
+        <li><a href="../ui/cells.html" data-magnet>Sky cells</a></li>
+      </ul></div>
+    </div>
+    <div class="foot-bot">
+      <span>&copy; 2026 NOCTIS Imaging</span>
+      <span id="footClock">— · —</span>
+    </div>
+  </div>
+</footer>
+
+<script>
+/* ═══════════════════════════════════════════════════════════════════════
+   NOCTIS ARRAY — satellite page
+   Single file, no build step, classic script (no modules, no fetch), so it
+   runs identically from file:// and from a server. This page has no
+   procedural sky and no sibling components — everything it needs is below.
+   ═══════════════════════════════════════════════════════════════════════ */
+(function(){
+'use strict';
+
+var RM = matchMedia('(prefers-reduced-motion: reduce)').matches;
+var lerp  = function(a,b,t){ return a+(b-a)*t; };
+var $  = function(s,r){ return (r||document).querySelector(s); };
+var $$ = function(s,r){ return Array.prototype.slice.call((r||document).querySelectorAll(s)); };
+
+/* ═══════════════════════════════════════════════════════════════════════
+   1 · SPLIT HEADLINE — per-character kinetic entry
+       Text lives in the DOM, not in a data- attribute: if this script never
+       runs the headline is still readable.
+   ═══════════════════════════════════════════════════════════════════════ */
+(function splitHead(){
+  $$('.ah .ln').forEach(function(ln, li){
+    var txt = (ln.textContent || '').trim();
+    if(!txt) return;
+    ln.textContent = '';
+    txt.split('').forEach(function(ch, i){
+      var s = document.createElement('span');
+      s.className = 'ch' + (ch === ' ' ? ' sp' : '');
+      s.textContent = ch === ' ' ? ' ' : ch;
+      s.style.transitionDelay = (0.30 + li*0.10 + i*0.028) + 's';
+      ln.appendChild(s);
+    });
+  });
+
+  var go = function(){ document.body.classList.add('lit'); };
+  if(RM){ go(); return; }
+  setTimeout(go, 900);                       // hard backstop: never stay dark
+  if(document.fonts && document.fonts.ready){
+    document.fonts.ready.then(function(){ requestAnimationFrame(go); })['catch'](go);
+  } else {
+    requestAnimationFrame(go);
+  }
+})();
+
+/* ═══════════════════════════════════════════════════════════════════════
+   2 · REVEAL OBSERVER (+ the scrolled-past sweep)
+   ═══════════════════════════════════════════════════════════════════════ */
+(function reveals(){
+  var targets = '.rv';
+  if(!('IntersectionObserver' in window)){
+    $$(targets).forEach(function(e){ e.classList.add('in'); });
+    return;
+  }
+  // threshold must stay small: several .rv blocks are taller than the viewport
+  // and would never reach a large intersection ratio.
+  var io = new IntersectionObserver(function(es){
+    es.forEach(function(e){ if(e.isIntersecting){ e.target.classList.add('in'); io.unobserve(e.target); } });
+  }, {threshold:.02, rootMargin:'0px 0px -5% 0px'});
+  $$(targets).forEach(function(e){ io.observe(e); });
+
+  /* A jump — anchor link, browser find, restored scroll position — can carry an
+     element from below the fold to above it without ever intersecting, leaving
+     it stuck at opacity 0. Sweep anything we've scrolled past. */
+  var sweepT = 0;
+  addEventListener('scroll', function(){
+    clearTimeout(sweepT);
+    sweepT = setTimeout(function(){
+      $$('.rv:not(.in)').forEach(function(e){
+        if(e.getBoundingClientRect().bottom < 0){ e.classList.add('in'); io.unobserve(e); }
+      });
+    }, 90);
+  }, {passive:true});
+})();
+
+/* ═══════════════════════════════════════════════════════════════════════
+   3 · CURSOR (spring) + MAGNETIC ELEMENTS
+   ═══════════════════════════════════════════════════════════════════════ */
+var cursor = (function(){
+  var ring = $('.cur'), dot = $('.cur-dot'), read = $('#curRead');
+  var x = innerWidth/2, y = innerHeight/2, rx = x, ry = y, dx = x, dy = y;
+  var magnets = [];
+  var refresh = function(){ magnets = $$('[data-magnet]'); };
+  refresh();
+
+  addEventListener('pointermove', function(e){
+    x = e.clientX; y = e.clientY;
+    if(!read) return;
+    // an invented but self-consistent equatorial readout
+    var mx = (x/innerWidth)*2 - 1, my = -((y/innerHeight)*2 - 1);
+    var ra = (150.02 + mx*0.42 + 360) % 360;
+    var dec = 2.18 + my*0.24;
+    var h = Math.floor(ra/15), m = Math.floor((ra/15-h)*60), s = Math.floor((((ra/15-h)*60)-m)*60);
+    var dd = Math.floor(Math.abs(dec)), dm = Math.floor((Math.abs(dec)-dd)*60);
+    var pad = function(v){ return String(v).length < 2 ? '0'+v : String(v); };
+    read.textContent = 'α ' + pad(h)+':'+pad(m)+':'+pad(s) +
+                       '  δ ' + (dec<0?'−':'+') + pad(dd)+'°'+pad(dm)+'′';
+  }, {passive:true});
+
+  function frame(){
+    if(!ring || !dot) return;
+    rx = lerp(rx, x, 0.16); ry = lerp(ry, y, 0.16);
+    dx = lerp(dx, x, 0.42); dy = lerp(dy, y, 0.42);
+    var hot = false, tx = rx, ty = ry;
+    for(var i=0;i<magnets.length;i++){
+      var mEl = magnets[i], r = mEl.getBoundingClientRect();
+      if(!r.width) continue;
+      var cx = r.left + r.width/2, cy = r.top + r.height/2;
+      var dist = Math.sqrt((x-cx)*(x-cx) + (y-cy)*(y-cy));
+      var reach = Math.max(r.width, r.height)*0.78 + 38;
+      if(dist < reach){
+        hot = true;
+        var kk = 1 - dist/reach;
+        tx = lerp(rx, cx, kk*0.72); ty = lerp(ry, cy, kk*0.72);
+        mEl.style.transform = 'translate(' + ((x-cx)*0.20*kk).toFixed(2) + 'px,' + ((y-cy)*0.26*kk).toFixed(2) + 'px)';
+        mEl.dataset.pulled = '1';
+      } else if(mEl.dataset.pulled === '1'){
+        mEl.style.transform = ''; mEl.dataset.pulled = '';
+      }
+    }
+    ring.style.transform = 'translate3d(' + tx.toFixed(2) + 'px,' + ty.toFixed(2) + 'px,0)';
+    dot.style.transform  = 'translate3d(' + dx.toFixed(2) + 'px,' + dy.toFixed(2) + 'px,0)';
+    ring.classList.toggle('is-hot', hot);
+    ring.classList.toggle('show-read', !hot);
+  }
+  return {frame:frame, refresh:refresh};
+})();
+
+/* ═══════════════════════════════════════════════════════════════════════
+   4 · AUDIO — procedural drone, opt-in, built on first click only
+   ═══════════════════════════════════════════════════════════════════════ */
+var audio = (function(){
+  var ac = null, on = false, master = null;
+  function build(){
+    var AC = window.AudioContext || window.webkitAudioContext;
+    if(!AC) return false;
+    ac = new AC();
+    master = ac.createGain(); master.gain.value = 0; master.connect(ac.destination);
+
+    var filt = ac.createBiquadFilter();
+    filt.type = 'lowpass'; filt.frequency.value = 340; filt.Q.value = 0.7;
+    filt.connect(master);
+
+    [55, 55.4, 82.5, 110.3].forEach(function(f, i){
+      var o = ac.createOscillator(); o.type = i<2 ? 'sawtooth' : 'sine'; o.frequency.value = f;
+      var gn = ac.createGain(); gn.gain.value = i<2 ? 0.055 : 0.035;
+      var lfo = ac.createOscillator(); lfo.frequency.value = 0.03 + i*0.017;
+      var lg = ac.createGain(); lg.gain.value = i<2 ? 0.03 : 0.02;
+      lfo.connect(lg); lg.connect(gn.gain); lfo.start();
+      o.connect(gn); gn.connect(filt); o.start();
+    });
+
+    // faint pink-ish noise bed = detector read noise
+    var len = ac.sampleRate*2;
+    var buf = ac.createBuffer(1, len, ac.sampleRate), dat = buf.getChannelData(0);
+    var b0=0, b1=0, b2=0;
+    for(var i2=0;i2<len;i2++){
+      var w = Math.random()*2 - 1;
+      b0 = 0.99765*b0 + w*0.0990460;
+      b1 = 0.96300*b1 + w*0.2965164;
+      b2 = 0.57000*b2 + w*1.0526913;
+      dat[i2] = (b0+b1+b2+w*0.1848)*0.06;
+    }
+    var src = ac.createBufferSource(); src.buffer = buf; src.loop = true;
+    var nf = ac.createBiquadFilter(); nf.type = 'bandpass'; nf.frequency.value = 900; nf.Q.value = 0.4;
+    var ng = ac.createGain(); ng.gain.value = 0.10;
+    src.connect(nf); nf.connect(ng); ng.connect(master); src.start();
+    return true;
+  }
+  function toggle(){
+    try{
+      if(!ac && !build()) return false;
+      if(ac.state === 'suspended') ac.resume();
+      on = !on;
+      master.gain.cancelScheduledValues(ac.currentTime);
+      master.gain.setTargetAtTime(on ? 0.30 : 0, ac.currentTime, 0.5);
+      return on;
+    } catch(err){ return false; }
+  }
+  function blip(kind){
+    if(!on || !ac) return;
+    try{
+      var t = ac.currentTime;
+      var o = ac.createOscillator(), gn = ac.createGain();
+      var base = [520, 660, 880, 1320][Math.max(0, Math.min(3, kind|0))];
+      o.type = 'sine';
+      o.frequency.setValueAtTime(base, t);
+      o.frequency.exponentialRampToValueAtTime(base*1.35, t+0.10);
+      gn.gain.setValueAtTime(0.0001, t);
+      gn.gain.linearRampToValueAtTime(0.055, t+0.008);
+      gn.gain.exponentialRampToValueAtTime(0.0001, t+0.34);
+      var f = ac.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = base*1.2; f.Q.value = 3;
+      o.connect(f); f.connect(gn); gn.connect(master);
+      o.start(t); o.stop(t+0.4);
+    } catch(err){ /* an audio hiccup is never worth breaking the page over */ }
+  }
+  return {toggle:toggle, blip:blip};
+})();
+
+var soundBtn = $('#sound');
+if(soundBtn){
+  soundBtn.addEventListener('click', function(){
+    this.setAttribute('aria-pressed', String(audio.toggle()));
+  });
+}
+
+/* ═══════════════════════════════════════════════════════════════════════
+   5 · THEME — art-directed night ⇄ plate, via View Transitions
+   ═══════════════════════════════════════════════════════════════════════ */
+(function theme(){
+  var btn = $('#theme'), root = document.documentElement;
+  if(!btn) return;
+  function apply(next){
+    root.dataset.theme = next;
+    // sibling components elsewhere in the site re-read their colours off this
+    document.dispatchEvent(new CustomEvent('noctis:theme'));
+  }
+  btn.addEventListener('click', function(){
+    var next = root.dataset.theme === 'night' ? 'plate' : 'night';
+    var r = btn.getBoundingClientRect();
+    var cx = r.left + r.width/2, cy = r.top + r.height/2;
+    var rad = Math.sqrt(
+      Math.pow(Math.max(cx, innerWidth-cx), 2) + Math.pow(Math.max(cy, innerHeight-cy), 2)
+    );
+    if(document.startViewTransition && !RM){
+      var vt = document.startViewTransition(function(){ apply(next); });
+      vt.ready.then(function(){
+        root.animate(
+          {clipPath:['circle(0px at '+cx+'px '+cy+'px)', 'circle('+rad+'px at '+cx+'px '+cy+'px)']},
+          {duration:760, easing:'cubic-bezier(.76,0,.24,1)', pseudoElement:'::view-transition-new(root)'}
+        );
+      })['catch'](function(){});
+    } else {
+      apply(next);
+    }
+    audio.blip(1);
+  });
+})();
+
+/* ═══════════════════════════════════════════════════════════════════════
+   6 · FILE:// GUARD — the viewer needs http, this page does not
+   ═══════════════════════════════════════════════════════════════════════ */
+(function fileGate(){
+  var gate = $('#fileGate'); if(!gate) return;
+  // Only file:// is a problem. Served over http(s) the links just work.
+  if(location.protocol !== 'file:') return;
+
+  var open = function(e){ e.preventDefault(); gate.hidden = false; document.body.style.overflow = 'hidden'; };
+  // Gate EVERY link into ui/, not a hardcoded id list: both ui/ pages need http
+  // (fetch() is blocked on file://), and an id list silently misses any tab
+  // added later.
+  Array.prototype.forEach.call(document.querySelectorAll('a[href^="../ui/"]'),
+    function(el){ el.addEventListener('click', open); });
+
+  var close = function(){ gate.hidden = true; document.body.style.overflow = ''; };
+  var closeBtn = $('#fgClose'); if(closeBtn) closeBtn.addEventListener('click', close);
+  gate.addEventListener('click', function(e){ if(e.target === gate) close(); });
+  addEventListener('keydown', function(e){ if(e.key === 'Escape' && !gate.hidden) close(); });
+
+  var copyBtn = $('#fgCopy');
+  if(copyBtn){
+    copyBtn.addEventListener('click', function(){
+      var self = this, txt = $('#fgCmd').textContent;
+      var done = function(label){ self.textContent = label; setTimeout(function(){ self.textContent = 'copy'; }, 1600); };
+      // clipboard is blocked on file:// in some browsers
+      if(navigator.clipboard && navigator.clipboard.writeText){
+        navigator.clipboard.writeText(txt).then(function(){ done('copied'); })['catch'](function(){ done('select it'); });
+      } else { done('select it'); }
+    });
+  }
+})();
+
+/* ═══════════════════════════════════════════════════════════════════════
+   7 · NAV STATE + CLOCK + SMOOTH ANCHORS
+   ═══════════════════════════════════════════════════════════════════════ */
+(function chrome(){
+  var nav = $('#nav'), foot = $('#footClock');
+
+  function tick(){
+    var d = new Date();
+    if(foot) foot.textContent = d.toISOString().slice(0,10) + '  ·  ' + d.toISOString().slice(11,19) + ' UTC';
+  }
+  tick(); setInterval(tick, 1000);
+
+  function onScroll(){ if(nav) nav.classList.toggle('stuck', scrollY > 60); }
+  addEventListener('scroll', onScroll, {passive:true});
+  onScroll();
+
+  // smooth in-page anchors only — anything with a path in it is real navigation.
+  // NB: the nav holds EXTERNAL links; feeding those to querySelector throws.
+  $$('a[href^="#"]').forEach(function(a){
+    a.addEventListener('click', function(e){
+      var id = a.getAttribute('href');
+      if(id === '#') return;
+      var t;
+      try { t = document.querySelector(id); } catch(err){ return; }
+      if(!t) return;
+      e.preventDefault();
+      t.scrollIntoView({behavior: RM ? 'auto' : 'smooth', block:'start'});
+    });
+  });
+})();
+
+/* ═══════════════════════════════════════════════════════════════════════
+   8 · MAIN LOOP — the cursor spring is the only per-frame work here
+   ═══════════════════════════════════════════════════════════════════════ */
+(function loop(){
+  function frame(){ requestAnimationFrame(frame); cursor.frame(); }
+  requestAnimationFrame(frame);
+
+  var rt = 0;
+  addEventListener('resize', function(){
+    clearTimeout(rt);
+    rt = setTimeout(function(){ cursor.refresh(); }, 120);
+  }, {passive:true});
+})();
+
+/* keyboard: T toggles theme, S toggles sound — small nicety, announced nowhere */
+addEventListener('keydown', function(e){
+  if(e.target && e.target.matches && e.target.matches('input,textarea,select')) return;
+  if(e.key === 't' || e.key === 'T'){ var t = $('#theme'); if(t) t.click(); }
+  if(e.key === 's' || e.key === 'S'){ var s = $('#sound'); if(s) s.click(); }
+});
+
+})();
+</script>
+
+</body>
+</html>

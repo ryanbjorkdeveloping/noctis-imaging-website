@@ -281,8 +281,8 @@ def dedupe_epochs(epochs):
 def build_cell(cell, con, size, force, want_sky=True):
     key = cell["cell_key"]
     epochs = dedupe_epochs(cell.get("epochs") or [])
-    if len(epochs) < 2:
-        return None, "only %d real visit - nothing to stack against" % len(epochs)
+    if len(epochs) < 1:
+        return None, "0 real visits - nothing to show"
 
     out_dir = os.path.join(OUT_ROOT, key)
     manifest_path = os.path.join(out_dir, "manifest.json")
@@ -455,20 +455,26 @@ def main():
             print("  skip %-20s %s" % (c["cell_key"], msg))
             continue
         print("  ok   %-20s %-24s %5.1fs" % (c["cell_key"], msg, time.time() - t0))
+        # the LATEST epoch is the representative thumbnail — most complete detection
+        # set, and "what does this cell look like right now" is the natural default.
+        # Stashed here (not left for the frontend to guess) so the grid page can draw
+        # a thumbnail from THIS index alone, no per-cell manifest fetch required.
         index.append({
             "cell_key": man["cell_key"], "ra": man["ra"], "dec": man["dec"],
             "n_epochs": len(man["epochs"]),
             "has_sky": bool(man.get("sky")),
             "width": man["grid"]["width"], "height": man["grid"]["height"],
             "span_hours": round((man["epochs"][-1]["obsjd"] - man["epochs"][0]["obsjd"]) * 24.0, 3),
+            "thumb": man["epochs"][-1]["image"],
         })
     con.close()
 
     with open(os.path.join(OUT_ROOT, "index.json"), "w") as fh:
         json.dump({
-            "note": ("Cells with 2+ epochs, each baked as a stack of difference images "
-                     "on one shared pixel grid. Single-epoch cells have nothing to blink "
-                     "against and are absent by design - not a failure."),
+            "note": ("Every cell with at least one real visit, baked as a difference-image "
+                     "stack on one shared pixel grid. 2+ epochs also get a blink comparator; "
+                     "a single visit still gets its full difference-image view, just nothing "
+                     "to blink against yet."),
             "stacks": index,
             "skipped": [{"cell_key": k, "reason": r} for k, r in skipped],
         }, fh, indent=1)

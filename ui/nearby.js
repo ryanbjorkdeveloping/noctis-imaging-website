@@ -201,12 +201,14 @@
       }
     });
 
-    // restore persisted collapse state
+    // Default COLLAPSED — the sky is the hero on first paint, not a wall of
+    // panels; a user who explicitly reopened it last time (localStorage "0")
+    // gets it open again. Only an explicit "0" un-collapses.
     try {
-      if (localStorage.getItem("ztf-nearby-collapsed") === "1") {
-        applyCollapsed(true);
-      }
-    } catch (_) { /* localStorage may be blocked; ignore */ }
+      applyCollapsed(localStorage.getItem("ztf-nearby-collapsed") !== "0");
+    } catch (_) {
+      applyCollapsed(true);
+    }
   }
 
   function applyCollapsed(c) {

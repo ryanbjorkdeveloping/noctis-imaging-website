@@ -1,7 +1,11 @@
 /* ═══════════════════════════════════════════════════════════════════════════
    NOCTIS ARRAY — build-log timeline
    ---------------------------------------------------------------------------
-   Renders the array's construction history into <div id="about-timeline">.
+   Renders the REAL project's build history into <div id="about-timeline">.
+   Unlike the rest of the NOCTIS ARRAY design skin, about.html and this
+   component describe the actual astronomical_image_ai_detection pipeline —
+   see CLAUDE.md at the project root for the full technical record each
+   entry below is a condensed version of.
 
    Self-sufficient, like ui/panel.js: it injects its own stylesheet (resolved
    from THIS script's own src, not the document base), builds all of its DOM,
@@ -15,11 +19,11 @@
        so the night/plate theme swap is free and needs no JS
 
    The marker glyph beside each entry is procedural and carries information:
-   the number of ticks around the ring is the number of tubes on the mount at
-   that moment. Entry one has none — it is a bare reticle, because at that
-   point the observatory was a set of seeing monitors on a ridge. The final
-   entries wear a full eighteen-tick crown. The same figure is repeated as
-   text in each entry's meta row, so nothing lives only in the graphic.
+   the number of ticks around the ring is how many of the six pipeline stages
+   were working by that entry. Entry one has none — it is a bare reticle,
+   because at that point there was raw data and no pipeline yet. The final
+   entry wears a full six-tick ring. The same figure is repeated as text in
+   each entry's meta row, so nothing lives only in the graphic.
    ═══════════════════════════════════════════════════════════════════════════ */
 
 (function () {
@@ -38,99 +42,102 @@
 
   /* ═════════════════════════════════════════════════════════════════════
      THE DATA — edit here. Everything below is generated from this array.
-     `tubes` drives the marker glyph. `accent` picks a token: cy / am / vi / gr.
+     `tubes` drives the marker glyph (repurposed here as "stages complete").
+     `accent` picks a token: cy / am / vi / gr. `datetime` is left unset
+     where the exact date isn't on record — buildItem() skips the <time>
+     datetime attribute rather than guess one.
      ═════════════════════════════════════════════════════════════════════ */
   var ENTRIES = [
     {
-      year: "2026",
-      month: "APR",
-      datetime: "2026-04",
-      tag: "01 — SITE",
+      year: "01",
+      month: "ALIGN",
+      tag: "01 — ALIGNMENT",
       accent: "vi",
-      tubes: 0,
-      title: "Two winters spent measuring nothing.",
-      body:
-        "Seventeen ridges across the Atacama carried seeing monitors for twenty-six months and " +
-        "were otherwise ignored. Tácana won on the least romantic number in the dossier — not " +
-        "the darkest sky, but the most boring one.",
-      meta: [["Tubes", "00 / 18"], ["Median seeing", "1.28″"]]
-    },
-    {
-      year: "2027",
-      month: "FEB",
-      datetime: "2027-02",
-      tag: "02 — FIRST LIGHT",
-      accent: "am",
       tubes: 1,
-      title: "One tube on a mount built for eighteen.",
+      title: "The pixels wouldn't stay still.",
       body:
-        "First light was a thirty-second frame of a field chosen because nothing in it ever " +
-        "happens. It came back with 203 411 sources and a hairline tilt in the focal plane that " +
-        "cost us the rest of the month.",
-      meta: [["Tubes", "01 / 18"], ["First field", "N–0468"]]
+        "Raw ZTF epochs of the same field don't land on identical pixels — a small pointing " +
+        "drift is enough to make a star that never moved look like it did. Fixed by reprojecting " +
+        "every epoch onto one shared WCS grid, verified by subtracting two aligned frames and " +
+        "watching the stars cancel to flat gray with no dipoles.",
+      meta: [["Stage", "01 / 06"], ["Method", "WCS reproject"]]
     },
     {
-      year: "2028",
-      month: "SEP",
-      datetime: "2028-09",
-      tag: "03 — SUBTRACTION",
-      accent: "cy",
-      tubes: 6,
-      title: "The static sky finally cancelled.",
-      body:
-        "Two years of pointing at a boring field paid for itself in one night: the reference " +
-        "stack crossed two hundred epochs and the subtraction went flat. Two hundred million " +
-        "stars vanished at once, leaving forty-one thousand residuals — almost all of them garbage.",
-      meta: [["Tubes", "06 / 18"], ["Reference depth", "214 epochs"]]
-    },
-    {
-      year: "2029",
-      month: "NOV",
-      datetime: "2029-11",
-      tag: "04 — CASCADE",
-      accent: "vi",
-      tubes: 12,
-      title: "Forty thousand residuals is not a feed. It is a staffing problem.",
-      body:
-        "Three gates went in behind the subtraction — real or bogus, keep or ditch, short or " +
-        "long — each permitted to be wrong in only one direction. The nightly human queue fell " +
-        "from forty thousand to about ninety.",
-      meta: [["Tubes", "12 / 18"], ["Queue / night", "~90"]]
-    },
-    {
-      year: "2030",
-      month: "JUN",
-      datetime: "2030-06",
-      tag: "05 — FULL ARRAY",
+      year: "02",
+      month: "DIFF",
+      tag: "02 — SUBTRACTION",
       accent: "am",
-      tubes: 18,
-      title: "Eighteen of eighteen, co-pointed.",
+      tubes: 2,
+      title: "Naive subtraction wasn't enough.",
       body:
-        "The last six tubes went up in a single shutdown. Aligning eighteen optical trains onto " +
-        "one shared pixel grid took four months longer than bolting them to the platform, which " +
-        "surprised nobody who had done it before.",
-      meta: [["Tubes", "18 / 18"], ["Field of view", "94 deg²"]]
+        "Candidate minus reference, with no matching, left a dipole at every star. PSF and " +
+        "photometric matching (ois, then ZOGY) closed most of the gap, and the result was " +
+        "checked against ZTF's own official difference image for the same exposure — same " +
+        "residual, same spot on the frame.",
+      meta: [["Stage", "02 / 06"], ["Validated vs", "ZTF's own diff"]]
     },
     {
-      year: "2031",
-      month: "JAN",
-      datetime: "2031-01",
-      tag: "06 — OPEN STREAM",
-      accent: "gr",
-      tubes: 18,
-      live: true,
-      title: "The stream went public, with no embargo.",
+      year: "03",
+      month: "DETECT",
+      tag: "03 — DETECTION",
+      accent: "cy",
+      tubes: 3,
+      title: "Detect everything, judge nothing yet.",
       body:
-        "Every alert leaves the building the moment it clears the cascade — no proprietary " +
-        "period, no internal look first, median latency 9.4 seconds. We are routinely scooped " +
-        "on our own data, which is the intended behaviour.",
-      meta: [["Tubes", "18 / 18"], ["Alert latency", "9.4 s"]]
+        "Segmentation over the difference image at a deliberately loose 3σ threshold — a missed " +
+        "real object is permanent, a false one is cheap to filter later. Produces a catalog plus " +
+        "a sci/ref/diff cutout per candidate, format-checked against ZTF's own 63×63 alert stamps.",
+      meta: [["Stage", "03 / 06"], ["Threshold", "3σ, on purpose"]]
+    },
+    {
+      year: "04",
+      month: "CLASSIFY",
+      tag: "04 — CLASSIFICATION",
+      accent: "vi",
+      tubes: 4,
+      title: "Most detections are noise. Say so.",
+      body:
+        "A pretrained CNN (braai) gates real from bogus — 0.957 recall on ZTF's own clean " +
+        "reference stamps, only ~0.05 on this project's shallower own reference, a gap traced to " +
+        "a registration dipole rather than a broken model. Type classification (variable star, " +
+        "AGN, supernova, asteroid) layers on top via ALeRCE plus a locally-run backup CNN.",
+      meta: [["Stage", "04 / 06"], ["braai recall (native)", "0.957"]]
+    },
+    {
+      year: "05",
+      month: "LINK",
+      tag: "05 — MOTION",
+      accent: "am",
+      tubes: 5,
+      title: "A fast asteroid is a streak, not a dot.",
+      body:
+        "A second, parallel cascade (DeepStreaks) flags streak candidates and separates fast " +
+        "asteroids from satellites; a custom cross-field linker fuses same-night detections into " +
+        "one track with a measured rate. Blind-recovered the real near-Earth asteroid 2019 BE5 " +
+        "across two ZTF fields with no ephemeris fed into detection.",
+      meta: [["Stage", "05 / 06"], ["Recovered", "2019 BE5, blind"]]
+    },
+    {
+      year: "06",
+      month: "SURVEY",
+      datetime: "2026-08",
+      tag: "06 — SURVEY + UI",
+      accent: "gr",
+      tubes: 6,
+      live: true,
+      title: "From one field to a resumable, browsable survey.",
+      body:
+        "The pipeline was pulled out of a single notebook into a callable library, wrapped in a " +
+        "resumable harvester that can be pointed at any night or region, backed by a results " +
+        "store, and exported as the difference viewer, survey map, and per-cell aligned-image " +
+        "stacks linked from the nav above.",
+      meta: [["Stage", "06 / 06"], ["Built with", "Claude Code"]]
     }
   ];
 
-  var HEAD_LABEL = "Build log — 2026 → 2031";
-  var LEGEND_TEXT = "Ring ticks = tubes on the mount";
-  var FOOT_TEXT = "Log ends · survey epoch 2031.4 · 18 of 18 tubes · nominal";
+  var HEAD_LABEL = "Build log — six stages, one pipeline";
+  var LEGEND_TEXT = "Ring ticks = pipeline stages complete";
+  var FOOT_TEXT = "Log ends · six stages built · survey + UI live";
 
   /* ═════════════════════════════════════════════════════════════════════
      Helpers
@@ -281,7 +288,7 @@
     /* — year column — */
     var yearWrap = el("div", "ntl-year");
     var time = el("time", "ntl-y", entry.year);
-    time.setAttribute("datetime", entry.datetime);
+    if (entry.datetime) time.setAttribute("datetime", entry.datetime);
     yearWrap.appendChild(time);
     yearWrap.appendChild(el("span", "ntl-m", entry.month));
 

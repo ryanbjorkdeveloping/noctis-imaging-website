@@ -18,15 +18,15 @@
   max-width: 92vw;
   height: 100vh;
   box-sizing: border-box;
-  background: #0b0e16;
-  color: #cfd7e6;
-  font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  background: var(--bg);
+  color: var(--ink);
+  font: 14px/1.5 var(--ff-d);
   transform: translateX(-100%);
   transition: transform 0.22s ease;
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  border-right: 1px solid rgba(255, 255, 255, 0.10);
+  border-right: 1px solid var(--line);
   box-shadow: 8px 0 24px rgba(0, 0, 0, 0.45);
   will-change: transform;
 }
@@ -37,15 +37,16 @@
 
 .ztf-sidebar-trigger {
   position: fixed;
-  top: 14px;
+  /* below the fixed nav + honesty strip (theme.css --chrome-h) */
+  top: calc(var(--chrome-h, 86px) + 12px);
   left: 14px;
   z-index: 1450;
   width: 36px;
   height: 36px;
-  background: rgba(11, 14, 22, 0.9);
-  color: #cfd7e6;
-  border: 1px solid rgba(255, 255, 255, 0.18);
-  border-radius: 6px;
+  background: var(--card-2);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 2px;
   cursor: pointer;
   font-size: 18px;
   font-weight: 600;
@@ -58,13 +59,13 @@
 }
 
 .ztf-sidebar-trigger:hover {
-  background: rgba(255, 209, 102, 0.18);
-  border-color: #ffd166;
-  color: #ffd166;
+  background: color-mix(in srgb, var(--am) 18%, transparent);
+  border-color: var(--am);
+  color: var(--am);
 }
 
 .ztf-sidebar-trigger:active {
-  background: rgba(255, 209, 102, 0.30);
+  background: color-mix(in srgb, var(--am) 30%, transparent);
 }
 
 .ztf-sidebar-header {
@@ -73,7 +74,7 @@
   justify-content: space-between;
   gap: 8px;
   padding: 12px 12px 10px 12px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  border-bottom: 1px solid var(--line);
 }
 
 .ztf-sidebar-title-wrap {
@@ -85,13 +86,13 @@
 .ztf-sidebar-title {
   font-size: 14px;
   font-weight: 600;
-  color: #ffd166;
+  color: var(--am);
   line-height: 1.3;
 }
 
 .ztf-sidebar-honest {
   font-size: 11px;
-  color: #8b95a7;
+  color: var(--ink-2);
   line-height: 1.4;
   margin-top: 2px;
 }
@@ -100,10 +101,10 @@
   flex: 0 0 auto;
   width: 26px;
   height: 26px;
-  background: rgba(255, 255, 255, 0.06);
-  color: #cfd7e6;
-  border: 1px solid rgba(255, 255, 255, 0.18);
-  border-radius: 5px;
+  background: color-mix(in srgb, var(--ink) 6%, transparent);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 2px;
   cursor: pointer;
   font-size: 15px;
   line-height: 1;
@@ -112,15 +113,15 @@
 }
 
 .ztf-sidebar-close:hover {
-  background: rgba(255, 209, 102, 0.18);
-  border-color: #ffd166;
-  color: #ffd166;
+  background: color-mix(in srgb, var(--am) 18%, transparent);
+  border-color: var(--am);
+  color: var(--am);
 }
 
 .ztf-sidebar-filters {
   flex: 0 0 auto;
   padding: 10px 12px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  border-bottom: 1px solid var(--line);
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -150,18 +151,18 @@
   flex-direction: column;
   gap: 4px;
   font-size: 12px;
-  color: #8b95a7;
+  color: var(--ink-2);
 }
 
 .ztf-sidebar-search,
 .ztf-sidebar-slider,
 .ztf-sidebar-select,
 .ztf-sidebar-checkbox {
-  background: rgba(255, 255, 255, 0.06);
-  color: #cfd7e6;
-  border: 1px solid rgba(255, 255, 255, 0.18);
-  border-radius: 5px;
-  font: 13px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  background: color-mix(in srgb, var(--ink) 6%, transparent);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 2px;
+  font: 13px/1.4 var(--ff-d);
   box-sizing: border-box;
 }
 
@@ -171,13 +172,13 @@
 }
 
 .ztf-sidebar-search::placeholder {
-  color: #6b7585;
+  color: var(--ink-3);
 }
 
 .ztf-sidebar-search:focus,
 .ztf-sidebar-select:focus {
   outline: none;
-  border-color: #ffd166;
+  border-color: var(--am);
 }
 
 .ztf-sidebar-slider {
@@ -192,13 +193,13 @@
 
 .ztf-sidebar-slider::-webkit-slider-runnable-track {
   height: 4px;
-  background: rgba(255, 255, 255, 0.18);
+  background: var(--line);
   border-radius: 2px;
 }
 
 .ztf-sidebar-slider::-moz-range-track {
   height: 4px;
-  background: rgba(255, 255, 255, 0.18);
+  background: var(--line);
   border-radius: 2px;
 }
 
@@ -207,17 +208,17 @@
   width: 14px;
   height: 14px;
   margin-top: -5px;
-  background: #ffd166;
+  background: var(--am);
   border-radius: 50%;
-  border: 1px solid #0b0e16;
+  border: 1px solid var(--bg);
 }
 
 .ztf-sidebar-slider::-moz-range-thumb {
   width: 14px;
   height: 14px;
-  background: #ffd166;
+  background: var(--am);
   border-radius: 50%;
-  border: 1px solid #0b0e16;
+  border: 1px solid var(--bg);
 }
 
 .ztf-sidebar-snr-label {
@@ -225,7 +226,7 @@
 }
 
 .ztf-sidebar-snr-value {
-  color: #ffd166;
+  color: var(--am);
   font-weight: 600;
 }
 
@@ -234,7 +235,7 @@
   align-items: center;
   gap: 5px;
   font-size: 12px;
-  color: #cfd7e6;
+  color: var(--ink);
   cursor: pointer;
 }
 
@@ -242,7 +243,7 @@
   width: 14px;
   height: 14px;
   cursor: pointer;
-  accent-color: #ffd166;
+  accent-color: var(--am);
 }
 
 .ztf-sidebar-select-label {
@@ -250,7 +251,7 @@
   align-items: center;
   gap: 5px;
   font-size: 12px;
-  color: #8b95a7;
+  color: var(--ink-2);
 }
 
 .ztf-sidebar-select {
@@ -279,13 +280,13 @@
 
 .ztf-sidebar-list::-webkit-scrollbar-thumb,
 .ztf-sidebar-list-wrap::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.18);
+  background: var(--line);
   border-radius: 3px;
 }
 
 .ztf-sidebar-list::-webkit-scrollbar-thumb:hover,
 .ztf-sidebar-list-wrap::-webkit-scrollbar-thumb:hover {
-  background: rgba(255, 255, 255, 0.28);
+  background: color-mix(in srgb, var(--ink) 28%, transparent);
 }
 
 .ztf-sidebar-list::-webkit-scrollbar-track,
@@ -296,11 +297,11 @@
 .ztf-sidebar-row {
   padding: 0;
   margin: 0;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.04);
+  border-bottom: 1px solid var(--line-2);
 }
 
 .ztf-sidebar-row:hover {
-  background: rgba(255, 209, 102, 0.06);
+  background: color-mix(in srgb, var(--am) 6%, transparent);
 }
 
 .ztf-sidebar-details {
@@ -344,13 +345,13 @@
   overflow: hidden;
   text-overflow: ellipsis;
   font-size: 13px;
-  color: #cfd7e6;
+  color: var(--ink);
 }
 
 .ztf-sidebar-snr {
   flex: 0 0 auto;
   font-size: 11px;
-  color: #8b95a7;
+  color: var(--ink-2);
   white-space: nowrap;
 }
 
@@ -366,15 +367,15 @@
 }
 
 .ztf-sidebar-verdict-real {
-  background: rgba(74, 144, 226, 0.18);
-  color: #74b9ff;
-  border-color: rgba(74, 144, 226, 0.45);
+  background: color-mix(in srgb, var(--cy) 18%, transparent);
+  color: var(--cy);
+  border-color: color-mix(in srgb, var(--cy) 45%, transparent);
 }
 
 .ztf-sidebar-verdict-uncertain {
-  background: rgba(255, 255, 255, 0.08);
-  color: #8b95a7;
-  border-color: rgba(255, 255, 255, 0.18);
+  background: var(--line);
+  color: var(--ink-2);
+  border-color: var(--line);
 }
 
 .ztf-sidebar-verdict-bogus {
@@ -385,8 +386,8 @@
 
 .ztf-sidebar-verdict-na {
   background: transparent;
-  color: #6b7585;
-  border-color: rgba(255, 255, 255, 0.12);
+  color: var(--ink-3);
+  border-color: var(--line);
 }
 
 .ztf-sidebar-braai {
@@ -395,13 +396,13 @@
   text-align: center;
   font-size: 12px;
   font-weight: 700;
-  color: #ffd166;
+  color: var(--am);
 }
 
 .ztf-sidebar-expanded {
   padding: 4px 10px 8px 26px;
   font-size: 11px;
-  color: #8b95a7;
+  color: var(--ink-2);
   background: rgba(0, 0, 0, 0.18);
 }
 
@@ -412,7 +413,7 @@
 .ztf-sidebar-fly {
   display: inline-block;
   margin-top: 4px;
-  color: #ffd166;
+  color: var(--am);
   text-decoration: none;
   font-size: 11px;
 }
@@ -424,7 +425,7 @@
 .ztf-sidebar-empty {
   padding: 18px 14px;
   font-size: 12px;
-  color: #8b95a7;
+  color: var(--ink-2);
   text-align: center;
 }
 

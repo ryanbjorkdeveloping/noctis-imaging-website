@@ -1,0 +1,475 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="night">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>Cell difference viewer — NOCTIS</title>
+  <meta name="description" content="A real Aladin Lite v3 / WebGL2 FITS viewer for one ZTF sky cell: its own deep reference co-add and its own official difference image per epoch, on a real WCS grid, with the pipeline's detection markers overlaid.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,100..900&family=JetBrains+Mono:wght@200;400;700&display=swap" rel="stylesheet">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect x='4' y='4' width='24' height='24' fill='none' stroke='%237ae2ff' stroke-width='1.6'/><path d='M16 4v24M4 16h24' stroke='%237ae2ff' stroke-width='1' opacity='.5'/><circle cx='21' cy='11' r='2.6' fill='%23ff8a3d'/></svg>">
+  <!-- ui/theme.css: the shared NOCTIS chrome system — same nav/panel language
+       as ui/index.html and ui/cells.html. Styles chrome ONLY, never
+       #aladin-lite-container or anything inside it. -->
+  <link rel="stylesheet" href="theme.css">
+  <!-- ui/detail-drawer.css: the per-detection drawer + the five honesty-category
+       hues, shared verbatim with ui/survey.html. Pairs with survey-detail.js
+       below, which owns the drawer's markup and its honesty wording. -->
+  <link rel="stylesheet" href="detail-drawer.css">
+  <!--
+    ═══════════════════════════════════════════════════════════════════════
+    ui/cell-aladin.html — the real Aladin Lite v3 FITS viewer, PER CELL
+    ---------------------------------------------------------------------------
+    ui/index.html proved this whole architecture (HiPS-base + FITS overlays,
+    the ztf-change diverging colormap, the GL texture-filter smoothing shim,
+    live tuning) but only for ONE hardcoded field (468/c03/q2) whose FITS were
+    baked by a separate, heavy per-field pipeline (bootstrap.sh).
+
+    ui/build_cell_fits.py closed that gap: it reprojects EVERY cell's own deep
+    reference co-add and EVERY epoch's own official difference image onto a
+    proper TAN WCS grid (reusing build_cell_stacks.py's already-proven
+    reprojection helpers, so it is astrometrically identical to the existing
+    PNG stack), writing real FITS instead of 8-bit PNG. This page is the
+    viewer on top of that data: read ?key=<cell_key>, fetch that cell's own
+    fits/manifest.json, and render its OWN reference + OWN per-epoch diffs —
+    not a link to the one demo field.
+
+    Two layers only (no 2-band colour composite, no BE5 recovery-track
+    overlay — those have no per-cell equivalent):
+      ref  — the deep reference co-add (grayscale, asinh, cuts from the
+             manifest's own ref_sky_mu/ref_sky_sigma).
+      diff — the SELECTED epoch's official difference image (the ztf-change
+             diverging colormap, cuts from the manifest's own diff_sigma,
+             shared across every epoch so switching epochs never re-guesses
+             a stretch). A cell can have up to 16 epochs; every epoch's diff
+             FITS is preloaded as its OWN Aladin overlay layer and epoch
+             stepping just swaps which one is visible (fast, no re-fetch) —
+             the "bounded window" the brief allowed, taken to its full extent
+             since even the busiest cell is only ~70 MB of diff FITS total.
+
+    Catalog markers read data/survey/exposures/<exposure_id>.json for
+    whichever epoch is selected (already built by ui/build_survey.py, already
+    used by ui/cell.js) and are rebuilt on every epoch change — adapting
+    catalog-overlay.js's reticle-drawing technique (function-valued `shape`,
+    sign→hue, braai_pass→shape) and cell.js's pathB_matched tri-state
+    honesty discipline (never collapse "asked, no match" into "not run").
+    ═══════════════════════════════════════════════════════════════════════
+  -->
+  <style>
+    /* DO NOT re-add `#aladin-lite-container > div { width:100%; height:100% }`
+       — see ui/index.html's identical comment. Aladin builds its own control
+       DIVs as direct children of this container; stretching them to 100%
+       stacks invisible pointer-events:auto blankets over the canvas and
+       kills wheel-zoom/drag-pan. The container is already sized explicitly. */
+  </style>
+  <style>
+    html, body { margin: 0; padding: 0; height: 100%; background: var(--bg, #04060c); overflow: hidden; }
+    body { font-family: var(--ff-d, -apple-system, sans-serif); }
+    #aladin-lite-container { width: 100vw; height: 100vh; background: var(--bg, #04060c); }
+
+    #status {
+      position: absolute; bottom: 14px; left: 14px; z-index: 999;
+      background: var(--card-2); color: var(--ink);
+      padding: 6px 10px; border-radius: 2px;
+      font: 11px/1.45 var(--ff-m), monospace;
+      border: 1px solid var(--line);
+      max-width: 340px; max-height: 84px; overflow: hidden;
+      pointer-events: none;
+      opacity: 1; transition: opacity 0.6s ease;
+    }
+    #status.idle { opacity: 0; }
+    #status .err { color: #ff6b6b; }
+    #status .ok  { color: var(--gr, #8ce99a); }
+
+    #viewer-controls {
+      position: absolute; top: calc(var(--chrome-h) + 12px); right: 14px; z-index: 1000;
+      max-width: calc(100vw - 28px);
+      overflow-x: auto; overflow-y: hidden;
+      scrollbar-width: none; -ms-overflow-style: none;
+    }
+    #viewer-controls::-webkit-scrollbar { display: none; }
+    #viewer-controls .zc-btn { white-space: nowrap; flex: 0 0 auto; }
+    #viewer-controls .zoom-btn { width: 30px; font-size: 15px; }
+    #epoch-label { font-family: var(--ff-m); font-size: 10.5px; color: var(--ink-2); padding: 0 6px; white-space: nowrap; }
+    @media (max-width: 640px) {
+      #viewer-controls .zc-btn:not(.zc-btn-sq) { font-size: 9.5px; padding: 0 8px; }
+    }
+
+    #display-panel {
+      position: absolute; top: calc(var(--chrome-h) + 12px + 40px); right: 14px; z-index: 1000;
+      width: 250px;
+      max-height: calc(100vh - var(--chrome-h) - 66px);
+      overflow-y: auto;
+      display: none;
+    }
+    #display-panel.open { display: block; }
+    #display-panel .zc-panel-body { padding: 4px 11px 12px; }
+    #display-panel .row { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; }
+    #display-panel .row label {
+      flex: 0 0 56px; color: var(--ink-3); font-size: 10.5px;
+      font-family: var(--ff-m); letter-spacing: .04em;
+    }
+    #display-panel .row input[type=range] { flex: 1 1 auto; min-width: 80px; accent-color: var(--am); }
+    #display-panel .row input[type=number] {
+      width: 62px; background: color-mix(in srgb, var(--ink) 6%, transparent); color: var(--ink);
+      border: 1px solid var(--line); border-radius: 2px;
+      padding: 2px 4px; font: 11px/1 var(--ff-m), monospace;
+    }
+    #display-panel .row .pill {
+      flex: 1 1 auto; background: color-mix(in srgb, var(--ink) 6%, transparent); color: var(--ink);
+      border: 1px solid var(--line); border-radius: 2px;
+      padding: 3px 8px; font-size: 10.5px; font-family: var(--ff-m); text-align: center; cursor: pointer;
+    }
+    #display-panel .row .pill:hover { border-color: var(--am); color: var(--am); }
+    #display-panel .row .pill.on { background: color-mix(in srgb, var(--am) 16%, transparent); border-color: var(--am); color: var(--am); }
+    #display-panel .layer-card {
+      display: grid; grid-template-columns: auto auto 1fr; align-items: center;
+      gap: 6px; padding: 6px 7px; margin-bottom: 4px;
+      border: 1px solid var(--line-2); border-radius: 2px;
+      background: color-mix(in srgb, var(--ink) 3%, transparent);
+    }
+    #display-panel .layer-card.edit-target {
+      border-color: var(--am); background: color-mix(in srgb, var(--am) 9%, transparent);
+    }
+    #display-panel .layer-card .lc-name {
+      grid-column: 1 / span 3; font-size: 10.5px; color: var(--ink);
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+    #display-panel .layer-card input[type=checkbox],
+    #display-panel .layer-card input[type=radio] { accent-color: var(--am); margin: 0; }
+    #display-panel .layer-card input[type=range] { width: 100%; accent-color: var(--am); }
+    #display-panel .layer-card .lc-op-label {
+      font-size: 9.5px; font-family: var(--ff-m); color: var(--ink-3); text-align: right; min-width: 26px;
+    }
+    #display-panel .layer-card .lc-edit-label {
+      grid-column: 1 / span 3; font-size: 9.5px; font-family: var(--ff-m); color: var(--ink-3);
+      display: flex; align-items: center; gap: 4px;
+    }
+    #display-panel .fallback-warn { color: var(--am); font-size: 10.5px; margin: 4px 11px; line-height: 1.4; }
+    #display-panel .fallback-warn b { color: var(--ink); }
+
+    /* ── the honest "not built" state (a manifest 404 — the 2 quadrant-
+       ambiguous cells, or a bad ?key=) — chrome stays, the viewer doesn't. ── */
+    #cellEmpty {
+      position: absolute; inset: 0; z-index: 500; display: none;
+      place-items: center; text-align: center;
+      background: var(--bg); padding: calc(var(--chrome-h) + 24px) 24px 24px;
+    }
+    #cellEmpty.show { display: grid; }
+    #cellEmpty .card {
+      max-width: 480px; margin: 0 auto; padding: 24px 26px;
+      background: var(--card-2); border: 1px solid var(--line); border-radius: 3px;
+      font-family: var(--ff-d); color: var(--ink);
+    }
+    #cellEmpty h3 { margin: 6px 0 10px; font-size: 19px; letter-spacing: -0.01em; }
+    #cellEmpty p { margin: 0 0 14px; color: var(--ink-2); font-size: 13px; line-height: 1.6; }
+    #cellEmpty a.back {
+      font-family: var(--ff-m); font-size: 10.5px; letter-spacing: .12em; text-transform: uppercase;
+      color: var(--cy); text-decoration: none;
+    }
+    #cellEmpty a.back:hover { text-decoration: underline; }
+  </style>
+  <!-- Phase 7 (index.html) — SMOOTH RENDERING OVERRIDE, copied verbatim. Aladin
+       Lite v3 injects its OWN stylesheet with `image-rendering: pixelated` on
+       every canvas; there is no JS API for GPU texture filtering, so the only
+       CSS-level lever is out-specificity-ing that rule. `applyRenderingMode()`
+       in cell-aladin.js additionally stamps this inline per canvas. -->
+  <style>
+    html body #aladin-lite-container canvas,
+    html body #aladin-lite-container .aladin-container canvas {
+      image-rendering: auto;
+      -ms-interpolation-mode: bicubic;
+    }
+    html body.ztf-pixel-exact #aladin-lite-container canvas,
+    html body.ztf-pixel-exact #aladin-lite-container .aladin-container canvas {
+      image-rendering: pixelated;
+      -ms-interpolation-mode: nearest-neighbor;
+    }
+  </style>
+  <script>
+    /* GL TEXTURE FILTER SHIM — copied verbatim from ui/index.html. MUST run
+     * before vendor/aladin/aladin.js. Overriding Aladin's CSS `image-rendering`
+     * rule alone changes nothing (measured on index.html): the blockiness is
+     * GL_NEAREST texture sampling inside the Rust/WASM renderer, reached only
+     * through a wasm-bindgen shim with no exposed Aladin API — so this
+     * intercepts WebGL2RenderingContext.prototype.texParameteri and rewrites
+     * NEAREST -> LINEAR, remembering every texture so the mode can be flipped
+     * back at runtime. Fully defensive: any failure leaves GL_NEAREST in
+     * place and the viewer still works, just blockier when zoomed deep.
+     */
+    (function () {
+      var TEX_2D = 0x0DE1, MAG = 0x2800, MIN = 0x2801,
+          NEAREST = 0x2600, LINEAR = 0x2601;
+      var registry = [];
+      var state = { smooth: true, ok: false };
+      window.__ztfTextureFilter = state;
+
+      state.apply = function () {
+        var want = state.smooth ? LINEAR : NEAREST;
+        registry = registry.filter(function (e) {
+          try { return e.gl.isTexture(e.tex); } catch (_) { return false; }
+        });
+        registry.forEach(function (e) {
+          try {
+            var prev = e.gl.getParameter(e.gl.TEXTURE_BINDING_2D);
+            e.gl.bindTexture(TEX_2D, e.tex);
+            e.gl.__ztfRaw.call(e.gl, TEX_2D, MIN, want);
+            e.gl.__ztfRaw.call(e.gl, TEX_2D, MAG, want);
+            e.gl.bindTexture(TEX_2D, prev);
+          } catch (_) {}
+        });
+        return registry.length;
+      };
+
+      try {
+        var protos = [];
+        if (window.WebGL2RenderingContext) protos.push(WebGL2RenderingContext.prototype);
+        if (window.WebGLRenderingContext) protos.push(WebGLRenderingContext.prototype);
+        protos.forEach(function (p) {
+          if (!p || p.__ztfFilterPatched) return;
+          var orig = p.texParameteri;
+          p.__ztfRaw = orig;
+          p.texParameteri = function (target, pname, param) {
+            if (target === TEX_2D && (pname === MIN || pname === MAG) &&
+                (param === NEAREST || param === LINEAR)) {
+              try {
+                var tex = this.getParameter(this.TEXTURE_BINDING_2D);
+                if (tex) {
+                  var known = false;
+                  for (var i = 0; i < registry.length; i++) {
+                    if (registry[i].tex === tex) { known = true; break; }
+                  }
+                  if (!known) registry.push({ gl: this, tex: tex });
+                }
+              } catch (_) {}
+              return orig.call(this, target, pname, state.smooth ? LINEAR : NEAREST);
+            }
+            return orig.call(this, target, pname, param);
+          };
+          p.__ztfFilterPatched = true;
+        });
+
+        var gc = HTMLCanvasElement.prototype.getContext;
+        HTMLCanvasElement.prototype.getContext = function (type) {
+          var ctx = gc.apply(this, arguments);
+          if (ctx && /webgl/i.test(String(type)) && ctx.getExtension) {
+            try { ctx.getExtension('OES_texture_float_linear'); } catch (_) {}
+            try { ctx.getExtension('OES_texture_half_float_linear'); } catch (_) {}
+          }
+          return ctx;
+        };
+        state.ok = true;
+      } catch (e) {
+        state.ok = false;
+      }
+    })();
+  </script>
+<link rel="stylesheet" href="../site-nav.css">
+</head>
+<body>
+
+<!-- ═════════ FILE:// GUARD — fetch() (FITS + JSON) is blocked over file:// ═ -->
+<div id="fileGate" hidden>
+  <div class="fg-card" role="dialog" aria-modal="true" aria-labelledby="fgTitle">
+    <span class="tag">Needs a local server</span>
+    <h3 id="fgTitle">This viewer reads its data over HTTP.</h3>
+    <p>The FITS imagery and detection catalog are fetched from <code>ui/data/</code>, and
+       browsers block <code>fetch()</code> over <code>file://</code>. Serve the project once:</p>
+    <div class="fg-cmd"><code id="fgCmd">./serve.sh</code><button id="fgCopy" type="button">copy</button></div>
+    <p>Then reopen this page's URL.</p>
+    <button id="fgClose" type="button" class="fg-btn">Got it</button>
+  </div>
+</div>
+
+<!-- ═════════ NAV ═════════════════════════════════════════════════════════ -->
+<header class="nav" id="nav">
+  <!-- Standalone page: no tab set.  This is a full-bleed tool that owns the
+       whole viewport, so the header carries one thing — the way back out. -->
+  <a class="backhome" href="../showcase/index.html" title="Back to the project overview">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>
+    <span>Overview</span>
+  </a>
+  <span class="brand-txt" aria-hidden="true">NOCTIS<small>Cell difference viewer</small></span>
+  <nav class="nav-links" id="navLinks" aria-label="This cell">
+    <a class="tab" href="cells.html" data-opt><span>All sky cells</span></a>
+    <a class="tab" id="backToCell" href="cells.html"><span>This cell&rsquo;s overview</span></a>
+  </nav>
+  <div class="ctrl">
+    <button class="btn-i" id="sound" aria-pressed="false" aria-label="Toggle ambient audio">
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M4 9v6h4l5 4V5L8 9H4z"/>
+        <path class="on-mark" d="M16.5 8.5a5 5 0 010 7M19 6a8.5 8.5 0 010 12"/>
+      </svg>
+    </button>
+    <button class="btn-i" id="theme" aria-label="Switch between night and plate mode">
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <circle cx="12" cy="12" r="5"/>
+        <path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.5 1.5M17.6 17.6l1.5 1.5M19.1 4.9l-1.5 1.5M6.4 17.6l-1.5 1.5"/>
+      </svg>
+    </button>
+  </div>
+</header>
+
+<!-- ═════════ HONESTY STRIP — text filled in by cell-aladin.js once the
+     manifest loads (field/ccd/qid + epoch count); the "NOT a discovery feed"
+     clause is the one non-negotiable part and never changes. ═════════════ -->
+<div id="hbar" title="This is a real Aladin Lite v3 / WebGL2 viewer of one ZTF sky cell's own deep reference and its own per-epoch official difference images, on a real WCS grid. Markers are our pipeline's detections, not confirmed objects.">
+  <span class="tag" id="hbarTag">Loading&hellip;</span>
+  <p id="hbarText">Loading this cell&hellip; <strong>NOT a discovery feed.</strong></p>
+</div>
+
+<div id="aladin-lite-container"></div>
+<div id="status">Loading Aladin Lite&hellip;</div>
+
+<div id="cellEmpty">
+  <div class="card">
+    <span class="tag">Sky cell &middot; not available</span>
+    <h3 id="emptyTitle">This cell isn't here</h3>
+    <p id="emptyBody">Loading&hellip;</p>
+    <a class="back" href="cells.html">&larr;&nbsp;&nbsp;back to all sky cells</a>
+  </div>
+</div>
+
+<!-- ═════════ INSTRUMENT TOOLBAR ═════════════════════════════════════════ -->
+<div id="viewer-controls" class="zc-toolbar">
+  <button id="zoom-out" class="zc-btn zc-btn-sq zoom-btn" type="button" aria-label="Zoom out">&minus;</button>
+  <button id="zoom-in"  class="zc-btn zc-btn-sq zoom-btn" type="button" aria-label="Zoom in">+</button>
+  <span class="zc-sep"></span>
+  <button id="render-btn" class="zc-btn" type="button" title="Smooth (interpolated) vs pixel-exact rendering">render: smooth</button>
+  <button id="markers-btn" class="zc-btn" type="button" title="Detection marker boldness (hotkey: E)">markers: subtle</button>
+  <span class="zc-sep"></span>
+  <button id="epoch-prev" class="zc-btn zc-btn-sq" type="button" aria-label="Previous epoch">&larr;</button>
+  <span id="epoch-label">epoch &mdash;</span>
+  <button id="epoch-next" class="zc-btn zc-btn-sq" type="button" aria-label="Next epoch">&rarr;</button>
+  <button id="epoch-blink" class="zc-btn" type="button" title="Auto-step through every epoch (blink comparator)">blink</button>
+  <span class="zc-sep"></span>
+  <button id="display-btn" class="zc-btn" type="button" title="Layers + image tuning">display &middot;&middot;&middot;</button>
+  <button id="reset-btn" class="zc-btn" type="button" title="Reset view + tuning to defaults">reset</button>
+</div>
+
+<!-- ═════════ DISPLAY PANEL — Layers + Tuning, one panel ═════════════════ -->
+<div id="display-panel" class="zc-panel">
+  <div class="zc-panel-head">
+    <span class="zc-panel-title">Display</span>
+    <button id="display-close" class="zc-close" type="button" aria-label="Close display panel">&times;</button>
+  </div>
+  <div class="zc-panel-body">
+
+    <div class="zc-section-label">Layers</div>
+    <div id="layers-panel">
+      <div id="layers-rows"></div>
+      <div id="layers-fallback-warn" class="fallback-warn" style="display:none;"></div>
+    </div>
+
+    <div class="zc-section-label">Tuning &middot; edit-target layer</div>
+    <div id="image-tuning">
+      <div class="row">
+        <label>stretch</label>
+        <span id="stretch-pill" class="pill">asinh</span>
+      </div>
+      <div class="row">
+        <label>colormap</label>
+        <span id="colormap-pill" class="pill">grayscale</span>
+      </div>
+      <div class="row">
+        <label>contrast</label>
+        <input id="contrast-slider" type="range" min="3" max="200" step="1" value="30" />
+        <span id="cut-value">30</span>
+      </div>
+      <div class="row">
+        <label>min cut</label>
+        <input id="min-cut-input" type="number" step="1" value="-30" />
+        <label>max</label>
+        <input id="max-cut-input" type="number" step="1" value="30" />
+      </div>
+      <div class="row">
+        <label>sky ctx</label>
+        <span id="skybase-btn" class="pill" title="Show the all-sky HiPS survey behind the ZTF overlays (sky stops being black)">off</span>
+      </div>
+      <div class="row">
+        <label>grid</label>
+        <span id="grid-btn" class="pill" title="Coordinate grid">off</span>
+      </div>
+      <div class="row">
+        <label>rotation</label>
+        <input id="rot-slider" type="range" min="0" max="360" step="5" value="0" aria-label="View rotation degrees" />
+        <span id="rot-value">0</span>
+      </div>
+    </div>
+    <div class="zc-hint">
+      Cuts come from THIS cell's own <code>ref_sky_mu</code>/<code>ref_sky_sigma</code>/
+      <code>diff_sigma</code> (baked by <code>build_cell_fits.py</code>), not a hardcoded field-468
+      number. The diff layer's tuning applies to every epoch identically, so switching epochs never
+      re-guesses a stretch.
+    </div>
+  </div>
+</div>
+
+<script>
+  // Chrome-only boot: theme toggle + file:// guard. Independent of the
+  // Aladin-dependent script below so nav/theme still work if WebGL2/WASM
+  // init fails.
+  (function () {
+    'use strict';
+    var root = document.documentElement, btn = document.getElementById('theme');
+    var LS_THEME = 'ztf-survey-theme';
+    try {
+      var saved = localStorage.getItem(LS_THEME);
+      if (saved === 'night' || saved === 'plate') root.dataset.theme = saved;
+    } catch (e) {}
+    function applyTheme(next) {
+      root.dataset.theme = next;
+      try { localStorage.setItem(LS_THEME, next); } catch (e) {}
+      document.dispatchEvent(new CustomEvent('noctis:theme'));
+    }
+    if (btn) {
+      btn.addEventListener('click', function () {
+        var next = root.dataset.theme === 'night' ? 'plate' : 'night';
+        var reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion:reduce)').matches;
+        if (document.startViewTransition && !reduce) {
+          document.startViewTransition(function () { applyTheme(next); });
+        } else { applyTheme(next); }
+      });
+    }
+    var gate = document.getElementById('fileGate');
+    if (gate && location.protocol === 'file:') {
+      gate.hidden = false;
+      var close = function () { gate.hidden = true; };
+      var cb = document.getElementById('fgClose'); if (cb) cb.addEventListener('click', close);
+      gate.addEventListener('click', function (e) { if (e.target === gate) close(); });
+      window.addEventListener('keydown', function (e) { if (e.key === 'Escape' && !gate.hidden) close(); });
+      var copy = document.getElementById('fgCopy');
+      if (copy) {
+        copy.addEventListener('click', function () {
+          var self = this;
+          var done = function (t) { self.textContent = t; setTimeout(function () { self.textContent = 'copy'; }, 1600); };
+          var cmd = document.getElementById('fgCmd');
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(cmd.textContent).then(function () { done('copied'); })['catch'](function () { done('select it'); });
+          } else { done('select it'); }
+        });
+      }
+    }
+  })();
+</script>
+
+<script src="vendor/aladin/aladin.js" charset="utf-8"></script>
+<!-- ui/hips-picker.js — reused UNCHANGED. It polls for window.__HIPS_DEFS /
+     window.__bootHipsId / window.__aladin (set inside cell-aladin.js), so
+     load order relative to that file does not matter. -->
+<script src="hips-picker.js" charset="utf-8"></script>
+<script src="cell-aladin.js" charset="utf-8"></script>
+<!-- ui/cell-detections.js — the detections sidebar. Listens for `ztf:cell-epoch`
+     (dispatched by cell-aladin.js once an epoch's markers are loaded), lists that
+     epoch's detections with their own difference cutouts, and emits the shared
+     `ztf:detection-click` on a row click. Self-injects cell-detections.css. -->
+<script src="cell-detections.js" charset="utf-8"></script>
+<!-- ui/survey-detail.js — reused UNCHANGED from ui/survey.html. It is a pure
+     listener on the project-wide `ztf:detection-click` contract and fetches
+     nothing, so clicking a marker here opens exactly the drawer (cutout strip +
+     every branch's verdict) that clicking a row on the survey page opens. -->
+<script src="survey-detail.js" charset="utf-8"></script>
+<script src="../site-audio.js" defer></script>
+</body>
+</html>

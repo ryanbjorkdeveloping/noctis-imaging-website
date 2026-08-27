@@ -283,26 +283,15 @@ html[data-theme="plate"] .scan{opacity:.16;mix-blend-mode:multiply}
 .tab-menu a::after{left:11px;right:11px;bottom:5px}
 @keyframes pulse{0%{box-shadow:0 0 0 0 color-mix(in srgb,var(--gr) 70%,transparent)}70%{box-shadow:0 0 0 9px transparent}100%{box-shadow:0 0 0 0 transparent}}
 @media (max-width:900px){
-  /* This page is not in the tab bar itself, so no tab is the "current page"
-     redundancy about.html drops — but five tabs plus .ctrl still overflow a
-     390px viewport (measured ctrl right-edge 445px against 390px). Drop the
-     most niche destination instead; it stays reachable from the footer. */
+  /* The tab-hiding ladder now lives in ../site-nav.css so it is identical on
+     every page; only the local padding tweak stays here. */
   .nav-links{display:flex;margin-left:auto}
-  .nav-links .tab[href="../ui/cells.html"]{display:none}
   .tab-app{margin-left:0}
   .nav-links a{padding:7px 9px}
 }
 /* Shorten the label rather than dropping it — an unlabelled dot-and-arrow tab
    tells the reader nothing about where it goes. */
 .tab-app .t-short{display:none}
-/* below this the wordmark has to go or the tabs run into the controls */
-/* Below this the grouped tab has to go, or .ctrl is pushed off the right edge
-   with NO scrollbar - invisible, unclickable, and it looks fine (measured
-   ctrl right edge 486px against a 390px viewport). Both explainer pages stay
-   reachable from every footer, the same trade the Cells tab already makes.
-   Dropping it here restores exactly the tab set the 390px layout was
-   originally verified against. */
-@media (max-width:700px){ .nav-links .tab-group{display:none} }
 @media (max-width:470px){ .brand-txt{display:none} }
 @media (max-width:560px){
   .tab-app .t-long{display:none}
@@ -317,7 +306,7 @@ html[data-theme="plate"] .scan{opacity:.16;mix-blend-mode:multiply}
    scroll, an invisible, unclickable overlap). Tighten spacing further rather
    than drop a tab; verified this brings ctrl's right edge back under the
    viewport width with room to spare. */
-@media (max-width:420px){
+@media (max-width:560px){
   .nav{gap:6px}
   .nav-links{gap:0}
   /* 6px of side padding still left ctrl's right edge at 394px against a 390px
@@ -328,6 +317,12 @@ html[data-theme="plate"] .scan{opacity:.16;mix-blend-mode:multiply}
   .tab-app{padding:6px 8px;gap:5px;margin-left:4px}
   .ctrl{margin-left:6px;gap:4px}
   .btn-i{width:28px;height:28px}
+}
+@media (max-width:390px){
+  /* Still 19px over at exactly 390px after the 560px pass (measured 409px
+     right-edge). One more trim, scoped tight so it never touches wider phones. */
+  .nav-links a{padding:6px 2px}
+  .ctrl{margin-left:3px;gap:3px}
 }
 .btn-i{
   width:34px;height:34px;display:grid;place-items:center;
@@ -488,6 +483,30 @@ body.lit .ah .ch{transform:none;opacity:1}
 .bar-hi{fill:var(--am);opacity:.9}
 .med{stroke:var(--am);stroke-width:1;stroke-dasharray:3 3}
 
+/* ═════════ IMAGE STAMPS — hand-drawn close-up / difference-image panels.
+   Colours here are fixed hex, not theme tokens: each panel is meant to read
+   as an actual instrument photograph, which shouldn't repaint itself when a
+   reader flips the site between night and plate mode. ═════════ */
+.stamp-frame{fill:#0b101c}
+.stamp-frame-diff{fill:#04060a}
+.stamp-grid{stroke:rgba(160,185,235,.09);stroke-width:.5}
+.stamp-star{fill:#93a1c4}
+.stamp-ret{fill:none;stroke-width:1.1}
+.stamp-ret-cy{stroke:#7ae2ff}
+.stamp-ret-am{stroke:#ff9a52}
+.stamp-lbl{font-family:var(--ff-m);font-size:6.4px;letter-spacing:.1em;fill:#7c88a8;text-transform:uppercase}
+.stamp-core-ink{fill:#eef2fb}
+.stamp-core-am{fill:#ff9a52}
+.stamp-core-cy{fill:#7ae2ff}
+.stop-ink{stop-color:#eef2fb}
+.stop-ink0{stop-color:#eef2fb;stop-opacity:0}
+.stop-am{stop-color:#ff9a52}
+.stop-am0{stop-color:#ff9a52;stop-opacity:0}
+.stop-cy{stop-color:#7ae2ff}
+.stop-cy0{stop-color:#7ae2ff;stop-opacity:0}
+.stop-vi{stop-color:#b79bfb}
+.stop-vi0{stop-color:#b79bfb;stop-opacity:0}
+
 /* ═════════ TIMELINE HOST ═════════ */
 .tl-intro{max-width:60ch;color:var(--ink-2);font-size:clamp(14px,1.05vw,16.5px);
   margin-bottom:clamp(24px,3.4vw,44px)}
@@ -560,6 +579,7 @@ body.lit .ah .ch{transform:none;opacity:1}
 .mag:hover{color:var(--bg)}
 .mag:hover::before{transform:none}
 .mag:hover svg{transform:translateX(5px)}
+.mag-pair{display:flex;flex-wrap:wrap;gap:20px;justify-content:center}
 .cta-alt{font-family:var(--ff-m);font-size:10px;letter-spacing:.2em;text-transform:uppercase;
   color:var(--ink-3);border-bottom:1px solid var(--line);padding-bottom:3px;transition:color .3s,border-color .3s}
 .cta-alt:hover{color:var(--cy);border-color:var(--cy)}
@@ -596,6 +616,7 @@ footer{border-top:1px solid var(--line);padding-block:clamp(34px,5vw,64px) 30px;
   .bar{transform:none}
 }
 </style>
+<link rel="stylesheet" href="../site-nav.css">
 </head>
 <body>
 
@@ -613,7 +634,7 @@ footer{border-top:1px solid var(--line);padding-block:clamp(34px,5vw,64px) 30px;
 <div id="fileGate" hidden>
   <div class="fg-card" role="dialog" aria-modal="true" aria-labelledby="fgTitle">
     <span class="tag">Viewer needs a local server</span>
-    <h3 id="fgTitle">The difference viewer reads real FITS data.</h3>
+    <h3 id="fgTitle">These browsers read real FITS data.</h3>
     <p>This page opens fine from the filesystem, but the viewer fetches ~144 MB of FITS and
        catalogue files — and browsers block <code>fetch()</code> over <code>file://</code>.
        Serve the project once and both pages work:</p>
@@ -634,31 +655,38 @@ footer{border-top:1px solid var(--line);padding-block:clamp(34px,5vw,64px) 30px;
       <circle class="b-c" cx="16" cy="16" r="2.6"/>
       <path class="b-x" d="M16 1.5v6M16 24.5v6M1.5 16h6M24.5 16h6"/>
     </svg>
-    <span class="brand-txt">NOCTIS<small>Array · Ops</small></span>
+    <span class="brand-txt">NOCTIS<small>Imaging</small></span>
   </a>
   <nav class="nav-links" id="navLinks" aria-label="Primary">
-    <a class="tab" href="index.html" data-magnet><span>Overview</span></a>
-    <a class="tab" href="about.html" data-magnet><span>About</span></a>
+    <a class="tab" href="index.html" data-nav="overview" data-magnet
+       title="The array, the sky it watches, and what the pipeline found"><span>Overview</span></a>
+    <a class="tab" href="about.html" data-nav="about" data-magnet
+       title="What this project is, and what it honestly is not"><span>About</span></a>
+    <a class="tab" href="tutorials.html" data-nav="tutorials" data-magnet
+       title="Every stage of the pipeline, explained in order"><span>Tutorials</span></a>
     <details class="tab-group here" id="objTab">
       <summary class="tab" role="button" aria-label="Object explainers"><span>Objects</span><i class="caret" aria-hidden="true"></i></summary>
       <nav class="tab-menu" aria-label="Object explainers">
         <a class="tab" href="variable-star.html" data-magnet
            title="What a variable star is, and how the pipeline types one"><span>Variable stars</span></a>
-        <a class="tab on" href="agn.html" data-magnet aria-current="page"
+        <a class="tab on" href="agn.html" aria-current="page" data-magnet
            title="What an active galactic nucleus is, and how the pipeline types one"><span>Active galactic nuclei</span></a>
+        <a class="tab" href="supernova.html" data-magnet
+           title="A star that varies exactly once, and how a survey catches it"><span>Supernovae</span></a>
+        <a class="tab" href="asteroid.html" data-magnet
+           title="Rocks that move — as a dot between visits, or a streak inside one"><span>Asteroids &amp; fast movers</span></a>
+        <a class="tab" href="satellite.html" data-magnet
+           title="The long trails we put there ourselves, and why the pipeline separates them"><span>Satellites</span></a>
+        <a class="tab" href="artifact.html" data-magnet
+           title="Most of what a difference image finds is not an object at all"><span>Cosmic rays &amp; artifacts</span></a>
       </nav>
     </details>
-    <a class="tab" href="../ui/survey.html" data-magnet
+    <a class="tab" href="../ui/guide.html" data-nav="guide" data-magnet
+       title="How to use the ZTF difference-image viewer"><span>Viewer guide</span></a>
+    <a class="tab" href="../ui/survey.html" data-nav="survey" data-magnet
        title="Every ZTF exposure our pipeline has processed, and how it classified each"><span>Survey</span></a>
-    <a class="tab" href="../ui/cells.html" data-magnet
+    <a class="tab" href="../ui/cells.html" data-nav="cells" data-magnet
        title="Repeat-visit browser, one row per sky cell"><span>Cells</span></a>
-    <a class="tab tab-app" id="viewerTab" href="../ui/index.html" data-magnet
-       title="Open the real ZTF difference-image viewer">
-      <i class="live" aria-hidden="true"></i>
-      <span class="t-long">Difference viewer</span>
-      <span class="t-short">Viewer</span>
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h13M12 6l6 6-6 6"/></svg>
-    </a>
   </nav>
   <div class="ctrl">
     <button class="btn-i" id="sound" aria-pressed="false" aria-label="Toggle ambient audio" data-magnet>
@@ -831,6 +859,84 @@ footer{border-top:1px solid var(--line);padding-block:clamp(34px,5vw,64px) 30px;
         </div>
       </li>
     </ol>
+
+    <div class="rv" data-d="2">
+      <p class="lead" style="margin-bottom:clamp(18px,2.4vw,28px);max-width:58ch">
+        Signal 1 and signal 2, drawn instead of described — and why signal 2 alone is a weak one:
+      </p>
+      <div class="figs">
+        <figure class="fig">
+          <figcaption class="fig-h"><span class="tag">Close-up · one exposure</span><b>host + nucleus</b></figcaption>
+          <svg viewBox="0 0 120 120" role="img" aria-label="A single exposure of a galaxy hosting an active nucleus: a soft, elongated glow from the host galaxy surrounding a small, tighter, brighter point at the centre, which is the active nucleus itself.">
+            <defs>
+              <pattern id="agnGridA" width="10" height="10" patternUnits="userSpaceOnUse"><path d="M10 0H0V10" class="stamp-grid"/></pattern>
+              <radialGradient id="agnHostA" cx="50%" cy="50%" r="50%">
+                <stop class="stop-vi" offset="0" stop-opacity=".55"/><stop class="stop-vi0" offset="1"/>
+              </radialGradient>
+              <radialGradient id="agnCoreA" cx="50%" cy="50%" r="50%">
+                <stop class="stop-ink" offset="0"/><stop class="stop-ink0" offset="1"/>
+              </radialGradient>
+            </defs>
+            <rect class="stamp-frame" width="120" height="120"/>
+            <rect width="120" height="120" fill="url(#agnGridA)"/>
+            <circle class="stamp-star" cx="14" cy="30" r="1" opacity=".4"/>
+            <circle class="stamp-star" cx="104" cy="20" r="1.3" opacity=".55"/>
+            <circle class="stamp-star" cx="98" cy="102" r="1" opacity=".4"/>
+            <circle class="stamp-star" cx="20" cy="96" r="1.2" opacity=".5"/>
+            <ellipse cx="60" cy="60" rx="36" ry="21" fill="url(#agnHostA)" transform="rotate(-20 60 60)"/>
+            <circle cx="60" cy="60" r="13" fill="url(#agnCoreA)"/>
+            <circle cx="60" cy="60" r="3" class="stamp-core-ink"/>
+            <g class="stamp-ret stamp-ret-cy"><path d="M40 60h8M72 60h8M60 40v8M60 72v8"/></g>
+            <text x="6" y="114" class="stamp-lbl">sci · host + nucleus</text>
+          </svg>
+          <figcaption class="fig-note">The host galaxy's diffuse light surrounds an unresolved,
+            star-like point sitting exactly at the nucleus. At survey resolution the two blend into
+            one source — which is exactly why a distant or faint AGN can pass for an ordinary point
+            source.</figcaption>
+        </figure>
+
+        <figure class="fig">
+          <figcaption class="fig-h"><span class="tag">Difference · visit 14</span><b>Δ+, large</b></figcaption>
+          <svg viewBox="0 0 120 120" role="img" aria-label="A difference image at one visit: the host galaxy has cancelled to black, leaving a large amber residual at the nucleus position, brighter than the reference.">
+            <defs>
+              <pattern id="agnGridB" width="10" height="10" patternUnits="userSpaceOnUse"><path d="M10 0H0V10" class="stamp-grid"/></pattern>
+              <radialGradient id="agnCoreB" cx="50%" cy="50%" r="50%">
+                <stop class="stop-am" offset="0"/><stop class="stop-am0" offset="1"/>
+              </radialGradient>
+            </defs>
+            <rect class="stamp-frame-diff" width="120" height="120"/>
+            <rect width="120" height="120" fill="url(#agnGridB)"/>
+            <circle cx="60" cy="60" r="20" fill="url(#agnCoreB)"/>
+            <circle cx="60" cy="60" r="3.2" class="stamp-core-am"/>
+            <g class="stamp-ret stamp-ret-am"><path d="M42 60h8M70 60h8M60 42v8M60 70v8"/></g>
+            <text x="6" y="114" class="stamp-lbl">sci − ref · same pixel</text>
+          </svg>
+          <figcaption class="fig-note">One visit: a strong flare-up. Position matches the nucleus
+            exactly, same as a variable star would.</figcaption>
+        </figure>
+
+        <figure class="fig">
+          <figcaption class="fig-h"><span class="tag">Difference · visit 41</span><b>Δ−, small</b></figcaption>
+          <svg viewBox="0 0 120 120" role="img" aria-label="A different, unrelated visit's difference image at the same nucleus position, this time only a small, faint cyan residual, with no fixed relationship to the amplitude seen in the earlier visit.">
+            <defs>
+              <pattern id="agnGridC" width="10" height="10" patternUnits="userSpaceOnUse"><path d="M10 0H0V10" class="stamp-grid"/></pattern>
+              <radialGradient id="agnCoreC" cx="50%" cy="50%" r="50%">
+                <stop class="stop-cy" offset="0"/><stop class="stop-cy0" offset="1"/>
+              </radialGradient>
+            </defs>
+            <rect class="stamp-frame-diff" width="120" height="120"/>
+            <rect width="120" height="120" fill="url(#agnGridC)"/>
+            <circle cx="60" cy="60" r="9" fill="url(#agnCoreC)"/>
+            <circle cx="60" cy="60" r="1.6" class="stamp-core-cy"/>
+            <g class="stamp-ret stamp-ret-cy"><path d="M42 60h8M70 60h8M60 42v8M60 70v8"/></g>
+            <text x="6" y="114" class="stamp-lbl">sci − ref · same pixel</text>
+          </svg>
+          <figcaption class="fig-note">A much later, unrelated visit: only a faint dip, no set
+            relationship to the flare-up two panels over. No period connects them — that
+            unpredictability is the stochastic signature itself.</figcaption>
+        </figure>
+      </div>
+    </div>
   </div>
 </section>
 
@@ -915,17 +1021,106 @@ footer{border-top:1px solid var(--line);padding-block:clamp(34px,5vw,64px) 30px;
   </div>
 </section>
 
+<!-- ═════════════════════ 04 · AGN OR VS? ═════════════════════ -->
+<section class="pad" id="agn-vs-vs" aria-labelledby="agnVsH">
+  <div class="wrap">
+    <div class="shead rv">
+      <span class="num">— 04 · AGN OR VS?</span>
+      <h2 id="agnVsH">A feeding black hole and a pulsing star can produce the same one photograph.</h2>
+      <p>Both are a compact source at a fixed position that got brighter or fainter. Here's what
+         actually breaks the tie — first the cues a person would reach for, then the numbers our
+         own classifiers actually compute to reach for the same thing.</p>
+    </div>
+
+    <ol class="prin rv" data-d="1">
+      <li>
+        <span class="pn">01</span>
+        <div>
+          <h3>What's underneath it — a smudge of galaxy, or a bare point?</h3>
+          <p>An AGN sits at the centre of a whole galaxy — if that host is resolved in the image, a
+             soft, diffuse glow surrounds the bright nucleus. A variable star is a naked point
+             source with nothing extended around it, because it's just one star. This is the single
+             most reliable tell when it's available, and the single most useless one when it isn't:
+             a distant or faint AGN's host blurs into an unresolved point, indistinguishable from a
+             star, at exactly the resolution most surveys actually deliver.</p>
+        </div>
+      </li>
+      <li>
+        <span class="pn">02</span>
+        <div>
+          <h3>The shape of its light curve — a wander, or a clock.</h3>
+          <p>This is the one that actually decides most cases. An AGN's accretion disk has no
+             preferred rhythm — its brightness is a random walk, not a cycle, so no period ever makes
+             the points line up. A pulsating or eclipsing star repeats: fold enough visits on the
+             right period and every point falls back onto the same curve. The catch is coverage: this
+             tell only works once there are <em>enough</em> revisits to either confidently rule out a
+             period or find one, and a sparse light curve looks the same — uninformative — either
+             way.</p>
+        </div>
+      </li>
+      <li>
+        <span class="pn">03</span>
+        <div>
+          <h3>Colour and amplitude — a hint, not a verdict.</h3>
+          <p>An accretion disk's continuum tends to run bluer than ordinary starlight, and an AGN's
+             swings can be large and abrupt rather than the smooth, bounded rise-and-fall of a
+             pulsator. Both are soft cues on their own — plenty of hot, blue stars exist, and plenty
+             of AGN sit quiet for long stretches — which is exactly why no single signal above is
+             treated as proof by itself, on this page or in the pipeline below.</p>
+        </div>
+      </li>
+    </ol>
+
+    <div class="rv" data-d="2" style="margin-top:clamp(20px,3vw,36px)">
+      <p class="lead" style="margin-bottom:clamp(14px,1.8vw,20px);max-width:66ch">
+        <b>How the ML actually looks for the same three things.</b> Neither classifier "sees" a
+        galaxy or a star the way a person does — each one turns the tells above into plain numbers.
+      </p>
+      <div class="cols">
+        <div class="col">
+          <h3><b>The stamp classifier</b>reads "extended vs. point" as a number.</h3>
+          <p>Each detection is scored from a small image cutout <em>plus</em> a metadata vector of
+             about two dozen real measurements — among them a Pan-STARRS point-source score for that
+             position and its nearest neighbours. That score is the numeric stand-in for "does this
+             sit on something extended, or is it a bare point" — the same host-structure cue from
+             tell 01 above, just handed to the network as a number instead of a picture.</p>
+        </div>
+        <div class="col">
+          <h3><b>The light-curve classifier</b>splits on stochastic-vs-periodic first.</h3>
+          <p>Roughly 180 numeric features get computed from each object's brightness history — period
+             search results, amplitude, how lopsided the scatter is — and fed to a pretrained
+             hierarchical random forest whose very first split is <strong>Stochastic</strong> vs.
+             <strong>Periodic</strong> vs. <strong>Transient</strong>. That top-level branch is
+             tell 02 above, made numerically: a shapeless wander pulls an object one way, a real
+             period pulls it the other.</p>
+        </div>
+      </div>
+      <p class="lead" style="margin-top:clamp(16px,2vw,24px);max-width:66ch;font-size:15px">
+        Both features exist and both are real. They just run out of information at the same place a
+        person's eye would — a faint, sparsely-sampled point source with an unresolved host and too
+        few visits to call a period either way. That's the ≈0.55 accuracy documented above,
+        explained mechanically rather than just stated.</p>
+    </div>
+  </div>
+</section>
+
 <!-- ═════════════════════ CTA ═════════════════════ -->
 <section class="cta wrap">
   <span class="tag rv">The one real thing here</span>
   <h2 class="rv" data-d="1">Go look at how it actually classified them.</h2>
-  <p class="rv" data-d="2">The array above is invented. The viewer below is not — it is a working
+  <p class="rv" data-d="2">The array above is invented. The browsers below are not — they open a working
      ZTF difference-imaging pipeline rendering real observations, real detections, and real
      classifier scores, AGN included.</p>
-  <a class="mag rv" data-d="3" href="../ui/index.html" data-magnet id="viewerCta">
-    <span>Open the difference viewer</span>
-    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h15M13 6l6 6-6 6"/></svg>
-  </a>
+  <div class="mag-pair rv" data-d="3">
+    <a class="mag" href="../ui/survey.html" data-magnet id="surveyCta">
+      <span>Browse the survey</span>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h15M13 6l6 6-6 6"/></svg>
+    </a>
+    <a class="mag" href="../ui/cells.html" data-magnet id="cellsCta">
+      <span>Open the sky cells</span>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h15M13 6l6 6-6 6"/></svg>
+    </a>
+  </div>
   <a class="cta-alt rv" data-d="4" href="index.html" data-magnet>Back to the overview</a>
 </section>
 
@@ -935,27 +1130,35 @@ footer{border-top:1px solid var(--line);padding-block:clamp(34px,5vw,64px) 30px;
   <div class="wrap">
     <div class="foot-grid">
       <div>
-        <div class="foot-mark">NOCTIS<small>Deep-sky object detection<br>Cerro Tácana · Región de Atacama</small></div>
+        <div class="foot-mark">NOCTIS<small>Imaging<br>ZTF &middot; Palomar &middot; public archive</small></div>
       </div>
       <div><h5>On this page</h5><ul>
         <li><a href="#what-is-an-agn" data-magnet>What an AGN is</a></li>
         <li><a href="#the-signature" data-magnet>The signature</a></li>
         <li><a href="#in-this-project" data-magnet>In this project</a></li>
         <li><a href="#where-this-gets-hard" data-magnet>Where this gets hard</a></li>
+        <li><a href="#agn-vs-vs" data-magnet>AGN or VS?</a></li>
       </ul></div>
-      <div><h5>Survey</h5><ul>
-        <li><a href="../ui/survey.html" data-magnet>Survey browser</a></li>
-        <li><a href="../ui/cells.html" data-magnet>Sky cells</a></li>
-        <li><a href="../ui/index.html" data-magnet>Difference viewer</a></li>
-      </ul></div>
-      <div><h5>This site</h5><ul>
+      <div><h5>Learn</h5><ul>
         <li><a href="index.html" data-magnet>Overview</a></li>
         <li><a href="about.html" data-magnet>About</a></li>
+        <li><a href="tutorials.html" data-magnet>Tutorials</a></li>
         <li><a href="variable-star.html" data-magnet>Variable stars</a></li>
+        <li><a href="agn.html" data-magnet>Active galactic nuclei</a></li>
+        <li><a href="supernova.html" data-magnet>Supernovae</a></li>
+        <li><a href="asteroid.html" data-magnet>Asteroids &amp; fast movers</a></li>
+        <li><a href="satellite.html" data-magnet>Satellites</a></li>
+        <li><a href="artifact.html" data-magnet>Cosmic rays &amp; artifacts</a></li>
+      </ul></div>
+      <div><h5>The data</h5><ul>
+        <li><a href="../ui/index.html" data-magnet>Difference viewer</a></li>
+        <li><a href="../ui/guide.html" data-magnet>Viewer guide</a></li>
+        <li><a href="../ui/survey.html" data-magnet>Survey browser</a></li>
+        <li><a href="../ui/cells.html" data-magnet>Sky cells</a></li>
       </ul></div>
     </div>
     <div class="foot-bot">
-      <span>NOCTIS ARRAY — a fictional observatory, built as a design demonstration by Claude. The AGN astrophysics and the project results described above are real.</span>
+      <span>&copy; 2026 NOCTIS Imaging</span>
       <span id="footClock">— · —</span>
     </div>
   </div>

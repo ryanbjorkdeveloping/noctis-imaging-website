@@ -65,3 +65,6 @@ ui/data/
 
 # Plans / local working notes
 .opencode/
+
+# Harvest run logs (regenerable output, not code)
+*.log

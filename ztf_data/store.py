@@ -70,11 +70,20 @@ STAGE_NAMES = {
 # 124 completions, exposures stuck at 75, the same ~35 targets cycling for an hour at
 # full CPU with nothing to show for it and no error anywhere.
 #
-# The verdict belongs to 'stationary', which does run braai and therefore can honestly
-# produce one.
+# CORRECTION (found live, 2026-08-17): the paragraph above assumed 'stationary' runs
+# braai and can honestly produce STAGE_VERDICT. It cannot - _harvest_one (read in full)
+# never sets STAGE_BRAAI on ANY code path; that bit is set ONLY by ztf_data.classify's
+# separate ALeRCE-enrichment pass, entirely outside `harvest run`. So 'stationary' asking
+# for STAGE_BRAAI|STAGE_VERDICT was the identical livelock this comment already diagnosed
+# for 'motion', just moved rather than fixed: observed live at attempts=9-12 on targets
+# with 1000+ real detections already ingested, repeatedly reclaimed and flipped to
+# 'skipped' once MAX_ATTEMPTS was crossed - real data mislabeled by an unsatisfiable mask,
+# not a processing failure. 'stationary' only legitimately DELIVERS the catalog + the
+# local (3,63,63) stamp triplets; braai/type/verdict are `classify`'s job, requested via
+# the separate "type" mask below, never through `harvest run`.
 BRANCH_MASKS = {
     "motion": STAGE_DETECT | STAGE_STREAK | STAGE_NOVELTY,
-    "stationary": STAGE_DETECT | STAGE_STAMPS | STAGE_BRAAI | STAGE_VERDICT,
+    "stationary": STAGE_DETECT | STAGE_STAMPS,
     "type": STAGE_TYPE_B,
     "pathA": STAGE_TYPE_A,
 }
@@ -262,14 +271,23 @@ CREATE TABLE IF NOT EXISTS templates (
 # ---------------------------------------------------------------- connection
 
 
-def connect(path=DB_PATH, readonly=False):
-    """Open the store. WAL so a kill -9 mid-write is survivable."""
+def connect(path=DB_PATH, readonly=False, check_same_thread=True):
+    """Open the store. WAL so a kill -9 mid-write is survivable.
+
+    check_same_thread=False is for a caller that serializes every access itself (a
+    lock around each query/commit) and wants to share ONE connection across worker
+    threads — e.g. classify.py's --workers path, where the actual work (ALeRCE HTTP
+    calls) is the part worth parallelizing and the DB touches are brief and locked.
+    WAL already permits concurrent readers; this only lifts sqlite3's OWN same-thread
+    guard, it does not remove the need for the caller's lock.
+    """
     path = str(path)
     if readonly:
-        con = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=30.0)
+        con = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=30.0,
+                              check_same_thread=check_same_thread)
     else:
         os.makedirs(os.path.dirname(path), exist_ok=True)
-        con = sqlite3.connect(path, timeout=30.0)
+        con = sqlite3.connect(path, timeout=30.0, check_same_thread=check_same_thread)
     con.row_factory = sqlite3.Row
     if not readonly:
         con.execute("PRAGMA journal_mode=WAL")

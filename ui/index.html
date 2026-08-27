@@ -1,9 +1,17 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="night">
 <head>
   <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>ZTF Difference Image Viewer</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>Difference viewer — NOCTIS</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,100..900&family=JetBrains+Mono:wght@200;400;700&display=swap" rel="stylesheet">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect x='4' y='4' width='24' height='24' fill='none' stroke='%237ae2ff' stroke-width='1.6'/><path d='M16 4v24M4 16h24' stroke='%237ae2ff' stroke-width='1' opacity='.5'/><circle cx='21' cy='11' r='2.6' fill='%23ff8a3d'/></svg>">
+  <!-- ui/theme.css: shared NOCTIS chrome system (tokens/nav/panels), the same
+       language as showcase/index.html, showcase/about.html and ui/cells.html.
+       Styles chrome ONLY — never #aladin-lite-container or anything inside it. -->
+  <link rel="stylesheet" href="theme.css">
   <!-- Aladin Lite v3 (WASM-bundled in aladin.js). CSS is optional & CDN-unstable; omitted. -->
   <style>
     /* DO NOT re-add `#aladin-lite-container > div { width:100%; height:100% }`.
@@ -18,192 +26,122 @@
        Aladin's own bundled stylesheet lays out its interior. */
   </style>
   <style>
-    /* layout: full-bleed aladin map, no app chrome in the foundation */
-    html, body { margin: 0; padding: 0; height: 100%; background: #0b0e16; overflow: hidden; }
-    #header {
-      /* left:56 — Aladin draws its own stack/layer icon buttons at the very
-         top-left corner and they render over this block, clipping the first
-         word of both lines (including the start of the honesty banner). */
-      position: absolute; top: 12px; left: 56px; z-index: 1000;
-      background: rgba(11,14,22,0.85); color: #cfd7e6;
-      padding: 7px 12px; border-radius: 8px;
-      font: 12px/1.35 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
-      /* Wide + short, NOT narrow + tall: the survey picker below is pinned at
-         top:70px, so the header's height is the load-bearing dimension. */
-      max-width: 640px; pointer-events: auto;
-      max-height: 40px; overflow: hidden;
-      border: 1px solid rgba(255,255,255,0.08);
-    }
-    #header b { color: #ffd166; }
-    #header .honest { color: #8b95a7; font-size: 11px; margin-top: 3px; }
-    #back-home, .hdr-link {
-      color: #7ae2ff; text-decoration: none; margin-right: 6px;
-      padding: 1px 6px 2px; border: 1px solid rgba(122,226,255,0.30); border-radius: 3px;
-      white-space: nowrap; transition: background .2s, color .2s, border-color .2s;
-    }
-    #back-home:hover, .hdr-link:hover { background: #7ae2ff; color: #0b0e16; border-color: #7ae2ff; }
+    /* layout: full-bleed aladin map under the chrome defined in theme.css */
+    html, body { margin: 0; padding: 0; height: 100%; background: var(--bg, #04060c); overflow: hidden; }
+    body { font-family: var(--ff-d, -apple-system, sans-serif); }
     #aladin-lite-container {
       width: 100vw; height: 100vh;
-      background: #0b0e16;
+      background: var(--bg, #04060c);
     }
-    /* FAULT 4: at bottom-left this collided with the BE5 banner (measured
-       79x35). Moved up the left edge, narrowed, and faded out when idle — it is
-       a transient status line, not furniture. */
+    /* Transient status line — bottom-left, above the sky-context panel and the
+       BE5 recovery banner (both bottom-anchored; this sits higher than both). */
     #status {
-      position: absolute; bottom: 150px; left: 14px; z-index: 999;
-      background: rgba(11,14,22,0.85); color: #cfd7e6;
-      padding: 6px 10px; border-radius: 6px;
-      font: 11px/1.45 -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
-      border: 1px solid rgba(255,255,255,0.08);
-      max-width: 300px; max-height: 84px; overflow: hidden;
+      position: absolute; bottom: 300px; left: 14px; z-index: 999;
+      background: var(--card-2); color: var(--ink);
+      padding: 6px 10px; border-radius: 2px;
+      font: 11px/1.45 var(--ff-m), monospace;
+      border: 1px solid var(--line);
+      /* <= the sidebar drawer's own width (280px, sidebar.css) so a transient
+         status line never pokes out past its right edge while the drawer is
+         open. */
+      max-width: 260px; max-height: 84px; overflow: hidden;
       pointer-events: none;
       opacity: 1; transition: opacity 0.6s ease;
     }
     #status.idle { opacity: 0; }
     #status .err { color: #ff6b6b; }
-    #status .ok  { color: #8ce99a; }
+    #status .ok  { color: var(--gr, #8ce99a); }
 
-    /* Viewer controls (top-right). Replaces the old #zoom-controls: now also hosts
-       stretch-cycle, rotation slider and reset (Track A). +/- zoom buttons are the
-       same children moved into this wrapper — shared button styling preserved. */
+    /* ── the instrument toolbar: zoom / render / emphasis / display / reset ── */
     #viewer-controls {
-      position: absolute; top: 14px; right: 14px; z-index: 1000;
-      display: flex; align-items: center; gap: 6px;
-      font: 13px/1 -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+      position: absolute; top: calc(var(--chrome-h) + 12px); right: 14px; z-index: 1000;
+      /* Never let button text WRAP inside a shrunk flex item (that silently
+         grows the toolbar tall enough to overlap the honesty strip below) —
+         instead cap the whole row's width and let it scroll horizontally on
+         narrow screens, same pattern as a mobile app's action bar. */
+      max-width: calc(100vw - 28px);
+      overflow-x: auto; overflow-y: hidden;
+      scrollbar-width: none; -ms-overflow-style: none;
     }
-    #viewer-controls button,
-    #viewer-controls .stretch-btn {
-      background: rgba(11,14,22,0.9); color: #cfd7e6;
-      border: 1px solid rgba(255,255,255,0.18); border-radius: 6px;
-      height: 36px; cursor: pointer;
-      font-size: 13px; font-weight: 600; line-height: 1;
-      transition: background 0.1s, border-color 0.1s;
-      padding: 0 10px;
+    #viewer-controls::-webkit-scrollbar { display: none; }
+    #viewer-controls .zc-btn { white-space: nowrap; flex: 0 0 auto; }
+    #viewer-controls .zoom-btn,
+    #viewer-controls .stretch-btn { font-size: 15px; }
+    #viewer-controls .zoom-btn { width: 30px; }
+    @media (max-width: 640px) {
+      #viewer-controls .zc-btn:not(.zc-btn-sq) { font-size: 9.5px; padding: 0 8px; }
     }
-    #viewer-controls .zoom-btn { width: 36px; padding: 0; font-size: 18px; }
-    #viewer-controls button:hover,
-    #viewer-controls .stretch-btn:hover { background: rgba(255,209,102,0.18); border-color: #ffd166; color: #ffd166; }
-    #viewer-controls button:active,
-    #viewer-controls .stretch-btn:active { background: rgba(255,209,102,0.30); }
-    #viewer-controls button.on {
-      background: rgba(255,209,102,0.25); border-color: #ffd166; color: #ffd166;
-    }
-    #viewer-controls .label { color: #8b95a7; font-size: 11px; align-self: center; padding: 0 4px; }
-    #viewer-controls input[type=range] {
-      width: 90px; accent-color: #ffd166; vertical-align: middle;
-    }
-    #viewer-controls #rot-value,
-    #viewer-controls #cut-value { color: #8b95a7; font-size: 11px; min-width: 28px; text-align: right; }
 
-    /* Phase 3 — image tuning panel: collapsible under the toolbar. Hosts the
-       live stretch cycle, colormap toggle, contrast slider (setCuts), and a
-       manual cut-input row. All knobs call imageLayer.setColormap/.setCuts
-       directly (NO re-fetch of the 36 MB FITS), so adjustment is instant. */
-    #image-tuning {
-      position: absolute; top: 60px; right: 14px; z-index: 1000;
-      background: rgba(11,14,22,0.92); color: #cfd7e6;
-      padding: 10px 12px; border-radius: 8px;
-      border: 1px solid rgba(255,255,255,0.12);
-      font: 12px/1.55 -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
-      width: 220px;
-      display: none;                            /* collapsed by default; toggled by the "tune" button */
-    }
-    #image-tuning.open { display: block; }
-    #image-tuning .row { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; }
-    #image-tuning .row label { flex: 0 0 56px; color: #8b95a7; font-size: 11px; }
-    #image-tuning .row input[type=range] { flex: 1 1 auto; min-width: 80px; }
-    #image-tuning .row input[type=number] {
-      width: 64px; background: rgba(255,255,255,0.06); color: #cfd7e6;
-      border: 1px solid rgba(255,255,255,0.18); border-radius: 4px;
-      padding: 2px 4px; font: 11px/1 -apple-system, system-ui, sans-serif;
-    }
-    #image-tuning .row .pill {
-      flex: 1 1 auto; background: rgba(255,255,255,0.06); color: #cfd7e6;
-      border: 1px solid rgba(255,255,255,0.18); border-radius: 4px;
-      padding: 3px 8px; font-size: 11px; cursor: pointer;
-    }
-    #image-tuning .row .pill:hover { border-color: #ffd166; color: #ffd166; }
-    #image-tuning .row .pill.on {
-      background: rgba(255,209,102,0.22); border-color: #ffd166; color: #ffd166;
-    }
-    #image-tuning .hint { color: #6b7585; font-size: 10px; margin-top: 4px; line-height: 1.4; }
-    #image-tuning .hint code { color: #8b95a7; }
-
-    /* Phase 4 — Layers panel: stacks below #image-tuning. Lists every image
-       layer (base sci / diff overlay / template blink), each with a visibility
-       checkbox, an opacity slider, and an edit-target radio (so stretch/cmap/
-       cuts knobs from #image-tuning apply to the chosen layer). The "blink"
-       button toggles an animation between sci-only and template-only. */
-    /* FAULT 4: 545px tall and permanently open, this panel dominated the right
-       third of the frame. The picture is the product — collapsed by default,
-       opened by #layers-btn. */
-    #layers-panel {
-      position: absolute; top: 60px; right: 14px; z-index: 1000;
-      background: rgba(11,14,22,0.92); color: #cfd7e6;
-      padding: 10px 12px; border-radius: 8px;
-      border: 1px solid rgba(255,255,255,0.12);
-      font: 12px/1.55 -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
-      width: 240px;
-      max-height: calc(100vh - 200px); overflow-y: auto;
+    /* ── the merged Display panel: Layers + Tuning as one scrollable card,
+       ONE toggle button, replacing the two independently-floating popovers
+       that used to compete for the same top-right corner (FAULT 4). ── */
+    #display-panel {
+      position: absolute; top: calc(var(--chrome-h) + 12px + 40px); right: 14px; z-index: 1000;
+      width: 250px;
+      max-height: calc(100vh - var(--chrome-h) - 66px);
+      overflow-y: auto;
       display: none;
     }
-    #layers-panel.open { display: block; }
-    /* When both right-hand panels are open, stack rather than overlap. */
-    #image-tuning.open ~ #layers-panel.open { top: 300px; }
-    #layers-panel h4 {
-      margin: 0 0 8px 0; font-size: 12px; font-weight: 600; color: #ffd166;
-      letter-spacing: 0.02em;
+    #display-panel.open { display: block; }
+    #display-panel .zc-panel-body { padding: 4px 11px 12px; }
+    #display-panel .row { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; }
+    #display-panel .row label {
+      flex: 0 0 56px; color: var(--ink-3); font-size: 10.5px;
+      font-family: var(--ff-m); letter-spacing: .04em;
     }
-    #layers-panel .layer-card {
+    #display-panel .row input[type=range] { flex: 1 1 auto; min-width: 80px; accent-color: var(--am); }
+    #display-panel .row input[type=number] {
+      width: 62px; background: color-mix(in srgb, var(--ink) 6%, transparent); color: var(--ink);
+      border: 1px solid var(--line); border-radius: 2px;
+      padding: 2px 4px; font: 11px/1 var(--ff-m), monospace;
+    }
+    #display-panel .row .pill {
+      flex: 1 1 auto; background: color-mix(in srgb, var(--ink) 6%, transparent); color: var(--ink);
+      border: 1px solid var(--line); border-radius: 2px;
+      padding: 3px 8px; font-size: 10.5px; font-family: var(--ff-m); text-align: center; cursor: pointer;
+    }
+    #display-panel .row .pill:hover { border-color: var(--am); color: var(--am); }
+    #display-panel .row .pill.on { background: color-mix(in srgb, var(--am) 16%, transparent); border-color: var(--am); color: var(--am); }
+    #display-panel .layer-card {
       display: grid; grid-template-columns: auto auto 1fr; align-items: center;
-      gap: 6px; padding: 5px 6px; margin-bottom: 4px;
-      border: 1px solid rgba(255,255,255,0.06); border-radius: 5px;
-      background: rgba(255,255,255,0.02);
+      gap: 6px; padding: 6px 7px; margin-bottom: 4px;
+      border: 1px solid var(--line-2); border-radius: 2px;
+      background: color-mix(in srgb, var(--ink) 3%, transparent);
     }
-    #layers-panel .layer-card.edit-target {
-      border-color: #ffd166; background: rgba(255,209,102,0.08);
+    #display-panel .layer-card.edit-target {
+      border-color: var(--am); background: color-mix(in srgb, var(--am) 9%, transparent);
     }
-    #layers-panel .layer-card .lc-name {
-      grid-column: 1 / span 3; font-size: 11px; color: #cfd7e6;
+    #display-panel .layer-card .lc-name {
+      grid-column: 1 / span 3; font-size: 10.5px; color: var(--ink);
       white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
     }
-    #layers-panel .layer-card input[type=checkbox],
-    #layers-panel .layer-card input[type=radio] {
-      accent-color: #ffd166; margin: 0;
+    #display-panel .layer-card input[type=checkbox],
+    #display-panel .layer-card input[type=radio] { accent-color: var(--am); margin: 0; }
+    #display-panel .layer-card input[type=range] { width: 100%; accent-color: var(--am); }
+    #display-panel .layer-card .lc-op-label {
+      font-size: 9.5px; font-family: var(--ff-m); color: var(--ink-3); text-align: right; min-width: 26px;
     }
-    #layers-panel .layer-card input[type=range] {
-      width: 100%; accent-color: #ffd166;
-    }
-    #layers-panel .layer-card .lc-op-label {
-      font-size: 10px; color: #8b95a7; text-align: right; min-width: 26px;
-    }
-    #layers-panel .layer-card .lc-edit-label {
-      grid-column: 1 / span 3; font-size: 10px; color: #6b7585;
+    #display-panel .layer-card .lc-edit-label {
+      grid-column: 1 / span 3; font-size: 9.5px; font-family: var(--ff-m); color: var(--ink-3);
       display: flex; align-items: center; gap: 4px;
     }
-    #layers-panel .blink-row {
-      display: flex; gap: 6px; margin-top: 6px;
+    #display-panel .blink-row { display: flex; gap: 6px; margin: 2px 0 10px; }
+    #display-panel .blink-row button {
+      flex: 1; height: 28px;
+      background: color-mix(in srgb, var(--ink) 4%, transparent); color: var(--ink-2);
+      border: 1px solid var(--line); border-radius: 2px; cursor: pointer;
+      font: 10.5px/1 var(--ff-m), monospace; letter-spacing: .1em; text-transform: uppercase;
     }
-    #layers-panel .blink-row button {
-      flex: 1; background: rgba(11,14,22,0.9); color: #cfd7e6;
-      border: 1px solid rgba(255,255,255,0.18); border-radius: 5px;
-      height: 30px; cursor: pointer; font: 11px/1 -apple-system, system-ui, sans-serif;
-      font-weight: 600;
+    #display-panel .blink-row button:hover { border-color: var(--am); color: var(--am); }
+    #display-panel .blink-row button.on { background: color-mix(in srgb, var(--am) 16%, transparent); border-color: var(--am); color: var(--am); }
+    #display-panel .fallback-warn {
+      color: var(--am); font-size: 10.5px; margin: 4px 11px; line-height: 1.4;
     }
-    #layers-panel .blink-row button:hover {
-      background: rgba(255,209,102,0.18); border-color: #ffd166; color: #ffd166;
+    #display-panel .fallback-warn b { color: var(--ink); }
+    #display-panel .layer-note {
+      color: var(--ink-3); font-size: 10px; margin: 2px 11px 8px; line-height: 1.45;
     }
-    #layers-panel .blink-row button.on {
-      background: rgba(255,209,102,0.25); border-color: #ffd166; color: #ffd166;
-    }
-    #layers-panel .fallback-warn {
-      color: #ff9f43; font-size: 11px; margin: 4px 0; line-height: 1.4;
-    }
-    #layers-panel .fallback-warn b { color: #ffd166; }
-    #layers-panel .layer-note {
-      color: #8b95a7; font-size: 10px; margin: 2px 0 6px 0; line-height: 1.45;
-    }
-    #layers-panel .layer-note b { color: #cfd7e6; }
+    #display-panel .layer-note b { color: var(--ink-2); }
   </style>
   <style>
     /* Phase 7 — SMOOTH RENDERING OVERRIDE (load-bearing).
@@ -327,92 +265,231 @@
       }
     })();
   </script>
+<link rel="stylesheet" href="../site-nav.css">
 </head>
 <body>
-  <!-- FAULT 4: this block MUST stay under 58px tall. ui/hips-picker.css pins the
-       survey picker at top:70px with the comment "just below the honesty
-       #header" — a taller header silently slides underneath it (measured
-       overlap was 254x78). Keep it to two lines; the fuller wording lives in
-       the layers-panel colour note and the title attribute. -->
-  <div id="header" title="Imagery is ZTF data in up to two bands (g, r). Any colour is two-band synthetic colour — the green channel is a blend of the two real filters, not a third filter. Not Rubin/LSST data. Objects shown are detections, recoveries, or known-source classifications.">
-    <!-- Back-link is INLINE on line 1 on purpose: it adds width, never height,
-         so the <=58px header constraint above still holds. -->
-    <div><a id="back-home" href="../showcase/index.html" title="Back to the NOCTIS overview">&larr;&nbsp;Overview</a><a class="hdr-link" href="survey.html" title="Every ZTF exposure our pipeline has processed">Survey</a><a class="hdr-link" href="cells.html" title="Repeat-visit browser, one row per sky cell">Cells</a>
-      <b>ZTF sky viewer</b> &middot; field 468/c03/q2 &middot; 20200518187454</div>
-    <div class="honest">Two-band synthetic colour (ZTF g+r, <b>not</b> Rubin) &middot; NOT a discovery feed</div>
-  </div>
-  <div id="aladin-lite-container"></div>
-  <div id="status">Loading Aladin Lite&hellip;</div>
-  <!-- FAULT 4: this row used to be 1119px wide starting at x=467, so it ran
-       straight through the top-centre where the markers pill lives and buried
-       its own buttons. Everything that is an IMAGE-TUNING knob (stretch,
-       colormap, sky context, grid, rotation) now lives in #image-tuning; only
-       view-level actions stay out here. Keep this row narrow. -->
-  <div id="viewer-controls">
-    <span class="label">zoom</span>
-    <button id="zoom-out" class="zoom-btn" type="button" aria-label="Zoom out">&minus;</button>
-    <button id="zoom-in"  class="zoom-btn" type="button" aria-label="Zoom in">+</button>
-    <button id="render-btn" class="stretch-btn" type="button" title="Smooth (interpolated) vs pixel-exact rendering">render: smooth</button>
-    <button id="emph-btn" class="stretch-btn" type="button" title="Flood the change/detection overlay back on">changes: subtle</button>
-    <button id="tune-btn" class="stretch-btn" type="button" title="Image tuning (stretch, colormap, cuts, sky context, grid, rotation)">tune &middot;&middot;&middot;</button>
-    <button id="layers-btn" class="stretch-btn" type="button" title="Show / hide the image-layer panel">layers &middot;&middot;&middot;</button>
-    <button id="reset-btn" class="stretch-btn" type="button" title="Reset view + all image tuning to defaults">reset</button>
-  </div>
 
-  <!-- Phase 3 — image tuning panel (collapsed by default; popped by #tune-btn). -->
-  <div id="image-tuning">
-    <div class="row">
-      <label>stretch</label>
-      <span id="stretch-pill" class="pill">linear</span>
-    </div>
-    <div class="row">
-      <label>colormap</label>
-      <span id="colormap-pill" class="pill">grayscale</span>
-    </div>
-    <div class="row">
-      <label>contrast</label>
-      <input id="contrast-slider" type="range" min="3" max="200" step="1" value="30" />
-      <span id="cut-value">30</span>
-    </div>
-    <div class="row">
-      <label>min cut</label>
-      <input id="min-cut-input" type="number" step="1" value="-30" />
-      <label>max</label>
-      <input id="max-cut-input" type="number" step="1" value="30" />
-    </div>
-    <!-- Moved out of the toolbar (FAULT 4). Same handlers, same ids. -->
-    <div class="row">
-      <label>sky ctx</label>
-      <span id="skybase-btn" class="pill" title="Show the all-sky HiPS survey behind the ZTF composite (sky stops being black)">off</span>
-    </div>
-    <div class="row">
-      <label>grid</label>
-      <span id="grid-btn" class="pill" title="Coordinate grid">off</span>
-    </div>
-    <div class="row">
-      <label>rotation</label>
-      <input id="rot-slider" type="range" min="0" max="360" step="5" value="0" aria-label="View rotation degrees" />
-      <span id="rot-value">0</span>
-    </div>
-    <div class="hint">
-      <div><code>asinh</code> is the default sky stretch &mdash; the deep stacks span ~4 decades, which linear cannot show.</div>
-      <div>Sky layers: black point comes from each FITS' own <code>SKYMU</code>/<code>SKYSIG</code> header cards when present.</div>
-      <div>Change overlay noise sigma ~6 counts; default cut &plusmn;30 (~5&sigma;).</div>
-    </div>
+<!-- ═════════ FILE:// GUARD — fetch() (FITS + ECSV) is blocked over file:// ═ -->
+<div id="fileGate" hidden>
+  <div class="fg-card" role="dialog" aria-modal="true" aria-labelledby="fgTitle">
+    <span class="tag">Needs a local server</span>
+    <h3 id="fgTitle">This viewer reads its data over HTTP.</h3>
+    <p>The FITS imagery and detection catalog are fetched from <code>ui/data/</code>, and
+       browsers block <code>fetch()</code> over <code>file://</code>. Serve the project once:</p>
+    <div class="fg-cmd"><code id="fgCmd">./serve.sh</code><button id="fgCopy" type="button">copy</button></div>
+    <p>Then open <code>http://localhost:8765/ui/index.html</code></p>
+    <button id="fgClose" type="button" class="fg-btn">Got it</button>
   </div>
+</div>
 
-  <!-- Phase 4 — Layers panel: visibility + opacity per layer, edit-target radio,
-       and a blink-comparator button (sci <-> template). Built dynamically so the
-       fallback path (sci file missing -> diff becomes base) can adjust the row set. -->
-  <div id="layers-panel">
-    <h4>Image layers</h4>
-    <div id="layers-rows"></div>
-    <div id="layers-colour-note" class="layer-note" style="display:none;"></div>
-    <div id="layers-fallback-warn" class="fallback-warn" style="display:none;"></div>
-    <div class="blink-row">
-      <button id="blink-btn" type="button" title="Blink between sci and template (blink comparator)">blink</button>
+<!-- ═════════ NAV — same brand/tabs/theme-toggle as showcase/ and cells.html ═ -->
+<header class="nav" id="nav">
+  <a class="brand" href="../showcase/index.html">
+    <svg viewBox="0 0 32 32" aria-hidden="true">
+      <rect class="b-cell" x="4" y="4" width="24" height="24"/>
+      <path class="b-cell" style="opacity:.45" d="M16 4v24M4 16h24"/>
+      <circle class="b-dot" cx="21" cy="11" r="2.6"/>
+    </svg>
+    <span class="brand-txt">NOCTIS<small>Difference viewer &middot; real data</small></span>
+  </a>
+  <nav class="nav-links" id="navLinks" aria-label="Primary">
+    <a class="tab" href="../showcase/index.html" data-nav="overview" data-magnet
+       title="The array, the sky it watches, and what the pipeline found"><span>Overview</span></a>
+    <a class="tab" href="../showcase/about.html" data-nav="about" data-magnet
+       title="What this project is, and what it honestly is not"><span>About</span></a>
+    <a class="tab" href="../showcase/tutorials.html" data-nav="tutorials" data-magnet
+       title="Every stage of the pipeline, explained in order"><span>Tutorials</span></a>
+    <details class="tab-group" id="objTab">
+      <summary class="tab" role="button" aria-label="Object explainers"><span>Objects</span><i class="caret" aria-hidden="true"></i></summary>
+      <nav class="tab-menu" aria-label="Object explainers">
+        <a class="tab" href="../showcase/variable-star.html" data-magnet
+           title="What a variable star is, and how the pipeline types one"><span>Variable stars</span></a>
+        <a class="tab" href="../showcase/agn.html" data-magnet
+           title="What an active galactic nucleus is, and how the pipeline types one"><span>Active galactic nuclei</span></a>
+        <a class="tab" href="../showcase/supernova.html" data-magnet
+           title="A star that varies exactly once, and how a survey catches it"><span>Supernovae</span></a>
+        <a class="tab" href="../showcase/asteroid.html" data-magnet
+           title="Rocks that move — as a dot between visits, or a streak inside one"><span>Asteroids &amp; fast movers</span></a>
+        <a class="tab" href="../showcase/satellite.html" data-magnet
+           title="The long trails we put there ourselves, and why the pipeline separates them"><span>Satellites</span></a>
+        <a class="tab" href="../showcase/artifact.html" data-magnet
+           title="Most of what a difference image finds is not an object at all"><span>Cosmic rays &amp; artifacts</span></a>
+      </nav>
+    </details>
+    <a class="tab" href="guide.html" data-nav="guide" data-magnet
+       title="How to use the ZTF difference-image viewer"><span>Viewer guide</span></a>
+    <a class="tab" href="survey.html" data-nav="survey" data-magnet
+       title="Every ZTF exposure our pipeline has processed, and how it classified each"><span>Survey</span></a>
+    <a class="tab" href="cells.html" data-nav="cells" data-magnet
+       title="Repeat-visit browser, one row per sky cell"><span>Cells</span></a>
+  </nav>
+  <div class="ctrl">
+    <button class="btn-i" id="sound" aria-pressed="false" aria-label="Toggle ambient audio">
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M4 9v6h4l5 4V5L8 9H4z"/>
+        <path class="on-mark" d="M16.5 8.5a5 5 0 010 7M19 6a8.5 8.5 0 010 12"/>
+      </svg>
+    </button>
+    <button class="btn-i" id="theme" aria-label="Switch between night and plate mode">
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <circle cx="12" cy="12" r="5"/>
+        <path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.5 1.5M17.6 17.6l1.5 1.5M19.1 4.9l-1.5 1.5M6.4 17.6l-1.5 1.5"/>
+      </svg>
+    </button>
+  </div>
+</header>
+
+<!-- ═════════ HONESTY STRIP ═════════════════════════════════════════════════
+     Kept as its own thin bar (not folded into the nav) so it reads on every
+     screenshot, every theme, every width — the one non-negotiable line. -->
+<div id="hbar" title="Imagery is ZTF data in up to two bands (g, r). Any colour is two-band synthetic colour — the green channel is a blend of the two real filters, not a third filter. Not Rubin/LSST data. Objects shown are detections, recoveries, or known-source classifications.">
+  <span class="tag">Field 468/c03/q2 &middot; 20200518187454</span>
+  <p>Two-band synthetic colour (ZTF g+r, not Rubin) &middot; <strong>NOT a discovery feed</strong></p>
+</div>
+
+<div id="aladin-lite-container"></div>
+<div id="status">Loading Aladin Lite&hellip;</div>
+
+<!-- ═════════ INSTRUMENT TOOLBAR — one row, view-level actions only ═════════
+     Everything that is an image-TUNING knob (stretch, colormap, cuts, sky
+     context, grid, rotation) or a LAYER-visibility knob lives inside the one
+     merged #display-panel below, opened by the single "display" button —
+     replacing the two separately-floating popovers (FAULT 4) that used to
+     compete for this same corner. -->
+<div id="viewer-controls" class="zc-toolbar">
+  <button id="zoom-out" class="zc-btn zc-btn-sq" type="button" aria-label="Zoom out">&minus;</button>
+  <button id="zoom-in"  class="zc-btn zc-btn-sq" type="button" aria-label="Zoom in">+</button>
+  <span class="zc-sep"></span>
+  <button id="render-btn" class="zc-btn" type="button" title="Smooth (interpolated) vs pixel-exact rendering">render: smooth</button>
+  <button id="emph-btn" class="zc-btn" type="button" title="Flood the change/detection overlay back on">changes: subtle</button>
+  <span class="zc-sep"></span>
+  <button id="display-btn" class="zc-btn" type="button" title="Layers + image tuning (stretch, colormap, cuts, sky context, grid, rotation)">display &middot;&middot;&middot;</button>
+  <button id="reset-btn" class="zc-btn" type="button" title="Reset view + all image tuning to defaults">reset</button>
+</div>
+
+<!-- ═════════ DISPLAY PANEL — Layers + Tuning, ONE panel, ONE toggle ════════
+     Two sections inside one scrollable glass card instead of two competing
+     floating boxes. Every id below is unchanged from the pre-redesign markup
+     so the inline <script> at the foot of this file needs no rewiring beyond
+     the single open/close handler (see the JS block). -->
+<div id="display-panel" class="zc-panel">
+  <div class="zc-panel-head">
+    <span class="zc-panel-title">Display</span>
+    <button id="display-close" class="zc-close" type="button" aria-label="Close display panel">&times;</button>
+  </div>
+  <div class="zc-panel-body">
+
+    <!-- Layers section (was #layers-panel) -->
+    <div class="zc-section-label">Layers</div>
+    <div id="layers-panel">
+      <div id="layers-rows"></div>
+      <div id="layers-colour-note" class="layer-note" style="display:none;"></div>
+      <div id="layers-fallback-warn" class="fallback-warn" style="display:none;"></div>
+      <div class="blink-row">
+        <button id="blink-btn" type="button" title="Blink between sky and template (blink comparator)">blink</button>
+      </div>
+    </div>
+
+    <!-- Tuning section (was #image-tuning) -->
+    <div class="zc-section-label">Tuning &middot; edit-target layer</div>
+    <div id="image-tuning">
+      <div class="row">
+        <label>stretch</label>
+        <span id="stretch-pill" class="pill">linear</span>
+      </div>
+      <div class="row">
+        <label>colormap</label>
+        <span id="colormap-pill" class="pill">grayscale</span>
+      </div>
+      <div class="row">
+        <label>contrast</label>
+        <input id="contrast-slider" type="range" min="3" max="200" step="1" value="30" />
+        <span id="cut-value">30</span>
+      </div>
+      <div class="row">
+        <label>min cut</label>
+        <input id="min-cut-input" type="number" step="1" value="-30" />
+        <label>max</label>
+        <input id="max-cut-input" type="number" step="1" value="30" />
+      </div>
+      <div class="row">
+        <label>sky ctx</label>
+        <span id="skybase-btn" class="pill" title="Show the all-sky HiPS survey behind the ZTF composite (sky stops being black)">off</span>
+      </div>
+      <div class="row">
+        <label>grid</label>
+        <span id="grid-btn" class="pill" title="Coordinate grid">off</span>
+      </div>
+      <div class="row">
+        <label>rotation</label>
+        <input id="rot-slider" type="range" min="0" max="360" step="5" value="0" aria-label="View rotation degrees" />
+        <span id="rot-value">0</span>
+      </div>
+    </div>
+    <div class="zc-hint">
+      <code>asinh</code> is the default sky stretch &mdash; the deep stacks span ~4 decades, which linear cannot show.
+      Sky layers: black point comes from each FITS' own <code>SKYMU</code>/<code>SKYSIG</code> header cards when present.
+      Change overlay noise sigma ~6 counts; default cut &plusmn;30 (~5&sigma;).
     </div>
   </div>
+</div>
+
+<script>
+  // Chrome-only boot: theme toggle + file:// guard. Deliberately independent
+  // of the Aladin-dependent script below (A.init.then(...)) so nav/theme work
+  // even if WebGL2/WASM init fails — a page that can't show the sky should
+  // still let you navigate away from it.
+  (function () {
+    'use strict';
+    // Theme — SAME contract as showcase/ and ui/cells.html: localStorage key
+    // 'ztf-survey-theme', 'noctis:theme' CustomEvent on toggle, so a theme
+    // choice made on any page in the family carries over to this one.
+    var root = document.documentElement, btn = document.getElementById('theme');
+    var LS_THEME = 'ztf-survey-theme';
+    try {
+      var saved = localStorage.getItem(LS_THEME);
+      if (saved === 'night' || saved === 'plate') root.dataset.theme = saved;
+    } catch (e) { /* private mode */ }
+    function applyTheme(next) {
+      root.dataset.theme = next;
+      try { localStorage.setItem(LS_THEME, next); } catch (e) {}
+      document.dispatchEvent(new CustomEvent('noctis:theme'));
+    }
+    if (btn) {
+      btn.addEventListener('click', function () {
+        var next = root.dataset.theme === 'night' ? 'plate' : 'night';
+        var reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion:reduce)').matches;
+        if (document.startViewTransition && !reduce) {
+          document.startViewTransition(function () { applyTheme(next); });
+        } else {
+          applyTheme(next);
+        }
+      });
+    }
+
+    // file:// guard — identical contract to ui/cells.html: this page fetches
+    // FITS + ECSV over HTTP, which file:// blocks.
+    var gate = document.getElementById('fileGate');
+    if (gate && location.protocol === 'file:') {
+      gate.hidden = false;
+      var close = function () { gate.hidden = true; };
+      var cb = document.getElementById('fgClose'); if (cb) cb.addEventListener('click', close);
+      gate.addEventListener('click', function (e) { if (e.target === gate) close(); });
+      window.addEventListener('keydown', function (e) { if (e.key === 'Escape' && !gate.hidden) close(); });
+      var copy = document.getElementById('fgCopy');
+      if (copy) {
+        copy.addEventListener('click', function () {
+          var self = this;
+          var done = function (t) { self.textContent = t; setTimeout(function () { self.textContent = 'copy'; }, 1600); };
+          var cmd = document.getElementById('fgCmd');
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(cmd.textContent).then(function () { done('copied'); })['catch'](function () { done('select it'); });
+          } else { done('select it'); }
+        });
+      }
+    }
+  })();
+</script>
 
   <script src="vendor/aladin/aladin.js" charset="utf-8"></script>
   <!-- Worker F2 — catalog overlay: reads ui/data/catalog/*.ecsv, joins on row_id,
@@ -1404,21 +1481,20 @@
         : 'back to subtle (opacity ' + ld.opacity + '%).') + '</span>', 'ok');
     });
 
-    // Image-tuning panel toggle.
-    const tuneBtn = document.getElementById('tune-btn');
-    const tunePanel = document.getElementById('image-tuning');
-    tuneBtn.addEventListener('click', () => {
-      tunePanel.classList.toggle('open');
-      tuneBtn.classList.toggle('on', tunePanel.classList.contains('open'));
-    });
-
-    // Layers panel toggle (FAULT 4) — collapsed by default.
-    const layersBtn = document.getElementById('layers-btn');
-    const layersPanel = document.getElementById('layers-panel');
-    layersBtn.addEventListener('click', () => {
-      layersPanel.classList.toggle('open');
-      layersBtn.classList.toggle('on', layersPanel.classList.contains('open'));
-    });
+    // Merged Display panel toggle (Layers + Tuning, ONE panel) — collapsed by
+    // default. Replaces the old independent tune-btn/layers-btn pair (FAULT 4);
+    // #image-tuning and #layers-panel are now plain sections inside this panel
+    // with no state of their own — the panel's own .open class is the only gate.
+    const displayBtn = document.getElementById('display-btn');
+    const displayPanel = document.getElementById('display-panel');
+    const displayClose = document.getElementById('display-close');
+    function toggleDisplayPanel(force) {
+      const open = (force === undefined) ? !displayPanel.classList.contains('open') : force;
+      displayPanel.classList.toggle('open', open);
+      displayBtn.classList.toggle('on', open);
+    }
+    displayBtn.addEventListener('click', () => toggleDisplayPanel());
+    displayClose.addEventListener('click', () => toggleDisplayPanel(false));
 
     // Contrast slider. For the signed change overlay it is the symmetric cut in
     // raw counts (±v). For the SKY layers it is a PERCENT of that layer's own
@@ -1554,5 +1630,6 @@
       setStatus('<span class="ok">Blinking ' + skyKeys.join('+') + ' &harr; template every 0.7s.</span> Press blink again to stop.', 'ok');
     });
   </script>
+<script src="../site-audio.js" defer></script>
 </body>
 </html>

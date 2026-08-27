@@ -1,0 +1,151 @@
+/* cell-detections.css — the difference viewer's detections sidebar.
+ *
+ * Pairs with cell-detections.js, which injects this file itself. Everything is
+ * prefixed `cd-` or scoped to #cd-panel so it cannot reach Aladin's own CSS, the
+ * shared chrome in theme.css, or the drawer in detail-drawer.css.
+ *
+ * Tokens come from theme.css (--ink / --line / --card-2 / --ff-m / --shadow) and
+ * the five honesty hues from detail-drawer.css, which cell-aladin.html links
+ * before this is injected. `.realness` itself is defined there — the badge in a
+ * sidebar row and the badge in the drawer are the same badge on purpose.
+ */
+
+#cd-panel {
+  position: fixed;
+  top: var(--chrome-h, 99px);
+  left: 0;
+  bottom: 0;
+  width: 316px;
+  max-width: 92vw;
+  z-index: 1200;                     /* over Aladin, under the drawer (3000) */
+  display: flex;
+  flex-direction: column;
+  background: var(--card-2);
+  border-right: 1px solid var(--line);
+  box-shadow: var(--shadow);
+  backdrop-filter: blur(14px) saturate(1.25);
+  -webkit-backdrop-filter: blur(14px) saturate(1.25);
+  color: var(--ink);
+  transform: translateX(-102%);
+  transition: transform .18s var(--e-out, ease);
+}
+#cd-panel.open { transform: none; }
+
+/* The sky-base picker and the status line are both fixed to the left edge and
+   cannot move themselves, so shift them out from under the open list rather than
+   letting the list bury them. Measured: the panel occupies 0..316. */
+body.cd-open #ztf-hips-picker,
+body.cd-open #status { left: 330px; transition: left .18s ease; }
+
+.cd-head {
+  flex: 0 0 auto; position: relative;
+  padding: 11px 34px 8px 14px;
+  border-bottom: 1px solid var(--line-2);
+}
+.cd-title {
+  font-family: var(--ff-m); font-size: 10px; letter-spacing: .18em;
+  text-transform: uppercase; color: var(--am);
+}
+.cd-title span {
+  color: var(--ink-3); letter-spacing: .06em; text-transform: none;
+}
+#cd-close { position: absolute; top: 8px; right: 10px; }
+
+.cd-filters {
+  flex: 0 0 auto; display: flex; flex-wrap: wrap; gap: 3px 10px;
+  padding: 8px 14px 6px;
+}
+.cd-f {
+  display: inline-flex; align-items: center; gap: 4px; cursor: pointer;
+  font-family: var(--ff-m); font-size: 9.5px; letter-spacing: .08em;
+  text-transform: uppercase; color: var(--ink-2);
+}
+.cd-f input { accent-color: var(--cy); margin: 0; }
+.cd-f[data-real="real"] span        { color: var(--verdict); }
+.cd-f[data-real="candidate"] span   { color: var(--candidate); }
+.cd-f[data-real="bogus"] span       { color: var(--processed); }
+.cd-f[data-real="unevaluated"] span { color: var(--unchecked); }
+
+.cd-tally {
+  flex: 0 0 auto; padding: 0 14px 8px;
+  font-family: var(--ff-m); font-size: 10px; letter-spacing: .04em;
+  color: var(--ink-3); border-bottom: 1px solid var(--line-2);
+}
+.cd-tally b { color: var(--verdict); font-weight: 400; }
+.cd-dim { color: var(--ink-3); }
+
+.cd-list { flex: 1 1 auto; overflow-y: auto; padding: 4px 8px 0; }
+
+.cd-row {
+  display: flex; gap: 9px; align-items: flex-start; width: 100%;
+  text-align: left; cursor: pointer;
+  padding: 6px; margin-bottom: 2px;
+  background: none; border: 1px solid transparent; border-radius: 3px;
+  color: inherit; font: inherit;
+}
+.cd-row:hover      { background: color-mix(in srgb, var(--cy) 9%, transparent); }
+.cd-row:focus-visible { outline: 1px solid var(--cy); outline-offset: -1px; }
+.cd-row.on         { border-color: var(--cy); background: color-mix(in srgb, var(--cy) 12%, transparent); }
+/* Rejected rows are dimmed until hovered: they are shown honestly, not hidden,
+   but they should not compete with the ones a model stood behind. */
+.cd-row[data-real="bogus"], .cd-row[data-real="unevaluated"] { opacity: .68; }
+.cd-row[data-real="bogus"]:hover, .cd-row[data-real="unevaluated"]:hover { opacity: 1; }
+.cd-row[data-real="real"] { background: color-mix(in srgb, var(--verdict) 8%, transparent); }
+
+/* The strip is 63px tall with one 63px panel per channel. Pinning it to the RIGHT
+   edge of a 46px square, scaled to 46px tall, crops to exactly the last panel —
+   the difference. `pixelated` is deliberate: these are CCD pixels, and smoothing
+   them invents structure that is not in the data. */
+.cd-thumb {
+  position: relative; flex: 0 0 auto;
+  width: 46px; height: 46px; overflow: hidden;
+  border: 1px solid var(--line); border-radius: 2px; background: #04060c;
+}
+.cd-thumb img {
+  position: absolute; top: 0; right: 0; height: 46px; width: auto;
+  image-rendering: pixelated;
+}
+.cd-thumb-none {
+  display: grid; place-items: center; text-align: center;
+  font-family: var(--ff-m); font-size: 7.5px; line-height: 1.2;
+  letter-spacing: .04em; color: var(--ink-3); padding: 2px;
+}
+
+.cd-body { min-width: 0; flex: 1 1 auto; }
+.cd-line {
+  display: flex; align-items: center; gap: 6px; justify-content: space-between;
+  font-size: 11.5px;
+}
+.cd-line b {
+  font-family: var(--ff-m); font-weight: 400; color: var(--ink);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.cd-sub {
+  display: block; font-size: 10.5px; line-height: 1.4; color: var(--ink-2);
+  margin-top: 1px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+
+.cd-more {
+  flex: 0 0 auto; margin: 6px 8px 8px; padding: 6px;
+  background: color-mix(in srgb, var(--ink) 5%, transparent);
+  border: 1px solid var(--line); border-radius: 2px; cursor: pointer;
+  color: var(--ink-2); font-family: var(--ff-m); font-size: 10px; letter-spacing: .06em;
+}
+.cd-more:hover { border-color: var(--cy); color: var(--cy); }
+
+.cd-empty { padding: 14px 6px; font-size: 11.5px; color: var(--ink-2); line-height: 1.5; }
+
+.cd-foot {
+  flex: 0 0 auto; padding: 8px 14px 10px;
+  border-top: 1px solid var(--line-2);
+  font-size: 10px; line-height: 1.5; color: var(--ink-3);
+}
+
+@media (max-width: 560px) {
+  /* Full width, but starting BELOW the toolbar: at 390px the toolbar sits at
+     y 111..153, and a panel pinned to --chrome-h covered it completely — including
+     the button that opens and closes this list. */
+  #cd-panel { width: 100vw; max-width: 100vw; top: calc(var(--chrome-h, 99px) + 54px); }
+  body.cd-open #ztf-hips-picker,
+  body.cd-open #status { left: 14px; }
+}

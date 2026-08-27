@@ -363,7 +363,17 @@
     btn.appendChild(label);
     btn.appendChild(kbd);
     btn.addEventListener('click', function () { setEmphasis(!STATE.emphasis, true); });
-    document.body.appendChild(btn);
+    // Mount INSIDE the instrument toolbar when it exists (ui/index.html's
+    // #viewer-controls) so this becomes one more control in the same row
+    // instead of a separately-floating top-centre pill — at narrow widths a
+    // fixed-position centre pill collides with the toolbar/HiPS picker, and
+    // a flex child inside the (horizontally-scrollable) toolbar never can.
+    // overlay-emphasis.css's #viewer-controls .ztf-emph-btn override switches
+    // it from fixed/centred to a normal flex item only when nested this way;
+    // falls back to document.body (the original standalone placement) if the
+    // toolbar isn't present, e.g. this file is ever reused on another page.
+    const mount = document.getElementById('viewer-controls') || document.body;
+    mount.appendChild(btn);
     emphasisBtn = btn;
 
     document.addEventListener('keydown', function (e) {

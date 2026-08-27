@@ -3,15 +3,16 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Survey views — ZTF pipeline output</title>
-<meta name="description" content="Every view of our ZTF survey harvest: sky cells and their repeat visits, unconfirmed fast-mover candidates, recoveries of catalogued objects, tracks, verdicts, brightest detections, nights, and detections whose novelty was never checked.">
+<title>Sky cells — NOCTIS</title>
+<meta name="description" content="Every ZTF sky cell our pipeline has harvested: its repeat visits, reduced against a shared deep reference. Open a cell for its aligned stack, epoch timeline, and detections.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,100..900&family=JetBrains+Mono:wght@200;400;700&display=swap" rel="stylesheet">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect x='4' y='4' width='24' height='24' fill='none' stroke='%237ae2ff' stroke-width='1.6'/><path d='M16 4v24M4 16h24' stroke='%237ae2ff' stroke-width='1' opacity='.5'/><circle cx='21' cy='11' r='2.6' fill='%23ff8a3d'/></svg>">
 <link rel="stylesheet" href="cells.css">
 <!--
-  SURVEY VIEWS — one page over every static view ui/build_survey.py exports.
+  SKY CELLS — the grid of ZTF sky-cell blocks ui/build_survey.py exports, and
+  nothing else on this page.
 
   Design language is shared with showcase/index.html and showcase/about.html so
   this reads as the third page in that family. It shares the LOOK ONLY: the
@@ -20,19 +21,25 @@
   pipeline. No fictional branding or statistic appears here, and nothing is
   hardcoded (a harvest is running; the counts grow).
 
-  Structure: a GRID OF TABS, one per exported view. The Sky cells tab drills
-  into a cell's repeat-visit stack — its epochs positioned by observation time,
-  so uneven cadence stays visible — and from there into one exposure's
-  detections. cells.js builds all of it into the containers below.
+  This page used to be a tabbed browser over EIGHT exported views (cells,
+  candidates, recoveries, tracks, verdicts, brightest, nights, unchecked-
+  novelty) — a table you could switch into to see hundreds of individual rows.
+  Removed on request: this page is ONLY the sky-cell grid, always, on first
+  load and every reload. Clicking a block is a real <a href> page navigation
+  to cell.html?key=<cell_key>, a separate page that owns the repeat-visit
+  stack, the epoch timeline, and that cell's detections (see cell.js), plus a
+  prompt offering the full difference viewer for that field. The other views
+  still exist as raw JSON under data/survey/views/*.json — just not browsable
+  from here anymore.
 
   Honesty rules are enforced in cells.js and restated in the disclosure panel:
-  no discoveries have been made; novelty has three distinct states and
-  'unchecked' is never counted as a candidate; an absent branch reads "not run".
+  no discoveries have been made; an absent branch reads "not run".
 -->
+<link rel="stylesheet" href="../site-nav.css">
 </head>
 <body>
 
-<a class="skip" href="#views">Skip to the survey views</a>
+<a class="skip" href="#views">Skip to the sky cells</a>
 
 <div class="scan" aria-hidden="true"></div>
 <div class="overlay-fx" aria-hidden="true"></div>
@@ -53,31 +60,53 @@
 
 <!-- ═════════ NAV ═════════ -->
 <header class="nav" id="nav">
-  <a class="brand" href="../showcase/index.html">
+  <a class="brand" href="../showcase/index.html" data-magnet>
     <svg viewBox="0 0 32 32" aria-hidden="true">
-      <rect class="b-cell" x="4" y="4" width="24" height="24"/>
-      <path class="b-cell" style="opacity:.45" d="M16 4v24M4 16h24"/>
-      <circle class="b-dot" cx="21" cy="11" r="2.6"/>
+      <circle class="b-r" cx="16" cy="16" r="12.5"/>
+      <circle class="b-c" cx="16" cy="16" r="2.6"/>
+      <path class="b-x" d="M16 1.5v6M16 24.5v6M1.5 16h6M24.5 16h6"/>
     </svg>
-    <span class="brand-txt">ZTF<small>Survey views · real data</small></span>
+    <span class="brand-txt">NOCTIS<small>Imaging</small></span>
   </a>
   <nav class="nav-links" id="navLinks" aria-label="Primary">
-    <a class="tab" href="../showcase/index.html"><span>Overview</span></a>
-    <a class="tab" href="../showcase/about.html"><span>About</span></a>
-    <a class="tab" href="survey.html"
-       title="Every ZTF exposure our pipeline has processed, on a sky map"><span>Survey</span></a>
-    <a class="tab on" href="cells.html" aria-current="page"
-       title="Survey views: sky cells, candidates, recoveries, tracks and more"><span>Cells</span></a>
-    <a class="tab tab-app" href="index.html"
-       title="Open the ZTF difference-image viewer">
-      <i class="live" aria-hidden="true"></i>
-      <span class="t-long">Difference viewer</span>
-      <span class="t-short">Viewer</span>
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h13M12 6l6 6-6 6"/></svg>
-    </a>
+    <a class="tab" href="../showcase/index.html" data-nav="overview" data-magnet
+       title="The array, the sky it watches, and what the pipeline found"><span>Overview</span></a>
+    <a class="tab" href="../showcase/about.html" data-nav="about" data-magnet
+       title="What this project is, and what it honestly is not"><span>About</span></a>
+    <a class="tab" href="../showcase/tutorials.html" data-nav="tutorials" data-magnet
+       title="Every stage of the pipeline, explained in order"><span>Tutorials</span></a>
+    <details class="tab-group" id="objTab">
+      <summary class="tab" role="button" aria-label="Object explainers"><span>Objects</span><i class="caret" aria-hidden="true"></i></summary>
+      <nav class="tab-menu" aria-label="Object explainers">
+        <a class="tab" href="../showcase/variable-star.html" data-magnet
+           title="What a variable star is, and how the pipeline types one"><span>Variable stars</span></a>
+        <a class="tab" href="../showcase/agn.html" data-magnet
+           title="What an active galactic nucleus is, and how the pipeline types one"><span>Active galactic nuclei</span></a>
+        <a class="tab" href="../showcase/supernova.html" data-magnet
+           title="A star that varies exactly once, and how a survey catches it"><span>Supernovae</span></a>
+        <a class="tab" href="../showcase/asteroid.html" data-magnet
+           title="Rocks that move — as a dot between visits, or a streak inside one"><span>Asteroids &amp; fast movers</span></a>
+        <a class="tab" href="../showcase/satellite.html" data-magnet
+           title="The long trails we put there ourselves, and why the pipeline separates them"><span>Satellites</span></a>
+        <a class="tab" href="../showcase/artifact.html" data-magnet
+           title="Most of what a difference image finds is not an object at all"><span>Cosmic rays &amp; artifacts</span></a>
+      </nav>
+    </details>
+    <a class="tab" href="guide.html" data-nav="guide" data-magnet
+       title="How to use the ZTF difference-image viewer"><span>Viewer guide</span></a>
+    <a class="tab" href="survey.html" data-nav="survey" data-magnet
+       title="Every ZTF exposure our pipeline has processed, and how it classified each"><span>Survey</span></a>
+    <a class="tab on" href="cells.html" aria-current="page" data-nav="cells" data-magnet
+       title="Repeat-visit browser, one row per sky cell"><span>Cells</span></a>
   </nav>
   <div class="ctrl">
-    <button class="btn-i" id="theme" aria-label="Switch between night and plate mode">
+    <button class="btn-i" id="sound" aria-pressed="false" aria-label="Toggle ambient audio" data-magnet>
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M4 9v6h4l5 4V5L8 9H4z"/>
+        <path class="on-mark" d="M16.5 8.5a5 5 0 010 7M19 6a8.5 8.5 0 010 12"/>
+      </svg>
+    </button>
+    <button class="btn-i" id="theme" aria-label="Switch between night and plate mode" data-magnet>
       <svg viewBox="0 0 24 24" aria-hidden="true">
         <circle cx="12" cy="12" r="5"/>
         <path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.5 1.5M17.6 17.6l1.5 1.5M19.1 4.9l-1.5 1.5M6.4 17.6l-1.5 1.5"/>
@@ -97,14 +126,13 @@
         <div class="tag" style="text-align:right" id="builtStamp">Export built —<br>Loading&hellip;</div>
       </div>
 
-      <h1>SURVEY<br><em>VIEWS.</em></h1>
+      <h1>SKY<br><em>CELLS.</em></h1>
 
       <div class="hero-body">
         <p class="hero-lede" id="lede">
-          Eight ways into the same harvest. A ZTF grid cell is one patch of sky; its
-          exposures are repeat visits, all reduced against a shared deep reference, and
-          every detection is a difference <strong>between</strong> those visits.
-          Loading the export&hellip;
+          A ZTF grid cell is one patch of sky; its exposures are repeat visits, all reduced
+          against a shared deep reference, and every detection is a difference
+          <strong>between</strong> those visits. Loading the export&hellip;
         </p>
         <dl class="hero-meta" id="heroMeta"></dl>
       </div>
@@ -130,15 +158,13 @@
     </div>
   </section>
 
-  <!-- ═════════ THE VIEW GRID ═════════ -->
+  <!-- ═════════ THE SKY-CELL GRID ═════════ -->
   <section id="views" class="pad" style="padding-top:0">
     <div class="wrap">
       <div class="vhead rv" data-d="1">
-        <h2>Pick a view</h2>
+        <h2>Every sky cell</h2>
         <div class="tag" id="tabHint">Counts are live from the export</div>
       </div>
-
-      <div class="tabgrid rv" data-d="2" id="tabgrid" role="tablist" aria-label="Survey views"></div>
 
       <div id="viewNote"></div>
       <div id="viewCount" class="vcount"></div>
@@ -152,29 +178,49 @@
   <div class="wrap">
     <div class="foot-grid">
       <div>
-        <div class="foot-mark">ZTF<small>Survey views<br>Pipeline output, not a feed</small></div>
+        <div class="foot-mark">NOCTIS<small>Imaging<br>ZTF &middot; Palomar &middot; public archive</small></div>
         <p class="foot-note">
-          Detections and classifications come from our own ZTF pipeline. Recoveries are known,
+          Detections and classifications come from the NOCTIS pipeline. Recoveries are known,
           catalogued objects found blind &mdash; a validation of the detector.
           Candidates are unconfirmed and dominated by artifacts.
           <strong>NOT a discovery feed.</strong>
         </p>
       </div>
-      <div><h5>This site</h5><ul>
-        <li><a href="../showcase/index.html">Overview</a></li>
-        <li><a href="../showcase/about.html">About</a></li>
-        <li><a href="survey.html">Survey map</a></li>
-        <li><a href="index.html">Difference viewer</a></li>
+      <div><h5>The sequence</h5><ul>
+        <li><a href="../showcase/tutorial-acquisition.html" data-magnet>01 &middot; Acquisition</a></li>
+        <li><a href="../showcase/tutorial-alignment.html" data-magnet>02 &middot; Alignment</a></li>
+        <li><a href="../showcase/tutorial-subtraction.html" data-magnet>03 &middot; Subtraction</a></li>
+        <li><a href="../showcase/tutorial-detection.html" data-magnet>04 &middot; Detection</a></li>
+        <li><a href="../showcase/tutorial-classification.html" data-magnet>05 &middot; Classification</a></li>
+        <li><a href="../showcase/tutorial-motion.html" data-magnet>06 &middot; Motion</a></li>
+        <li><a href="../showcase/tutorial-viewer.html" data-magnet>07 &middot; Reading the viewer</a></li>
       </ul></div>
-      <div><h5>Views</h5><ul id="footViews"></ul></div>
+      <div><h5>Learn</h5><ul>
+        <li><a href="../showcase/index.html" data-magnet>Overview</a></li>
+        <li><a href="../showcase/about.html" data-magnet>About</a></li>
+        <li><a href="../showcase/tutorials.html" data-magnet>Tutorials</a></li>
+        <li><a href="../showcase/variable-star.html" data-magnet>Variable stars</a></li>
+        <li><a href="../showcase/agn.html" data-magnet>Active galactic nuclei</a></li>
+        <li><a href="../showcase/supernova.html" data-magnet>Supernovae</a></li>
+        <li><a href="../showcase/asteroid.html" data-magnet>Asteroids &amp; fast movers</a></li>
+        <li><a href="../showcase/satellite.html" data-magnet>Satellites</a></li>
+        <li><a href="../showcase/artifact.html" data-magnet>Cosmic rays &amp; artifacts</a></li>
+      </ul></div>
+      <div><h5>The data</h5><ul>
+        <li><a href="index.html" data-magnet>Difference viewer</a></li>
+        <li><a href="guide.html" data-magnet>Viewer guide</a></li>
+        <li><a href="survey.html" data-magnet>Survey browser</a></li>
+        <li><a href="cells.html" data-magnet>Sky cells</a></li>
+      </ul></div>
     </div>
     <div class="foot-bot">
-      <span>Real ZTF data · read at runtime from the survey export</span>
+      <span>&copy; 2026 NOCTIS Imaging</span>
       <span id="footClock">— · —</span>
     </div>
   </div>
 </footer>
 
 <script src="cells.js" charset="utf-8"></script>
+<script src="../site-audio.js" defer></script>
 </body>
 </html>

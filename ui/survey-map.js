@@ -80,7 +80,11 @@
         }));
         if (aladin && e.ra !== null && e.dec !== null) {
           aladin.gotoRaDec(e.ra, e.dec);
-          if (aladin.setFoV) aladin.setFoV(2.0);
+          // 1.5 deg, not 2.0: survey-zoom.js loads a field's own reference and
+          // difference images below 1.8 deg, and a quadrant is ~0.83 deg across. At
+          // 2.0 the reader selected an exposure and landed just OUTSIDE the zoom that
+          // would have shown them its pixels.
+          if (aladin.setFoV) aladin.setFoV(1.5);
         }
       })
       .catch(function (err) { status("could not load exposure " + id + ": " + err); });
@@ -153,7 +157,16 @@
     });
     if (srcs.length) cat.addSources(srcs);
 
-    aladin.on("objectClicked", function (s) {
+    // Aladin keeps exactly ONE callback per event name (view.aladin
+    // .callbacksByEventName.objectClicked is a single function, not a list), so a
+    // second module calling aladin.on("objectClicked") silently REPLACES this
+    // handler and exposure selection stops working with nothing thrown. Any other
+    // module that wants clicks pushes into this list instead of calling aladin.on.
+    window.__svyOnObjectClicked = window.__svyOnObjectClicked || [];
+    aladin.on("objectClicked", function (s, e) {
+      window.__svyOnObjectClicked.forEach(function (fn) {
+        try { fn(s, e); } catch (err) { console.warn("objectClicked listener failed", err); }
+      });
       if (s && s.data && s.data.id !== undefined) selectExposure(s.data.id);
     });
     aladin.on("footprintClicked", function (fp) {

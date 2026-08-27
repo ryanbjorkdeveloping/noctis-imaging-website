@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en" data-theme="night">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Cell difference viewer — NOCTIS</title>
+<meta name="description" content="This cell's own difference viewer: its real deep reference sky and its real per-epoch official difference images, blinkable, full page.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,100..900&family=JetBrains+Mono:wght@200;400;700&display=swap" rel="stylesheet">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect x='4' y='4' width='24' height='24' fill='none' stroke='%237ae2ff' stroke-width='1.6'/><path d='M16 4v24M4 16h24' stroke='%237ae2ff' stroke-width='1' opacity='.5'/><circle cx='21' cy='11' r='2.6' fill='%23ff8a3d'/></svg>">
+<link rel="stylesheet" href="cells.css">
+<!--
+  ONE CELL'S DIFFERENCE VIEWER — ui/cell-viewer.html
+
+  A dedicated, standalone page for ONE cell's aligned image stack — nothing
+  else. Opened in a NEW TAB from cell.html's "open the difference viewer"
+  button (target="_blank"), on request: the viewer used to be embedded inline
+  on the cell overview page, mixed in with identity/timeline/detections; this
+  is the same real data (this cell's own deep reference + its own per-epoch
+  official difference images — see build_cell_stacks.py) shown on its own,
+  full width, the way index.html is its own dedicated viewer page rather than
+  a panel bolted onto another page.
+
+  Deliberately NOT the Aladin/FITS-based viewer index.html is (layers, sky-
+  base survey picker, live tuning) — that page works only because a separate
+  build pipeline (bootstrap.sh) baked ONE field's full-resolution FITS.
+  Replicating that for all 29 cells would mean repeating that whole pipeline
+  29 times over. This page is the fast, real-data alternative: the same PNG
+  stack cell.html always showed, just given its own page instead of being
+  embedded — see CLAUDE.md for the explicit scope tradeoff this was built to.
+
+  Self-contained like every other page in this UI: own boot chrome, own
+  fetches, no shared module.
+-->
+<link rel="stylesheet" href="../site-nav.css">
+</head>
+<body>
+
+<div class="scan" aria-hidden="true"></div>
+<div class="overlay-fx" aria-hidden="true"></div>
+
+<!-- ═════════ FILE:// GUARD — this page fetches JSON, which file:// blocks ═════════ -->
+<div id="fileGate" hidden>
+  <div class="fg-card" role="dialog" aria-modal="true" aria-labelledby="fgTitle">
+    <span class="tag">Needs a local server</span>
+    <h3 id="fgTitle">This page reads the survey export over HTTP.</h3>
+    <p>Every image here is fetched from <code>ui/data/survey/cells/</code>, and browsers
+       block <code>fetch()</code> over <code>file://</code>. Serve the project once:</p>
+    <div class="fg-cmd"><code id="fgCmd">./serve.sh</code><button id="fgCopy" type="button">copy</button></div>
+    <button id="fgClose" type="button" class="fg-btn">Got it</button>
+  </div>
+</div>
+
+<!-- ═════════ NAV ═════════ -->
+<header class="nav" id="nav">
+  <!-- Standalone page: no tab set.  This is a full-bleed tool that owns the
+       whole viewport, so the header carries one thing — the way back out. -->
+  <a class="backhome" href="../showcase/index.html" title="Back to the project overview">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>
+    <span>Overview</span>
+  </a>
+  <span class="brand-txt" aria-hidden="true">NOCTIS<small>Cell difference viewer</small></span>
+  <nav class="nav-links" id="navLinks" aria-label="This cell">
+    <a class="tab" href="cells.html" data-opt><span>All sky cells</span></a>
+    <a class="tab" id="backToCell" href="cells.html"><span>This cell&rsquo;s overview</span></a>
+  </nav>
+  <div class="ctrl">
+    <button class="btn-i" id="sound" aria-pressed="false" aria-label="Toggle ambient audio">
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M4 9v6h4l5 4V5L8 9H4z"/>
+        <path class="on-mark" d="M16.5 8.5a5 5 0 010 7M19 6a8.5 8.5 0 010 12"/>
+      </svg>
+    </button>
+    <button class="btn-i" id="theme" aria-label="Switch between night and plate mode">
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <circle cx="12" cy="12" r="5"/>
+        <path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.5 1.5M17.6 17.6l1.5 1.5M19.1 4.9l-1.5 1.5M6.4 17.6l-1.5 1.5"/>
+      </svg>
+    </button>
+  </div>
+</header>
+
+<main id="main">
+  <section class="pad" style="padding-top:clamp(80px,12vh,120px)">
+    <div class="wrap" style="max-width:1400px">
+      <div class="tag" id="viewerTag" style="margin-bottom:8px">Loading&hellip;</div>
+      <h1 id="viewerTitle" style="font-size:clamp(22px,2.6vw,34px);letter-spacing:-.02em;
+          font-variation-settings:'wght' 700,'wdth' 90;margin-bottom:4px">Difference viewer</h1>
+      <p class="hint rv" id="viewerLede" style="margin-bottom:18px">Loading this cell&hellip;</p>
+      <div id="viewerRoot"><div class="hint">Loading the image stack&hellip;</div></div>
+    </div>
+  </section>
+</main>
+
+<script src="cell-viewer.js" charset="utf-8"></script>
+<script src="../site-audio.js" defer></script>
+</body>
+</html>

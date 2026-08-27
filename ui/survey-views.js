@@ -46,10 +46,28 @@
     if (r.braai_p_real !== null && r.braai_p_real !== undefined) {
       bits.push("P(real) " + num(r.braai_p_real, 3));
     }
-    return '<div class="row" data-cat="' + esc(cls || "none") + '" data-ra="' + r.ra +
+    // same real/bogus badge the map and the exposure list use, so the three entry
+    // points never disagree about what a detection is
+    var rn = r.realness || "unevaluated";
+    var RN = { real: "REAL", bogus: "bogus", unevaluated: "not evaluated" };
+    // same rule as survey-list.js: when the real/bogus axis is silent but the category
+    // is not, the category speaks - a SHORT candidate was evaluated, just on a
+    // different question, and "not evaluated" beside SHORT_NEA_CANDIDATE reads wrong
+    var bCls = rn, bText = RN[rn] || rn;
+    var bWhy = r.realness_by || "no branch produced a real/bogus judgement";
+    if (rn === "unevaluated" && (r.category === "candidate" || r.category === "recovery")) {
+      bCls = r.category; bText = r.category;
+      bWhy = r.category === "recovery"
+        ? "linked into a track that matches a catalogued object"
+        : "the streak cascade accepted it as a streak — unconfirmed until it links";
+    }
+    return '<div class="row" data-cat="' + esc(cls || "none") + '" data-real="' +
+      esc(rn) + '" data-ra="' + r.ra +
       '" data-dec="' + r.dec + '" data-exp="' + r.exposure_id + '" data-uid="' +
       esc(r.det_uid) + '">' +
-      '<div class="row-top"><span class="row-id">' + esc(r.row_id) + "</span></div>" +
+      '<div class="row-top"><span class="row-id">' + esc(r.row_id) + "</span>" +
+      '<span class="realness" data-real="' + esc(bCls) + '" title="' + esc(bWhy) +
+      '">' + esc(bText) + "</span></div>" +
       '<div class="row-sub">' + esc(r.final_verdict || r.streak_route || "") + "</div>" +
       '<div class="row-sub">' + bits.join(" · ") + "</div></div>";
   }
@@ -103,10 +121,14 @@
     }
     body.innerHTML = html;
 
-    body.querySelectorAll(".row").forEach(function (el) {
+    body.querySelectorAll(".row").forEach(function (el, i) {
       var ra = parseFloat(el.getAttribute("data-ra"));
       var dec = parseFloat(el.getAttribute("data-dec"));
       if (isNaN(ra) || isNaN(dec)) return;
+      /* The row's own record, kept by index rather than re-read from attributes:
+         the drawer wants the whole detection (cutout, channels, every branch), and
+         a track/night row has no detection behind it at all. */
+      var rec = (view.kind === "track" || view.kind === "night") ? null : rows[i];
       el.addEventListener("click", function () {
         window.dispatchEvent(new CustomEvent("ztf:detection-navigate", {
           detail: { ra: ra, dec: dec, fov: 1.0, row_id: el.getAttribute("data-uid") }
@@ -114,6 +136,15 @@
         var exp = el.getAttribute("data-exp");
         if (exp && window.__svySelectExposure) {
           window.__svySelectExposure(parseInt(exp, 10));
+        }
+        /* Open the same drawer the map and the exposure list open, so a reader who
+           arrives from Candidates or Brightest sees the cutout too. Before this,
+           these rows only flew the map somewhere and the pixels stayed hidden. */
+        if (rec && window.__svyEmitDetection) {
+          window.__svyEmitDetection(rec, rec.exposure_id ? {
+            id: rec.exposure_id, key: rec.science_filefracday
+              ? String(rec.science_filefracday) : null, ut_date: rec.ut_date
+          } : null);
         }
       });
     });
