@@ -18,7 +18,7 @@
   if (window.__ztfCellBooted) return;
   window.__ztfCellBooted = true;
 
-  var BASE = "data/survey/";
+  var BASE = (window.__ztfDataBase || "") + "data/survey/";
   var VIEW_URL = BASE + "views/cells.json";
   var EXPOSURE_URL = function (id) { return BASE + "exposures/" + id + ".json"; };
   var LS_THEME = "ztf-survey-theme";

@@ -16,8 +16,8 @@
   if (window.__svyMapBooted) return;
   window.__svyMapBooted = true;
 
-  var INDEX_URL = "data/survey/index.json";
-  var SUMMARY_URL = "data/survey/summary.json";
+  var INDEX_URL = (window.__ztfDataBase || "") + "data/survey/index.json";
+  var SUMMARY_URL = (window.__ztfDataBase || "") + "data/survey/summary.json";
 
   // one overlay per honesty class -> per-class colour, and a legend that matches
   var CLASS_COLOR = {
@@ -72,7 +72,7 @@
   function selectExposure(id) {
     var e = byId[id];
     if (!e) return;
-    fetch("data/survey/exposures/" + encodeURIComponent(id) + ".json")
+    fetch((window.__ztfDataBase || "") + "data/survey/exposures/" + encodeURIComponent(id) + ".json")
       .then(function (r) { return r.json(); })
       .then(function (ex) {
         window.dispatchEvent(new CustomEvent("ztf:exposure-select", {

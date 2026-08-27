@@ -449,7 +449,7 @@
     waitForAladin(30000).then(aladin => {
       const A = window.A;
       const seq = Promise.resolve()
-        .then(() => fetch('data/catalog/ztf_20200518187454_stage3_catalog.ecsv').then(r => r.text()))
+        .then(() => fetch((window.__ztfDataBase || '') + 'data/catalog/ztf_20200518187454_stage3_catalog.ecsv').then(r => r.text()))
         .then(catText => {
           const rows = parseECSV(catText);
           // expect: label, x_centroid, y_centroid, segment_flux, elongation, snr, sign, ra, dec, stamp_path, on_edge
@@ -472,7 +472,7 @@
         })
         .then(catalogRows => {
           // also fetch verdicts, then join
-          return fetch('data/catalog/stage4_pipeline_verdicts_2020_native.ecsv').then(r => r.text()).then(vText => {
+          return fetch((window.__ztfDataBase || '') + 'data/catalog/stage4_pipeline_verdicts_2020_native.ecsv').then(r => r.text()).then(vText => {
             const vrows = parseECSV(vText);
             // expect: row_id, ra, dec, elongation, braai_p_real, braai_pass, point_source_type,
             //         type_path, type_calibrated, streak_route, final_verdict, braai_stamp_source

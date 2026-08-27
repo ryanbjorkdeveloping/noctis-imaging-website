@@ -491,6 +491,8 @@
   })();
 </script>
 
+  <!-- data-base.js: sets window.__ztfDataBase; MUST precede any data-fetching script -->
+  <script src="data-base.js" charset="utf-8"></script>
   <script src="vendor/aladin/aladin.js" charset="utf-8"></script>
   <!-- Worker F2 — catalog overlay: reads ui/data/catalog/*.ecsv, joins on row_id,
        shows 114 sky-coord markers color-coded by sign + braai_pass, with hover
@@ -534,10 +536,10 @@
     //                comparator swaps it with the science overlay).
     // All three FITS are aladin image LAYERS; the catalog overlay renders above
     // them automatically. Each FITS layer keeps its own stretch/cmap/cut state.
-    const FITS_DIFF  = 'data/fits/change_overlay.fits';  // Phase 4: NaN-transparent + signed changes (built by build_change_overlay.py), falls back to tan.fits
-    const FITS_DIFF_FALLBACK = 'data/fits/tan.fits';
-    const FITS_SCI   = 'data/fits/sci_2018_tan.fits';
-    const FITS_TEMPL = 'data/fits/template_tan.fits';
+    const FITS_DIFF  = (window.__ztfDataBase || '') + 'data/fits/change_overlay.fits';  // Phase 4: NaN-transparent + signed changes (built by build_change_overlay.py), falls back to tan.fits
+    const FITS_DIFF_FALLBACK = (window.__ztfDataBase || '') + 'data/fits/tan.fits';
+    const FITS_SCI   = (window.__ztfDataBase || '') + 'data/fits/sci_2018_tan.fits';
+    const FITS_TEMPL = (window.__ztfDataBase || '') + 'data/fits/template_tan.fits';
     // Phase 7 — DEEP PER-BAND STACKS (built by ui/build_color_layers.py).
     // These are the un-mutilated, multi-frame co-adds on the SAME TAN grid as
     // everything else, with real sky statistics recorded in their headers
@@ -546,8 +548,8 @@
     // its ABSENCE IS A LEGITIMATE OUTCOME and must degrade gracefully (see the
     // HEAD-probe block below): r+g → two-band synthetic colour; r only → deep
     // monochrome; neither → the old single-epoch sci frame.
-    const FITS_DEEP_R = 'data/fits/deep_r_tan.fits';
-    const FITS_DEEP_G = 'data/fits/deep_g_tan.fits';
+    const FITS_DEEP_R = (window.__ztfDataBase || '') + 'data/fits/deep_r_tan.fits';
+    const FITS_DEEP_G = (window.__ztfDataBase || '') + 'data/fits/deep_g_tan.fits';
 
     // HiPS survey base — the actual sky. Worker A (ui/hips-picker.js) cycles
     // this at runtime via aladin.newImageSurvey(id); we just seed the default.

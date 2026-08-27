@@ -3,7 +3,7 @@
   if (window.__ztfTracksBooted) return;
   window.__ztfTracksBooted = true;
 
-  const TRUTH_JSON = 'data/be5_truth.json';
+  const TRUTH_JSON = (window.__ztfDataBase || '') + 'data/be5_truth.json';
   const COLOR_LINKER = '#ff8c42';
   const COLOR_TRUTH = '#22d3ee';
   const SIZE_LINKER = 14;

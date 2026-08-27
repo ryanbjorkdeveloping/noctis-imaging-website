@@ -15,7 +15,7 @@
   if (window.__ztfCellViewerBooted) return;
   window.__ztfCellViewerBooted = true;
 
-  var BASE = "data/survey/";
+  var BASE = (window.__ztfDataBase || "") + "data/survey/";
   var VIEW_URL = BASE + "views/cells.json";
   var STACK_URL = function (k) { return BASE + "cells/" + k + "/manifest.json"; };
   var STACK_DIR = function (k) { return BASE + "cells/" + k + "/"; };

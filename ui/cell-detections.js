@@ -35,7 +35,7 @@
   if (window.__ztfCellDetBooted) return;
   window.__ztfCellDetBooted = true;
 
-  var THUMB_BASE = 'data/survey/';
+  var THUMB_BASE = (window.__ztfDataBase || '') + 'data/survey/';
   var LS_OPEN = 'ztf-celldet-open';
   var LS_TIERS = 'ztf-celldet-tiers';
 

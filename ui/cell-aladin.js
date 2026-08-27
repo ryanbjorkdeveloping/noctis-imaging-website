@@ -36,7 +36,7 @@
   if (window.__ztfCellAladinBooted) return;
   window.__ztfCellAladinBooted = true;
 
-  var BASE = 'data/survey/';
+  var BASE = (window.__ztfDataBase || '') + 'data/survey/';
   var manifestUrl = function (key) { return BASE + 'cells/' + key + '/fits/manifest.json'; };
   var fitsUrl = function (key, name) { return BASE + 'cells/' + key + '/fits/' + name; };
   var exposureUrl = function (id) { return BASE + 'exposures/' + id + '.json'; };

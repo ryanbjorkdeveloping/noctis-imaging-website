@@ -34,7 +34,7 @@
   if (window.__svyZoomBooted) return;
   window.__svyZoomBooted = true;
 
-  var BASE = "data/survey/";
+  var BASE = (window.__ztfDataBase || "") + "data/survey/";
   var CELLS_INDEX = BASE + "cells/index.json";
   var CELLS_VIEW = BASE + "views/cells.json";
 

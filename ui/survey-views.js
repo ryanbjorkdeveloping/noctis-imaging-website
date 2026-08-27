@@ -157,7 +157,7 @@
       b.setAttribute("aria-selected", String(b.getAttribute("data-key") === key));
     });
     if (cache[key]) return render(view, cache[key]);
-    fetch("data/survey/views/" + key + ".json")
+    fetch((window.__ztfDataBase || "") + "data/survey/views/" + key + ".json")
       .then(function (r) { return r.json(); })
       .then(function (p) { cache[key] = p; render(view, p); })
       .catch(function () {

@@ -37,7 +37,7 @@
   var DEBOUNCE_MS = 150;
   var FOCUS_FOV = 0.3;              // deg — tighten zoom on row click
   var MAX_ROWS = 12;                // top-N nearest named objects per view
-  var JSON_URL = "data/sky_context.json";
+  var JSON_URL = (window.__ztfDataBase || "") + "data/sky_context.json";
 
   // --- DOM helpers ---------------------------------------------------------
   function el(tag, cls, html) {

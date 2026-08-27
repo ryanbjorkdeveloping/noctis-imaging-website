@@ -33,7 +33,7 @@
   if (window.__ztfCellsBooted) return;
   window.__ztfCellsBooted = true;
 
-  var BASE = "data/survey/";
+  var BASE = (window.__ztfDataBase || "") + "data/survey/";
   var VIEW_URL = BASE + "views/cells.json";
   var SUMMARY_URL = BASE + "summary.json";
   var STACK_INDEX_URL = BASE + "cells/index.json";

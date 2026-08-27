@@ -29,7 +29,7 @@
 
   /* Both pages that open this drawer live in ui/, so one relative prefix serves
      both. Exposed as a global override for any future page at a different depth. */
-  var THUMB_BASE = window.__svyThumbBase || "data/survey/";
+  var THUMB_BASE = window.__svyThumbBase || ((window.__ztfDataBase || "") + "data/survey/");
 
   var drawer, thumbEl, figEl, capEl, noStampEl, bodyEl, titleEl;
   var openedAt = 0;

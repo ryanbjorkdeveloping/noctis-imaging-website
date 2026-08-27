@@ -25,9 +25,9 @@
   window.__ztfPanelBooted = true;
 
   var CSS_HREF = "panel.css";              // relative to the document base
-  var CATALOG_URL = "data/catalog/ztf_20200518187454_stage3_catalog.ecsv";
-  var VERDICTS_URL = "data/catalog/stage4_pipeline_verdicts_2020_native.ecsv";
-  var THUMB_DIR = "data/thumbs/";
+  var CATALOG_URL = (window.__ztfDataBase || "") + "data/catalog/ztf_20200518187454_stage3_catalog.ecsv";
+  var VERDICTS_URL = (window.__ztfDataBase || "") + "data/catalog/stage4_pipeline_verdicts_2020_native.ecsv";
+  var THUMB_DIR = (window.__ztfDataBase || "") + "data/thumbs/";
   var HONESTY_TEXT =
     "Detections and classifications from our ZTF pipeline. " +
     "<b>NOT a discovery feed.</b>";
