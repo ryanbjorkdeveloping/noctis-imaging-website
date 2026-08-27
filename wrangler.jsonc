@@ -1,0 +1,24 @@
+{
+  // Static-assets-only Worker: no "main" entrypoint, so Cloudflare serves
+  // ./dist directly from its edge instead of running any code. This exists
+  // because the dashboard's Workers Builds flow deploys via `wrangler deploy`,
+  // which needs a config file -- the older Pages flow inferred it from a
+  // "build output directory" field instead.
+  //
+  // ./dist is produced by deploy/build.sh (the Build command). It is
+  // gitignored and rebuilt on every deploy, never committed.
+  //
+  // NOTE: ui/data/ (3.4 GB, ~112k files) is deliberately NOT here. It lives in
+  // the R2 bucket and is reached via the origin in ui/data-base.js. Workers
+  // assets cap at 20,000 files / 25 MiB each; dist/ is 74 files / 4.6 MB.
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "noctis-imaging-website",
+  "compatibility_date": "2026-08-01",
+  "assets": {
+    "directory": "./dist",
+    // "auto-trailing-slash" resolves /showcase/ -> /showcase/index.html, which
+    // is how every internal link on the site is written.
+    "html_handling": "auto-trailing-slash",
+    "not_found_handling": "404-page"
+  }
+}

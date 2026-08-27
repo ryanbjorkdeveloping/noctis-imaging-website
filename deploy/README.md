@@ -63,10 +63,15 @@ subdomain, then R2 bucket -> **Settings -> CORS policy -> Edit** and paste it.
    ```
    git add -f ui/vendor/aladin/aladin.js
    ```
-3. Cloudflare -> **Workers & Pages -> Create -> Pages -> Connect to Git**.
-   - Framework preset: **None**
-   - Build command: *(leave empty)*
-   - Build output directory: `/`
+3. Cloudflare -> **Workers & Pages -> Create -> Connect to Git**.
+   - Project name: `noctis-imaging-website` (must match "name" in wrangler.jsonc)
+   - Build command: `bash deploy/build.sh`
+   - Deploy command: *(leave empty -> defaults to `npx wrangler deploy`)*
+   - Path: `/`
+
+   The dashboard's current flow is Workers Builds, which deploys via
+   `wrangler deploy` and so needs `wrangler.jsonc` at the repo root. That file
+   declares a static-assets-only Worker pointing at ./dist -- no code runs.
 4. Set `REMOTE` in `ui/data-base.js` to your `https://pub-<hash>.r2.dev/` URL,
    commit, push. Pages redeploys in ~30s.
 5. Your site is at `https://<project>.pages.dev`.
