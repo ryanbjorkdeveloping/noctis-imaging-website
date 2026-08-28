@@ -592,6 +592,12 @@ footer{
    frame, so it gets size AND a different colour, not colour alone */
 .stk-m.short{width:26px;height:26px;margin:-13px 0 0 -13px;border-width:2px;border-color:var(--am)}
 .stk-m:hover,.stk-m:focus{border-color:#fff;outline:none;box-shadow:0 0 8px rgba(255,255,255,.6)}
+/* On a coarse pointer cell-viewer.js renders these as inert <span>s and the
+   FRAME resolves a tap to the nearest one, so they must never swallow the pan
+   gesture. See showMarks() for why 150 overlapping 44px targets is worse than
+   one nearest-hit test. */
+span.stk-m{pointer-events:none}
+@media (pointer:coarse){ .stk-m{width:18px;height:18px;margin:-9px 0 0 -9px} }
 
 .stk-tip{
   position:absolute;transform:translate(14px,-50%);pointer-events:none;
@@ -640,3 +646,95 @@ footer{
 .dettable tbody tr { cursor: pointer; }
 .dettable tbody tr:hover { background: color-mix(in srgb, var(--cy) 9%, transparent); }
 .dettable tbody tr:focus-visible { outline: 1px solid var(--cy); outline-offset: -1px; }
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   MOBILE / TABLET  (page-owned selectors only)
+
+   ../site-mobile.css owns the SHARED chrome (nav, footer, #hbar, the brand)
+   and floors its label idiom at 11.5px — but only up to 860px, and only for
+   the selectors it lists. Everything below is defined in THIS file and is
+   therefore this file's job:
+
+     * the label floor for cells.html / cell.html / guide.html's own
+       uppercase-mono labels, which render at 8–10.5px (fine on a desktop,
+       genuinely hard to read on a phone);
+     * >=44px finger targets for this file's own controls (the stack viewer's
+       buttons and sliders, the epoch cards, the .fg-btn CTA).
+
+   The band is 1024px, not 860px, because a tablet in LANDSCAPE is 1024px
+   wide and is still held at arm's length with a finger, not a mouse. Nothing
+   here changes the desktop design.
+   ═══════════════════════════════════════════════════════════════════════ */
+@media (max-width:1024px){
+  /* ── label floor ─────────────────────────────────────────────────────── */
+  .tag,
+  .skip,
+  .hero-meta dt,
+  .card-sub,
+  .kv dt,.kv .k,
+  .card-foot,
+  .cell-thumb-tag,
+  .idgrid .k,
+  .stitle,
+  .back,
+  .vcount,
+  .tl-scrollnote,
+  .ep-f,.ep-c,
+  .fg-btn,
+  .dettable th,
+  .stk-label,.stk-b,.stk-t,.stk-oplab,
+  .stk-key,
+  .foot-grid h5,
+  .foot-bot,.foot-bot span,#footClock{
+    font-size:11.5px;
+    letter-spacing:.1em;
+  }
+  .foot-grid h5{letter-spacing:.14em}
+  /* Honesty badges must never be the least readable thing on the page — the
+     same rule ../site-mobile.css applies to the shared badge classes. */
+  .badge{font-size:11px;letter-spacing:.08em}
+  /* .cell-thumb-tag sits ON the difference thumbnail; at the larger size the
+     old 2px/6px padding made it a slab over the image. */
+  .cell-thumb-tag{padding:3px 7px;letter-spacing:.08em}
+
+  /* ── finger targets ──────────────────────────────────────────────────── */
+  /* The stack viewer's controls drew 31px tall and its sliders 34px; a thumb
+     lands ~44px wide. Grown for real rather than with an invisible overlay:
+     these sit in a wrapping flex row with room to breathe, and overlapping
+     hit areas on adjacent buttons would be worse than a slightly taller bar. */
+  .stk-b,.stk-t{min-height:44px;min-width:44px;padding:6px 14px}
+  /* ../site-mobile.css sets `input[type=range]{height:34px}` — an attribute
+     selector, so it OUT-SPECIFIES a bare `.stk-range` and, being the later
+     sheet, wins the tie as well. Qualify by element AND ancestor so the
+     stack viewer's own sliders reach a full 44px. */
+  .stk-bar input.stk-range,
+  .stk-bar input[type=range]{height:44px}
+  .stk-bar{gap:12px}
+  .fg-btn{min-height:44px;display:inline-flex;align-items:center}
+  .back{min-height:44px;display:inline-flex;align-items:center}
+  /* An epoch card is the timeline's tap target. */
+  .ep{min-height:64px}
+}
+
+/* ── phone ──────────────────────────────────────────────────────────────── */
+@media (max-width:560px){
+  /* One card per row already; give the difference thumbnail the full width
+     rather than letting a 268px minmax column letterbox it. */
+  .card-body{padding:13px 14px 12px;gap:9px}
+  .idgrid{grid-template-columns:1fr}
+  /* The epoch timeline is a horizontally-scrolled track of absolutely
+     positioned cards. At 390px a 132px card left ~3 visible at a time, and
+     the wider labels below would clip inside it. */
+  .ep{width:150px}
+  .stk-bar{gap:10px}
+  .stk-range{flex:1 1 100%}
+  .stk-op{flex:1 1 100%}
+}
+
+/* Phone in LANDSCAPE (and any short viewport): the image is the point, so it
+   gets the height back that the portrait cap takes away. Keyed on height, not
+   width — a 844x390 phone is "wide" by every width query but has 390px of
+   vertical room. */
+@media (max-height:560px){
+  .stk-view{max-height:82vh}
+}

@@ -21,6 +21,8 @@
   var STACK_DIR = function (k) { return BASE + "cells/" + k + "/"; };
   var STACK_INDEX_URL = BASE + "cells/index.json";
   var LS_THEME = "ztf-survey-theme";
+  /* Touch vs mouse decides how the detection markers work — see showMarks(). */
+  var COARSE = !!(window.matchMedia && window.matchMedia("(pointer: coarse)").matches);
 
   /* ─────────────────────────────────────────────────────── DOM helpers ── */
   function $(id) { return document.getElementById(id); }
@@ -269,18 +271,46 @@
       (ep.markers || []).forEach(function (k) {
         var cls = "stk-m" + (k.route === "SHORT_NEA_CANDIDATE" ? " short" : "") +
                   (k.sign < 0 ? " neg" : "");
-        var m = el("button", cls, null);
-        m.type = "button";
+        /* A marker is a 16px ring drawn at a detection's own pixel, and a
+           frame carries ~150 of them. On a MOUSE it is a hover target and a
+           <button> is right. On a FINGER it cannot be one: a 16px ring is far
+           under the 44px minimum, and growing 150 rings to 44px would make
+           every one of them overlap its neighbours — the tap would land on
+           whichever ring happened to paint last, not the one aimed at. So on
+           a coarse pointer the rings become inert marks and the FRAME takes
+           the tap, resolving it to the nearest detection (see onTap). Same
+           information, a target a thumb can actually hit. */
+        var m = el(COARSE ? "span" : "button", cls, null);
+        if (!COARSE) m.type = "button";
         m.setAttribute("data-x", k.x);
         m.setAttribute("data-y", k.y);
         m.setAttribute("aria-label", k.row_id);
-        m.addEventListener("mouseenter", function () { showTip(k, m); });
-        m.addEventListener("mouseleave", hideTip);
-        m.addEventListener("focus", function () { showTip(k, m); });
-        m.addEventListener("blur", hideTip);
+        m.__k = k;
+        if (!COARSE) {
+          m.addEventListener("mouseenter", function () { showTip(k, m); });
+          m.addEventListener("mouseleave", hideTip);
+          m.addEventListener("focus", function () { showTip(k, m); });
+          m.addEventListener("blur", hideTip);
+        }
         marks.appendChild(m);
       });
       placeMarks();
+    }
+
+    /* Tap-to-identify: the nearest marker within a thumb's radius of where the
+       finger landed. Only bound on coarse pointers — a mouse still hovers. */
+    function onTap(e) {
+      var r = view.getBoundingClientRect();
+      var px = e.clientX - r.left, py = e.clientY - r.top;
+      var best = null, bestD = 44 * 44;      // one finger-width, squared
+      var kids = marks.children;
+      for (var i = 0; i < kids.length; i++) {
+        var m = kids[i];
+        var dx = parseFloat(m.style.left) - px, dy = parseFloat(m.style.top) - py;
+        var d = dx * dx + dy * dy;
+        if (d < bestD) { bestD = d; best = m; }
+      }
+      if (best && best.__k) showTip(best.__k, best); else hideTip();
     }
 
     function showTip(k, node) {
@@ -420,18 +450,23 @@
     var drag = null;
     view.addEventListener("pointerdown", function (e) {
       if (e.target.classList.contains("stk-m")) return;
-      drag = { x: e.clientX, y: e.clientY, tx: S.tx, ty: S.ty };
+      drag = { x: e.clientX, y: e.clientY, tx: S.tx, ty: S.ty, moved: false };
       view.setPointerCapture(e.pointerId);
       view.classList.add("grabbing");
     });
     view.addEventListener("pointermove", function (e) {
       if (!drag) return;
+      if (Math.abs(e.clientX - drag.x) > 6 || Math.abs(e.clientY - drag.y) > 6) drag.moved = true;
       S.tx = drag.tx + (e.clientX - drag.x);
       S.ty = drag.ty + (e.clientY - drag.y);
       layout();
     });
     function endDrag() { drag = null; view.classList.remove("grabbing"); }
-    view.addEventListener("pointerup", endDrag);
+    view.addEventListener("pointerup", function (e) {
+      /* A tap that did not pan is an identify gesture, not a drag. */
+      if (COARSE && drag && !drag.moved) onTap(e);
+      endDrag();
+    });
     view.addEventListener("pointercancel", endDrag);
 
     window.addEventListener("resize", fit);

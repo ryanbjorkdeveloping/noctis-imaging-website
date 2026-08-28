@@ -362,10 +362,18 @@
        difference image contains, and a reader who arrives to a bare sky has no way
        to know the list exists — the first version of this page shipped with the
        detections reachable only by finding and clicking a 20px reticle. Once the
-       reader closes it, that choice is remembered. */
+       reader closes it, that choice is remembered.
+
+       NOT on a phone. There the panel is a bottom sheet covering half the
+       screen, and opening it by default means the first thing a reader sees of
+       a sky viewer is a list with no sky. The `detections ···` button is the
+       first control in the toolbar for exactly this reason, so the list is one
+       tap away rather than hidden. An explicit stored choice still wins in
+       both directions. */
     var wasOpen = null;
     try { wasOpen = window.localStorage.getItem(LS_OPEN); } catch (_) {}
-    setOpen(wasOpen !== '0');
+    var narrow = !!(window.matchMedia && window.matchMedia('(max-width: 700px)').matches);
+    setOpen(wasOpen === null ? !narrow : wasOpen !== '0');
 
     window.addEventListener('ztf:cell-epoch', onEpoch);
   }

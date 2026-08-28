@@ -101,20 +101,58 @@
 }
 .sm-canvas span{font-size:10px;color:var(--ink-3);line-height:1.3}
 
-@media (max-width:760px){
-  .screenmap{aspect-ratio:9/17;}
-  .sm-zone span{display:none}
-  .sm-canvas{left:8%;right:8%;top:38%}
-  .sm-canvas span{display:none}
-  /* at phone width the drawer strip is ~56px wide, so its nowrap label was
-     clipped mid-word ("DETECTIO") by the map's overflow:hidden. Widen it and
-     let the label wrap instead of amputating it. */
-  .sm-drawer{width:30%}
+/* The zone captions ARE the diagram — an orientation map whose labels cannot
+   be read has failed at its only job — so on a touch-sized screen they are
+   floored at 11.5px like every other label on the site, and the floorplan
+   below is re-cut to make room for them. Placed AFTER every .sm-* size
+   declaration on purpose: these selectors tie on specificity, so source
+   order is what decides them. */
+@media (max-width:1024px){
+  .sm-zone b,.sm-canvas b{font-size:11.5px;letter-spacing:.08em}
+  .sm-zone span,.sm-canvas span{font-size:11.5px;line-height:1.35;max-width:34ch}
+}
+
+/* ── the diagram, re-cut for a touch-sized screen ────────────────────────
+   The desktop floorplan packs 11 labelled zones into the real viewer's
+   proportions: a 8%-wide "≡ sidebar" chip, a 16% drawer strip. Those widths
+   are only legible because the desktop labels are 9px — and the whole point
+   of the mobile pass is that 9px labels are NOT legible. With the labels at
+   11.5px the narrow zones clip mid-word inside the map's overflow:hidden
+   (measured: "≡ sidebar" needs 64px of a 54px box at 768px wide).
+
+   So below 1024px the floorplan becomes a TWO-COLUMN stack. It keeps every
+   spatial claim the surrounding prose makes — the nav is the top band, the
+   toolbar/display are the right column, the sidebar/sky-base picker the left,
+   the status/sky/nearby/tracks panels the bottom half, and the canvas is the
+   unlabelled middle everything floats over — while giving each caption a
+   ~46%-wide box it fits in on one line at 390px.
+   ──────────────────────────────────────────────────────────────────────── */
+@media (max-width:1024px){
+  .screenmap{aspect-ratio:16/13}
+  .sm-zone{padding:6px 8px}
   .sm-drawer > b{white-space:normal}
-  .sm-toolbar,.sm-display{right:2%;width:44%}
-  .sm-hips{width:44%}
-  .sm-sky,.sm-nearby{width:44%}
-  .sm-tracks{left:28%;width:44%}
+
+  .sm-nav     {top:0;   left:0;   right:0;  height:9%}
+  .sm-sidebar {top:12%; left:2%;  width:46%;height:11%}
+  .sm-toolbar {top:12%; right:2%; width:46%;height:11%}
+  .sm-hips    {top:26%; left:2%;  width:46%;height:11%}
+  .sm-display {top:26%; right:2%; width:46%;height:11%}
+  .sm-canvas  {top:41%; left:6%;  right:6%}
+  .sm-status  {top:54%; left:2%;  right:auto;bottom:auto;width:46%;height:11%}
+  .sm-drawer  {top:54%; right:2%; bottom:auto;width:46%;height:11%}
+  .sm-sky     {top:68%; left:2%;  bottom:auto;width:46%;height:11%}
+  .sm-nearby  {top:68%; right:2%; bottom:auto;width:46%;height:11%}
+  .sm-tracks  {top:82%; left:27%; bottom:auto;width:46%;height:11%}
+}
+@media (max-width:640px){
+  /* Percentage rows of an aspect-ratio box get too shallow for two lines of
+     text once the box is only 390px wide, so pin a real height and drop the
+     per-zone descriptions — the prose immediately below the diagram says the
+     same thing at full size. */
+  .screenmap{aspect-ratio:auto;height:clamp(370px,112vw,460px)}
+  .sm-zone span{display:none}
+  .sm-canvas span{display:none}
+  .sm-zone{padding:5px 7px}
 }
 
 /* ── disclosure panel: this page's key text is far longer than the one-word
@@ -145,6 +183,16 @@
   transition:color .25s,border-color .25s;
 }
 .jumplinks a:hover{color:var(--cy);border-color:var(--cy)}
+/* On a touch screen these are the page's main navigation: floor the label and
+   give each chip a real 44px target instead of a 30px one. */
+@media (max-width:1024px){
+  .jumplinks a{
+    font-size:11.5px;letter-spacing:.1em;
+    min-height:44px;display:inline-flex;align-items:center;padding:7px 13px;
+  }
+  .kbd{font-size:12px;padding:4px 8px}
+  .gloss dt{font-size:11.5px}
+}
 
 /* ── real screenshots of the live viewer, with a caption ───────────────── */
 figure.shot{

@@ -14,7 +14,9 @@ rm -rf "$DIST"; mkdir -p "$DIST"
 
 # --- the site ---------------------------------------------------------------
 cp -R "$ROOT/showcase" "$DIST/showcase"
-cp    "$ROOT/site-nav.css" "$ROOT/site-audio.js" "$DIST/"
+# Every shared root asset. GLOB, not a hand-list: a new site-*.css/js that is
+# not copied here 404s in production while looking perfect locally.
+cp    "$ROOT"/site-*.css "$ROOT"/site-*.js "$DIST/"
 
 # ui/, minus the 3.4 GB of data (that lives in R2 -- see deploy/README.md)
 mkdir -p "$DIST/ui"

@@ -494,7 +494,12 @@ body.lit .ah .ch{transform:none;opacity:1}
 .stamp-ret{fill:none;stroke-width:1.1}
 .stamp-ret-cy{stroke:#7ae2ff}
 .stamp-ret-am{stroke:#ff9a52}
-.stamp-lbl{font-family:var(--ff-m);font-size:6.4px;letter-spacing:.1em;fill:#7c88a8;text-transform:uppercase}
+/* The stamp label is authored at half scale (see the transform="scale(.5)" on
+   each <text>, with its x/y doubled to match) so its declared size is a real
+   CSS px value rather than 6.4 user units that only LOOK tiny to a stylesheet
+   reader and to any tool measuring computed font-size. The drawn result is
+   identical: 12.8px inside a 0.5 scale is 6.4 units of a 120-unit stamp. */
+.stamp-lbl{font-family:var(--ff-m);font-size:12.8px;letter-spacing:.1em;fill:#7c88a8;text-transform:uppercase}
 .stamp-core-ink{fill:#eef2fb}
 .stamp-core-am{fill:#ff9a52}
 .stamp-core-cy{fill:#7ae2ff}
@@ -617,6 +622,8 @@ footer{border-top:1px solid var(--line);padding-block:clamp(34px,5vw,64px) 30px;
 }
 </style>
 <link rel="stylesheet" href="../site-nav.css">
+<link rel="stylesheet" href="../site-mobile.css">
+<link rel="stylesheet" href="showcase-mobile.css">
 </head>
 <body>
 
@@ -887,7 +894,7 @@ footer{border-top:1px solid var(--line);padding-block:clamp(34px,5vw,64px) 30px;
             <circle cx="60" cy="60" r="13" fill="url(#agnCoreA)"/>
             <circle cx="60" cy="60" r="3" class="stamp-core-ink"/>
             <g class="stamp-ret stamp-ret-cy"><path d="M40 60h8M72 60h8M60 40v8M60 72v8"/></g>
-            <text x="6" y="114" class="stamp-lbl">sci · host + nucleus</text>
+            <text x="12" y="228" transform="scale(.5)" class="stamp-lbl">sci · host + nucleus</text>
           </svg>
           <figcaption class="fig-note">The host galaxy's diffuse light surrounds an unresolved,
             star-like point sitting exactly at the nucleus. At survey resolution the two blend into
@@ -909,7 +916,7 @@ footer{border-top:1px solid var(--line);padding-block:clamp(34px,5vw,64px) 30px;
             <circle cx="60" cy="60" r="20" fill="url(#agnCoreB)"/>
             <circle cx="60" cy="60" r="3.2" class="stamp-core-am"/>
             <g class="stamp-ret stamp-ret-am"><path d="M42 60h8M70 60h8M60 42v8M60 70v8"/></g>
-            <text x="6" y="114" class="stamp-lbl">sci − ref · same pixel</text>
+            <text x="12" y="228" transform="scale(.5)" class="stamp-lbl">sci − ref · same pixel</text>
           </svg>
           <figcaption class="fig-note">One visit: a strong flare-up. Position matches the nucleus
             exactly, same as a variable star would.</figcaption>
@@ -929,7 +936,7 @@ footer{border-top:1px solid var(--line);padding-block:clamp(34px,5vw,64px) 30px;
             <circle cx="60" cy="60" r="9" fill="url(#agnCoreC)"/>
             <circle cx="60" cy="60" r="1.6" class="stamp-core-cy"/>
             <g class="stamp-ret stamp-ret-cy"><path d="M42 60h8M70 60h8M60 42v8M60 70v8"/></g>
-            <text x="6" y="114" class="stamp-lbl">sci − ref · same pixel</text>
+            <text x="12" y="228" transform="scale(.5)" class="stamp-lbl">sci − ref · same pixel</text>
           </svg>
           <figcaption class="fig-note">A much later, unrelated visit: only a faint dip, no set
             relationship to the flare-up two panels over. No period connects them — that
@@ -1513,5 +1520,6 @@ addEventListener('keydown', function(e){
 })();
 </script>
 
+<script src="../site-rotate.js" defer></script>
 </body>
 </html>

@@ -256,6 +256,7 @@
   var dl2 = null; // verdictdl, assigned in buildDrawer
 
   function isOpen() { return overlay.classList.contains("ztf-panel-is-open"); }
+  window.__ztfDetailPanel = { close: function () { closePanel(); }, isOpen: isOpen };
   function showEmpty() {
     errBox.classList.add("ztf-panel-hidden");
     thumbWrap.classList.add("ztf-panel-hidden");
@@ -283,6 +284,9 @@
     drawer.classList.add("ztf-panel-is-open");
     // enable overlay pointer-events ONLY when open (collapsed = no map swallow)
     overlay.style.pointerEvents = "auto";
+    // Tell the page's mobile-chrome block to fold its bottom sheets away, so a
+    // phone never has two surfaces covering the sky at once.
+    try { window.dispatchEvent(new CustomEvent("ztf:ui-open", { detail: { id: "detail" } })); } catch (e) {}
   }
   function closePanel() {
     overlay.classList.remove("ztf-panel-is-open");

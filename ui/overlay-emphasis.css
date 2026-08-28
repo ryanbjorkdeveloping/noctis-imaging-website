@@ -122,3 +122,23 @@
   flex: 0 0 auto;
   white-space: nowrap;
 }
+
+/* On a phone/tablet the mobile-chrome block in index.html moves this pill out
+   of the bottom instrument bar and into the Display sheet, next to the other
+   "how it is drawn" controls — so the bar stays one row with nothing cut off.
+   Same node, same listeners, same label; only the box changes. Without this
+   rule it would fall back to the fixed/top-centre position above and float
+   over the sky. */
+#display-extra .ztf-emph-btn {
+  position: static;
+  transform: none;
+  margin: 0;
+  width: 100%;
+  min-height: 44px;
+  justify-content: center;
+  border-radius: 2px;
+  box-shadow: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  white-space: nowrap;
+}

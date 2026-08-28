@@ -92,8 +92,98 @@
     #viewer-controls .zc-btn { white-space: nowrap; flex: 0 0 auto; }
     #viewer-controls .zoom-btn { width: 30px; font-size: 15px; }
     #epoch-label { font-family: var(--ff-m); font-size: 10.5px; color: var(--ink-2); padding: 0 6px; white-space: nowrap; }
+    /* ═══════════ TOUCH-SIZED SCREENS ═══════════════════════════════════
+       This page is an INSTRUMENT: the sky image is the content and every
+       control is chrome laid over it. Two things follow on a phone/tablet.
+
+       1. Every control needs a >=44px finger target. ../site-mobile.css
+          expands the shared chrome with an invisible ::after overlay, but it
+          cannot help here: #viewer-controls is `overflow-x:auto /
+          overflow-y:hidden` (so the toolbar can scroll sideways rather than
+          wrap over the sky), and an overlay taller than the bar is CLIPPED by
+          that container — the hit area would look right in the stylesheet and
+          not exist on screen. So these are grown for real.
+       2. The band is 1024px, not site-mobile.css's 860px: a tablet in
+          landscape is 1024px wide and is still operated with a finger. ── */
+    @media (max-width: 1024px) {
+      #viewer-controls .zc-btn { min-height: 44px; font-size: 11.5px; }
+      #viewer-controls .zc-btn.zc-btn-sq,
+      #viewer-controls .zoom-btn { min-width: 44px; width: 44px; }
+      #epoch-label { font-size: 11.5px; }
+      /* both panels open directly beneath the toolbar, whose height now
+         varies with wrapping — see --tb-h in the boot script below. */
+      #display-panel { top: calc(var(--chrome-h) + 20px + var(--tb-h, 44px)); }
+      /* .backhome collapses to an arrow-only 33px button below 470px — wide
+         enough to see, too narrow to hit. (site-nav.css gives it height only.) */
+      #nav .backhome { min-width: 44px; justify-content: center; }
+      /* Aladin Lite draws its own location bar / projection / fullscreen /
+         layer-stack controls at 28-36px. Third-party markup, but still
+         buttons a finger has to land on. Sizing only — no behaviour change. */
+      #aladin-lite-container .aladin-btn,
+      #aladin-lite-container .aladin-input { min-height: 44px; }
+      #aladin-lite-container .aladin-btn,
+      #aladin-lite-container select.aladin-input-select { min-width: 44px; }
+      /* hips-picker.css is shared with ui/index.html and stops at the desktop
+         idiom: a 20px "i" button, a 13px radio and a 10px title. Raised HERE
+         (page-locally, scoped to the picker) rather than in that file. */
+      #ztf-hips-picker .ztf-hips-title { font-size: 11.5px; letter-spacing: .1em; }
+      #ztf-hips-picker .ztf-hips-row { min-height: 44px; padding: 4px 8px; }
+      #ztf-hips-picker .ztf-hips-row input[type=radio] { width: 20px; height: 20px; }
+      #ztf-hips-picker .ztf-hips-info-btn { position: relative; width: 26px; height: 26px; }
+      #ztf-hips-picker .ztf-hips-info-btn::after {
+        content: ""; position: absolute; left: 50%; top: 50%;
+        transform: translate(-50%, -50%); width: 44px; height: 44px;
+      }
+      /* ...and it must clear the toolbar, which is now a 44px+ rail rather
+         than the 36px corner card its `chrome-h + 58px` was measured against. */
+      #ztf-hips-picker { top: calc(var(--chrome-h) + 20px + var(--tb-h, 44px)); }
+    }
     @media (max-width: 640px) {
-      #viewer-controls .zc-btn:not(.zc-btn-sq) { font-size: 9.5px; padding: 0 8px; }
+      /* On a phone the toolbar spans the width and WRAPS. It was pinned to
+         the top-right corner and scrolled sideways: at 390px that showed
+         three of its eleven controls and hid epoch stepping, blink, display
+         and reset off the right of a scroller with no affordance. A control
+         a reader cannot see does not exist. Three short rows is the honest
+         trade for a viewer whose every button is one gesture. */
+      #viewer-controls {
+        left: 10px; right: 10px; max-width: none;
+        flex-wrap: wrap; row-gap: 6px;
+        overflow: visible;
+      }
+      /* the separators only read as separators inside a single row */
+      #viewer-controls .zc-sep { display: none; }
+      /* Tightened so the eleven controls land in three short rows rather than
+         four: at 44px tall that is ~144px of an 844px screen for the whole
+         instrument, with every control visible. */
+      #viewer-controls .zc-btn:not(.zc-btn-sq) { padding: 0 9px; }
+      #epoch-label { padding: 0 4px; }
+      #display-panel {
+        left: 10px; right: 10px; width: auto;
+        max-height: calc(100vh - var(--chrome-h) - var(--tb-h, 44px) - 46px);
+      }
+      #status { max-width: calc(100vw - 28px); }
+
+      /* ── the sky-base picker, collapsed by default on a phone ──────────
+         hips-picker.js is shared with ui/index.html and always renders its
+         three survey rows expanded. On a 390px screen that is a 220x200px
+         card sitting on the sky — a floating panel covering the one thing
+         this page exists to show, and it chooses the BACKDROP, not the ZTF
+         data. So on a phone it collapses to its title bar and the reader
+         opens it deliberately. The behaviour is added by this page's own
+         boot script (see #hipsCollapse below); hips-picker.js is untouched. */
+      #ztf-hips-picker { width: auto; max-width: 232px; }
+      #ztf-hips-picker .ztf-hips-title { cursor: pointer; }
+      #ztf-hips-picker .ztf-hips-title::after {
+        content: "▾"; float: right; margin-left: 10px; transition: transform .18s;
+      }
+      #ztf-hips-picker.ztf-hips-collapsed .ztf-hips-title::after {
+        display: inline-block; transform: rotate(-90deg);
+      }
+      #ztf-hips-picker.ztf-hips-collapsed .ztf-hips-form,
+      #ztf-hips-picker.ztf-hips-collapsed .ztf-hips-tagline,
+      #ztf-hips-picker.ztf-hips-collapsed .ztf-hips-info-row { display: none; }
+      /* the title bar itself has to be a finger target once it is a button */
+      #ztf-hips-picker .ztf-hips-title { min-height: 44px; display: flex; align-items: center; }
     }
 
     #display-panel {
@@ -266,8 +356,9 @@
     })();
   </script>
 <link rel="stylesheet" href="../site-nav.css">
+<link rel="stylesheet" href="../site-mobile.css">
 </head>
-<body>
+<body data-rotate-hint>
 
 <!-- ═════════ FILE:// GUARD — fetch() (FITS + JSON) is blocked over file:// ═ -->
 <div id="fileGate" hidden>
@@ -414,6 +505,42 @@
     'use strict';
     var root = document.documentElement, btn = document.getElementById('theme');
     var LS_THEME = 'ztf-survey-theme';
+
+    /* ── --chrome-h must be MEASURED, not assumed ────────────────────────
+       theme.css declares --chrome-h as a constant (--nav-h 67 + --hbar-h 32
+       = 99px) and every floating panel on this page derives its top offset
+       from it. That is exact on a desktop, but ../site-mobile.css correctly
+       lets #hbar WRAP on a phone rather than truncating the honesty sentence
+       — so the real chrome is ~130px tall there while --chrome-h still says
+       99, and the detections panel, the toolbar and the display panel all
+       started 30px UNDER the honesty strip (measured: a 62px overlap at
+       390px wide). Re-derive it from the rendered boxes instead. Page-local:
+       it only ever narrows the gap between the chrome and the panels. */
+    function syncChromeHeight() {
+      var nav = document.getElementById('nav'), hbar = document.getElementById('hbar');
+      if (nav) {
+        var h = nav.offsetHeight + (hbar ? hbar.offsetHeight : 0);
+        if (h > 0) root.style.setProperty('--chrome-h', h + 'px');
+      }
+      /* The toolbar WRAPS on a phone, so its height is 44px or 94px depending
+         on the width — and both the display panel and the sky-base picker
+         open directly beneath it. Publish the measured height rather than
+         hard-coding a row count that is wrong at half the widths. */
+      var tb = document.getElementById('viewer-controls');
+      if (tb && tb.offsetHeight > 0) root.style.setProperty('--tb-h', tb.offsetHeight + 'px');
+    }
+    syncChromeHeight();
+    window.addEventListener('resize', syncChromeHeight);
+    window.addEventListener('orientationchange', syncChromeHeight);
+    /* The strip's text is filled in by cell-aladin.js once the manifest
+       loads, which can change how many lines it wraps to; the toolbar gains
+       its epoch label at the same moment. */
+    if (window.ResizeObserver) {
+      var ro = new ResizeObserver(syncChromeHeight);
+      ['hbar', 'nav', 'viewer-controls'].forEach(function (id) {
+        var n = document.getElementById(id); if (n) ro.observe(n);
+      });
+    }
     try {
       var saved = localStorage.getItem(LS_THEME);
       if (saved === 'night' || saved === 'plate') root.dataset.theme = saved;
@@ -432,6 +559,42 @@
         } else { applyTheme(next); }
       });
     }
+    /* ── #hipsCollapse: make the shared sky-base picker collapsible, on a
+       phone only. hips-picker.js builds its DOM whenever Aladin is ready and
+       is reused verbatim by ui/index.html, so the toggle is attached from
+       HERE rather than added to that file. On anything wider the picker is
+       left exactly as it has always been. */
+    (function hipsCollapse() {
+      var NARROW = window.matchMedia && window.matchMedia('(max-width: 640px)');
+      var tries = 0;
+      var timer = window.setInterval(function () {
+        var bar = document.getElementById('ztf-hips-picker');
+        if (++tries > 60) { window.clearInterval(timer); return; }
+        if (!bar) return;
+        window.clearInterval(timer);
+        var title = bar.querySelector('.ztf-hips-title');
+        if (!title) return;
+        title.setAttribute('role', 'button');
+        title.setAttribute('tabindex', '0');
+        function sync() {
+          var collapse = !!(NARROW && NARROW.matches);
+          bar.classList.toggle('ztf-hips-collapsed', collapse);
+          title.setAttribute('aria-expanded', collapse ? 'false' : 'true');
+        }
+        function toggle() {
+          var next = !bar.classList.contains('ztf-hips-collapsed');
+          bar.classList.toggle('ztf-hips-collapsed', next);
+          title.setAttribute('aria-expanded', next ? 'false' : 'true');
+        }
+        title.addEventListener('click', toggle);
+        title.addEventListener('keydown', function (e) {
+          if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggle(); }
+        });
+        sync();
+        if (NARROW && NARROW.addEventListener) NARROW.addEventListener('change', sync);
+      }, 250);
+    })();
+
     var gate = document.getElementById('fileGate');
     if (gate && location.protocol === 'file:') {
       gate.hidden = false;
@@ -473,5 +636,6 @@
      every branch's verdict) that clicking a row on the survey page opens. -->
 <script src="survey-detail.js" charset="utf-8"></script>
 <script src="../site-audio.js" defer></script>
+<script src="../site-rotate.js" defer></script>
 </body>
 </html>

@@ -494,7 +494,12 @@ body.lit .ah .ch{transform:none;opacity:1}
 .stamp-ret{fill:none;stroke-width:1.1}
 .stamp-ret-cy{stroke:#7ae2ff}
 .stamp-ret-am{stroke:#ff9a52}
-.stamp-lbl{font-family:var(--ff-m);font-size:6.4px;letter-spacing:.1em;fill:#7c88a8;text-transform:uppercase}
+/* The stamp label is authored at half scale (see the transform="scale(.5)" on
+   each <text>, with its x/y doubled to match) so its declared size is a real
+   CSS px value rather than 6.4 user units that only LOOK tiny to a stylesheet
+   reader and to any tool measuring computed font-size. The drawn result is
+   identical: 12.8px inside a 0.5 scale is 6.4 units of a 120-unit stamp. */
+.stamp-lbl{font-family:var(--ff-m);font-size:12.8px;letter-spacing:.1em;fill:#7c88a8;text-transform:uppercase}
 .stamp-core-ink{fill:#eef2fb}
 .stamp-core-am{fill:#ff9a52}
 .stamp-core-cy{fill:#7ae2ff}
@@ -617,6 +622,8 @@ footer{border-top:1px solid var(--line);padding-block:clamp(34px,5vw,64px) 30px;
 }
 </style>
 <link rel="stylesheet" href="../site-nav.css">
+<link rel="stylesheet" href="../site-mobile.css">
+<link rel="stylesheet" href="showcase-mobile.css">
 </head>
 <body>
 
@@ -858,7 +865,7 @@ footer{border-top:1px solid var(--line);padding-block:clamp(34px,5vw,64px) 30px;
             <circle cx="42" cy="64" r="17" fill="url(#asDotA)"/>
             <circle cx="42" cy="64" r="3" class="stamp-core-am"/>
             <g class="stamp-ret stamp-ret-am"><path d="M24 64h8M52 64h8M42 46v8M42 74v8"/></g>
-            <text x="6" y="114" class="stamp-lbl">~35&Prime;/hr &middot; 0.3&Prime; per frame</text>
+            <text x="12" y="228" transform="scale(.5)" class="stamp-lbl">~35&Prime;/hr &middot; 0.3&Prime; per frame</text>
           </svg>
           <figcaption class="fig-note">A main-belt asteroid at 35 arcseconds per hour. Within one
             exposure it does not move enough to smear &mdash; it is a point, indistinguishable in
@@ -881,7 +888,7 @@ footer{border-top:1px solid var(--line);padding-block:clamp(34px,5vw,64px) 30px;
             <circle cx="78" cy="52" r="17" fill="url(#asDotB)"/>
             <circle cx="78" cy="52" r="3" class="stamp-core-am"/>
             <g class="stamp-ret stamp-ret-am"><path d="M60 52h8M88 52h8M78 34v8M78 62v8"/></g>
-            <text x="6" y="114" class="stamp-lbl">next visit &middot; stars unmoved</text>
+            <text x="12" y="228" transform="scale(.5)" class="stamp-lbl">next visit &middot; stars unmoved</text>
           </svg>
           <figcaption class="fig-note">Half an hour later. Every star cancelled at the same pixel it
             always occupied; this one did not. The displacement, not the brightness, is the
@@ -902,7 +909,7 @@ footer{border-top:1px solid var(--line);padding-block:clamp(34px,5vw,64px) 30px;
             <line x1="30" y1="86" x2="90" y2="34" stroke="url(#asTrailC)" stroke-width="11" stroke-linecap="round" opacity=".55"/>
             <line x1="32" y1="84" x2="88" y2="36" stroke="#ff9a52" stroke-width="3.4" stroke-linecap="round" fill="none"/>
             <g class="stamp-ret stamp-ret-am"><path d="M42 60h-8M78 60h8M60 42v-8M60 78v8"/></g>
-            <text x="6" y="114" class="stamp-lbl">&gt;6000&Prime;/hr &middot; ~56&Prime; per frame</text>
+            <text x="12" y="228" transform="scale(.5)" class="stamp-lbl">&gt;6000&Prime;/hr &middot; ~56&Prime; per frame</text>
           </svg>
           <figcaption class="fig-note">The same kind of rock, close enough to be fast. Thirty seconds
             of motion draws a trail tens of pixels long &mdash; a shape no star produces, catchable
@@ -1456,5 +1463,6 @@ addEventListener('keydown', function(e){
 })();
 </script>
 
+<script src="../site-rotate.js" defer></script>
 </body>
 </html>

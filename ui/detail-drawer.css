@@ -124,3 +124,51 @@ html[data-theme="plate"] {
   font-size: 10.5px; color: var(--ink-3); line-height: 1.45; margin: 7px 0 10px;
 }
 #svy-nostamp { display: none; margin-top: 8px; }
+
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   COMPACT WIDTHS — the drawer becomes a bottom sheet.
+   ---------------------------------------------------------------------------
+   380px wide with `max-width:92vw` meant that on a 390px phone the drawer
+   covered the map it was describing right up to a 30px slice, and its close
+   button drew 22x22 — under any thumb. Sliding it up from the bottom instead
+   keeps the top of the image visible behind it, matches the direction of every
+   other sheet on these pages, and leaves room for a real 44px close target.
+   Applies to all three pages that open this drawer.
+   ═══════════════════════════════════════════════════════════════════════════ */
+@media (max-width: 900px) {
+  #svy-drawer {
+    top: auto; left: 0; right: 0; bottom: 0;
+    width: auto; max-width: none;
+    /* Stop BELOW the fixed chrome, not at an 86vh guess: at 844px tall that
+       guess put the sheet's top edge 5px over the honesty strip, and that strip
+       is the one thing on these pages that may not be covered. --svy-chrome is
+       the measured nav+strip height published by the host page. */
+    max-height: calc(100dvh - var(--svy-chrome, var(--chrome-h, 110px)) - 10px);
+    border-left: 0; border-top: 1px solid var(--line);
+    border-radius: 12px 12px 0 0;
+    padding: 14px var(--gut, 16px) calc(18px + env(safe-area-inset-bottom, 0px));
+    transform: translateY(102%);
+    box-shadow: 0 -22px 48px rgba(0, 0, 0, .55);
+    -webkit-overflow-scrolling: touch;
+  }
+  /* A grab bar, so the sheet reads as a sheet and not as a page that lost its
+     header. Purely decorative — the close button and Escape do the work. */
+  #svy-drawer::before {
+    content: ""; position: sticky; top: -14px; display: block;
+    width: 38px; height: 4px; margin: -4px auto 8px;
+    border-radius: 999px; background: var(--line);
+  }
+  #svy-drawer.open { transform: translateY(0); }
+  #svy-close {
+    top: 8px; right: 10px; width: 44px; height: 44px; font-size: 20px;
+    background: var(--card-2);
+  }
+  #svy-drawer h3 { font-size: 15px; padding-right: 50px; }
+  .svy-dl { font-size: 12.5px; }
+  .realness { font-size: 11.5px; }
+  .svy-sec, .chan { font-size: 11.5px; }
+  #svy-fig .chan i { font-size: 11px; }
+  .chan-note { font-size: 11.5px; letter-spacing: 0; }
+  .banner, .verdict-head { font-size: 12.5px; }
+}

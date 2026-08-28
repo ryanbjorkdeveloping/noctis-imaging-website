@@ -266,8 +266,267 @@
     })();
   </script>
 <link rel="stylesheet" href="../site-nav.css">
+<link rel="stylesheet" href="../site-mobile.css">
+
+  <style id="viewer-mobile">
+  /* ═══════════════ PHONE / TABLET CHROME FOR THE DIFFERENCE VIEWER ═══════
+     Deliberately the LAST stylesheet in <head> so it wins on source order over
+     site-mobile.css / site-nav.css / theme.css without an !important arms race
+     (only genuine third-party overrides below carry !important).
+
+     LAYOUT AND VISIBILITY ONLY. Not one Aladin rendering call is touched here:
+     no colormap, no setCuts, no blending, no texture filter. The one framing
+     change (boot FoV on a narrow viewport) lives in the JS at the foot of the
+     page and is called out there.
+
+     The shape of the mobile design:
+       · the SKY is the page; chrome is a single bar at the bottom edge
+       · exactly ONE surface open at a time — the two sheets, the detections
+         drawer and the detail drawer are mutually exclusive (mobile-chrome.js
+         block at the foot of this file enforces it)
+       · nothing is cut off and nothing scrolls sideways: the bar WRAPS
+       · every control a finger must hit is >=44px effective
+     ══════════════════════════════════════════════════════════════════════ */
+
+  :root{
+    /* Live height of the bottom instrument bar. 0 on desktop (the bar is
+       top-right there). Maintained by the mobile-chrome script via a
+       ResizeObserver, so every bottom-anchored surface can sit above it
+       without a magic number. */
+    --dock-h: 0px;
+  }
+
+  /* ─────────── 1. TOUCH DEVICES, ANY WIDTH (phone → tablet landscape) ──── */
+  @media (pointer: coarse){
+
+    /* (a) Aladin Lite draws its own desktop control cluster at the map
+       container's edges — which on this page is UNDERNEATH our fixed nav and
+       honesty strip, where a finger can never reach it (measured: every one
+       of them returned elementFromPoint hit 0/5). Every job it does is already
+       covered by our own chrome: zoom → the toolbar, layers → the Display
+       panel, coordinates + FoV → the status line. Hidden on TOUCH ONLY — a
+       desktop pointer keeps all of them, unchanged. */
+    #aladin-lite-container .aladin-cooFrame,
+    #aladin-lite-container .aladin-location,
+    #aladin-lite-container .aladin-fov,
+    #aladin-lite-container .aladin-projection-control,
+    #aladin-lite-container .aladin-fullScreen-control,
+    #aladin-lite-container .aladin-widgets-toolbar{ display:none !important; }
+    /* The CDS attribution mark STAYS — it is an attribution, not clutter.
+       Just lifted clear of the bottom bar. */
+    #aladin-lite-container .aladin-logo-container{
+      top:auto !important; bottom:calc(var(--dock-h) + 10px) !important;
+    }
+
+    /* (b) 44px effective hit areas. site-mobile.css already grows .zc-btn with
+       an ::after overlay below 860px; these are the controls it does not know
+       about, plus the ones that need REAL height (adjacent overlays would
+       otherwise cover each other). */
+    #viewer-controls .zc-btn{ min-height:44px; }
+    #viewer-controls .zc-btn-sq{ width:44px; min-width:44px; }
+    .ztf-sidebar-trigger{ width:44px; height:44px; font-size:20px; }
+    .ztf-nearby-header,
+    .ztf-sky-header{ min-height:44px; }
+    .ztf-nearby-row,
+    .ztf-sky-row,
+    .ztf-hips-row{ min-height:44px; align-items:center; }
+    .ztf-sidebar-summary{ min-height:44px; }
+    /* site-mobile.css sizes the nav dropdown rows only below 860px, so a touch
+       tablet in LANDSCAPE still drew them 33px tall. */
+    .tab-menu a.tab{ min-height:44px; display:flex; align-items:center; }
+    #ztf-be5-toggle{ min-height:44px; padding:10px 14px; }
+    .ztf-panel-close,
+    .zc-close{ min-width:44px; min-height:44px; }
+    #display-panel .row .pill{ min-height:34px; display:flex; align-items:center; justify-content:center; }
+    #display-panel .blink-row button{ height:44px; }
+    .ztf-hips-info-btn{ position:relative; }
+    .ztf-hips-info-btn::after{
+      content:""; position:absolute; left:50%; top:50%;
+      transform:translate(-50%,-50%); width:44px; height:44px; background:transparent;
+    }
+
+    /* (c) Type floor. site-mobile.css applies the ~11.5px label floor only
+       below 860px, so a TOUCH TABLET IN LANDSCAPE (1024px) still rendered 8px
+       and 10px chrome. Same floor, keyed on the pointer instead of the width.
+       (This belongs in the shared sheet — see the report.) */
+    .brand-txt{ font-size:13px !important; }
+    .brand-txt small{ font-size:11.5px !important; }
+    .nav .tab span, .nav a span{ font-size:11.5px !important; }
+    #hbar .tag, #hbar p, #hbar strong{ font-size:11.5px !important; }
+    #viewer-controls .zc-btn{ font-size:11.5px; }
+    #status{ font-size:11.5px; }
+    #display-panel .row label,
+    #display-panel .row .pill,
+    #display-panel .layer-card .lc-name,
+    #display-panel .layer-card .lc-op-label,
+    #display-panel .layer-card .lc-edit-label,
+    #display-panel .blink-row button,
+    #display-panel .fallback-warn,
+    #display-panel .layer-note,
+    #display-panel .zc-hint,
+    .zc-section-label,
+    .zc-panel-title{ font-size:11.5px !important; }
+    .ztf-hips-title,
+    .ztf-hips-tagline,
+    .ztf-hips-info-body,
+    .ztf-hips-row .ztf-hips-name{ font-size:11.5px !important; }
+    .ztf-nearby-fov, .ztf-nearby-row-meta, .ztf-nearby-badge,
+    .ztf-nearby-honesty, .ztf-nearby-empty, .ztf-nearby-chevron{ font-size:11.5px !important; }
+    .ztf-sky-count-title, .ztf-sky-otype, .ztf-sky-mag, .ztf-sky-row-dist,
+    .ztf-sky-honesty, .ztf-sky-empty, .ztf-sky-chevron{ font-size:11.5px !important; }
+    .ztf-sidebar-verdict, .ztf-sidebar-meta, .ztf-sidebar-hint,
+    .ztf-sidebar-honesty, .ztf-sidebar-count{ font-size:11.5px !important; }
+    .ztf-panel-banner, .ztf-panel-channels, .ztf-panel-dl dt,
+    .ztf-panel-dl dd, .ztf-panel-section{ font-size:11.5px !important; }
+    #ztf-be5-banner, #ztf-be5-toggle,
+    .ztf-emph-btn, .ztf-emph-kbd{ font-size:11.5px !important; }
+  }
+
+  /* ─────────── 1b. THE HEADER FITS, AT EVERY WIDTH ────────────────────────
+     MEASURED at 768px and 844px: brand 261 + tabs 479 + the theme/sound pair
+     + gutters = 898px of content in a 768px bar. The header clips, so nothing
+     reports an overflow — but the theme and sound buttons are simply GONE off
+     the right edge, unreachable, with no scrollbar to hint at it. The shared
+     tab ladder in site-nav.css only starts thinning at 980px and does not thin
+     enough; that is where the real fix belongs (see the report). This page
+     cannot ship with an unreachable control, so it buys the width back here
+     WITHOUT hiding a single destination: the wordmark's second line (which the
+     page title and the honesty strip already say) and some tab padding.
+     Measured after: 898 -> 713 of 768. */
+  @media (max-width: 980px){
+    .nav{ gap:12px; }
+    .nav .brand-txt small{ display:none; }
+    .nav .nav-links > .tab{ padding-left:8px; padding-right:8px; }
+    .nav .ctrl{ flex:0 0 auto; }
+  }
+
+  /* ─────────── 2. NARROW LAYOUT (<=900px): the bottom instrument bar ───── */
+  @media (max-width: 900px){
+
+    /* The toolbar leaves the crowded top-right corner and becomes the page's
+       one piece of persistent chrome, pinned to the bottom edge where a thumb
+       actually reaches. It WRAPS rather than scrolls: a row that scrolls
+       sideways with no affordance is a row whose right-hand buttons do not
+       exist, which is exactly the defect this replaces. There is nothing
+       below it, so growing taller costs nothing. */
+    #viewer-controls{
+      top:auto; right:auto; left:0; bottom:0;
+      width:100%; max-width:none;
+      border-radius:0; border-left:0; border-right:0; border-bottom:0;
+      overflow:visible;
+      flex-wrap:wrap; justify-content:center; gap:6px;
+      padding:7px calc(8px + var(--sa-r,0px)) calc(7px + var(--sa-b,0px)) calc(8px + var(--sa-l,0px));
+      background:color-mix(in srgb, var(--bg) 90%, transparent);
+      z-index:1300;
+    }
+    #viewer-controls .zc-sep{ display:none; }
+    #viewer-controls .zc-btn{ min-height:44px; }
+    /* The marker-emphasis pill catalog-overlay.js mounts here is moved into
+       the Display sheet on narrow screens (see the script), so it never
+       competes for bar width. */
+
+    /* -- the two sheets: same glass card, docked to the bottom edge -------- */
+    #display-panel,
+    #m-panels{
+      position:fixed;
+      left:calc(8px + var(--sa-l,0px));
+      right:calc(8px + var(--sa-r,0px));
+      bottom:calc(var(--dock-h) + 8px);
+      top:auto; width:auto;
+      max-height:min(60vh, calc(100vh - var(--chrome-h) - var(--dock-h) - 22px));
+      overflow-y:auto; -webkit-overflow-scrolling:touch;
+      z-index:1290;
+      box-shadow:0 -10px 34px rgba(0,0,0,.55);
+    }
+    /* The head must stay reachable while the body scrolls. */
+    #display-panel .zc-panel-head,
+    #m-panels .zc-panel-head{
+      position:sticky; top:0; z-index:2;
+      background:var(--card-2);
+      backdrop-filter:blur(14px) saturate(1.25);
+      -webkit-backdrop-filter:blur(14px) saturate(1.25);
+    }
+
+    /* Panels adopted INTO a sheet stop being floating cards and become
+       sections of it. Deliberately no `display` override: a panel that its own
+       script has not revealed yet (the BE5 track pair) must stay hidden. */
+    #m-panels-body > .ztf-sky-panel,
+    #m-panels-body > .ztf-nearby-panel,
+    #m-panels-body > #ztf-be5-banner,
+    #m-panels-body > #ztf-be5-toggle,
+    #display-extra > .ztf-hips-bar{
+      position:static !important;
+      inset:auto !important;
+      transform:none !important;
+      width:auto !important; max-width:none !important;
+      max-height:none !important;
+      margin:0 0 9px !important;
+      box-shadow:none !important;
+      backdrop-filter:none !important; -webkit-backdrop-filter:none !important;
+    }
+    #m-panels-body > .ztf-nearby-panel .ztf-nearby-body,
+    #m-panels-body > .ztf-sky-panel .ztf-sky-body{ max-height:32vh; }
+    #m-panels-body > #ztf-be5-banner{ white-space:normal !important; line-height:1.5; }
+    #m-panels-body > #ztf-be5-toggle{ width:100% !important; justify-content:center; }
+    #display-extra{ padding:0 11px 4px; display:grid; gap:6px; }
+    #display-extra > .ztf-hips-bar{ padding:0 !important; border:0 !important; }
+    #display-extra .zc-btn{
+      width:100%; justify-content:center; min-height:44px;
+      border-color:var(--line); background:color-mix(in srgb,var(--ink) 4%,transparent);
+    }
+
+    /* -- transient status line: above the bar, never past the edges -------- */
+    #status{
+      left:calc(8px + var(--sa-l,0px));
+      right:calc(8px + var(--sa-r,0px));
+      bottom:calc(var(--dock-h) + 10px);
+      max-width:none; max-height:76px;
+    }
+
+    /* -- drawers start BELOW the fixed chrome so the honesty strip, which is
+          the one line that may never be covered, stays on screen ----------- */
+    .ztf-sidebar-drawer,
+    .ztf-panel-drawer{
+      top:var(--chrome-h);
+      height:calc(100vh - var(--chrome-h));
+    }
+    .ztf-sidebar-drawer{ width:min(340px,88vw); }
+    .ztf-panel-drawer{ width:min(380px,92vw); }
+
+    /* -- the rotate hint must not sit on our bottom chrome ---------------- */
+    body.rotate-hint-on #viewer-controls,
+    body.rotate-hint-on #display-panel,
+    body.rotate-hint-on #m-panels,
+    body.rotate-hint-on #status{
+      transform:translateY(-104px);
+      transition:transform .35s ease;
+    }
+  }
+
+  /* -- the "panels" sheet and its button exist only on narrow screens -----
+     Order matters: the unconditional `display:none` must come BEFORE the media
+     query, or it wins on source order and the button never appears. */
+  #m-panels{ display:none; }
+  #panels-btn{ display:none; }
+  @media (max-width: 900px){
+    #m-panels.open{ display:block; }
+    #panels-btn{ display:inline-flex; }
+
+    /* On the bottom bar the controls are the only chrome on screen, so give
+       them a real edge — a borderless label floating on the sky does not read
+       as something you can press. */
+    #viewer-controls .zc-btn{
+      border-color:var(--line-2);
+      background:color-mix(in srgb, var(--ink) 5%, transparent);
+    }
+    #viewer-controls .zc-btn.on{
+      border-color:color-mix(in srgb, var(--am) 55%, var(--line));
+      background:color-mix(in srgb, var(--am) 12%, transparent);
+    }
+  }
+  </style>
 </head>
-<body>
+<body data-rotate-hint>
 
 <!-- ═════════ FILE:// GUARD — fetch() (FITS + ECSV) is blocked over file:// ═ -->
 <div id="fileGate" hidden>
@@ -363,6 +622,10 @@
   <button id="render-btn" class="zc-btn" type="button" title="Smooth (interpolated) vs pixel-exact rendering">render: smooth</button>
   <button id="emph-btn" class="zc-btn" type="button" title="Flood the change/detection overlay back on">changes: subtle</button>
   <span class="zc-sep"></span>
+  <!-- Phone/tablet only (CSS-hidden on desktop, where these panels float on
+       their own): opens the one sheet holding sky context, detections in view
+       and the BE5 recovery track. -->
+  <button id="panels-btn" class="zc-btn" type="button" title="Sky context, detections in view, and the 2019 BE5 recovery track">panels &middot;&middot;&middot;</button>
   <button id="display-btn" class="zc-btn" type="button" title="Layers + image tuning (stretch, colormap, cuts, sky context, grid, rotation)">display &middot;&middot;&middot;</button>
   <button id="reset-btn" class="zc-btn" type="button" title="Reset view + all image tuning to defaults">reset</button>
 </div>
@@ -426,12 +689,38 @@
         <span id="rot-value">0</span>
       </div>
     </div>
+    <!-- Narrow-screen slot. The mobile-chrome script moves the "render",
+         "changes" and "markers" buttons plus the sky-base survey picker in
+         here, so the bottom bar stays one row and everything about HOW the
+         sky is drawn lives behind one clearly-labelled control. Empty (and
+         invisible) on desktop, where those controls keep their own places. -->
+    <div id="display-extra-label" class="zc-section-label" style="display:none;">Rendering &middot; sky base</div>
+    <div id="display-extra"></div>
+
     <div class="zc-hint">
       <code>asinh</code> is the default sky stretch &mdash; the deep stacks span ~4 decades, which linear cannot show.
       Sky layers: black point comes from each FITS' own <code>SKYMU</code>/<code>SKYSIG</code> header cards when present.
       Change overlay noise sigma ~6 counts; default cut &plusmn;30 (~5&sigma;).
     </div>
   </div>
+</div>
+
+<!-- ═════════ "PANELS" SHEET — phone/tablet only ════════════════════════════
+     On a desktop the sky-context list, the in-view detections list and the
+     BE5 recovery-track banner float in the map's corners. On a phone three
+     floating cards in two corners is how you get panels stacked on top of one
+     another (measured: .ztf-nearby-panel overlapped .ztf-sky-panel by 240px).
+     Here they become sections of ONE bottom sheet, opened from one labelled
+     button, mutually exclusive with the Display sheet and both drawers.
+     The panels themselves are MOVED here by the script at the foot of the
+     page — they keep their own markup, their own scripts and their own
+     honesty text; only their position changes. -->
+<div id="m-panels" class="zc-panel" aria-label="Sky context and detections in view">
+  <div class="zc-panel-head">
+    <span class="zc-panel-title">In view</span>
+    <button id="m-panels-close" class="zc-close" type="button" aria-label="Close panels">&times;</button>
+  </div>
+  <div id="m-panels-body" class="zc-panel-body" style="padding:9px 10px 12px;"></div>
 </div>
 
 <script>
@@ -569,6 +858,30 @@
     window.__HIPS_DEFAULT_ID = HIPS_DEFAULT_ID;
     const status = document.getElementById('status');
     let aladin = null;             // assigned inside A.init; null until then
+
+    // ── FRAMING (not rendering) ──────────────────────────────────────────
+    // The ZTF chip is a ~0.864° square. aladin.setFoV() sets the WIDTH of the
+    // view, so 0.864 has always meant "fit the chip to the viewport width".
+    //
+    // On a phone that is a real defect: a 390x844 viewport is 2.2:1, so a
+    // square field fitted to the width fills 46% of the screen and the rest is
+    // black. Zoom in far enough to fill the space the sky actually has —
+    // the outer ~12% of each side of the chip is edge noise, and it is one
+    // pinch away. A wide viewport is untouched (factor 1).
+    const FIELD_DEG = 0.864;
+    function fieldFoV() {
+      const el = document.getElementById('aladin-lite-container');
+      const w = (el && el.clientWidth)  || window.innerWidth;
+      const h = (el && el.clientHeight) || window.innerHeight;
+      return FIELD_DEG * (h > w * 1.25 ? 0.80 : 1);
+    }
+    // The wide 3° "fly into the field" cinematic is a desktop luxury. On a
+    // touch/narrow device it is a liability: the 38 MB FITS that triggers the
+    // fly-in can take tens of seconds over a phone connection, and until it
+    // lands the user is staring at a postage stamp in a void. So a small
+    // screen boots STRAIGHT into the field.
+    const CINEMATIC_BOOT = !window.matchMedia('(max-width: 900px), (pointer: coarse)').matches;
+    const BOOT_FOV = CINEMATIC_BOOT ? 3.0 : fieldFoV();
 
     let statusIdleTimer = null;
     function setStatus(html, cls) {
@@ -1059,7 +1372,9 @@
         survey: bootHipsId,         // THE base — real sky, overridden at runtime by Worker A's hips-picker
         projection: 'TAN',          // RA---TAN/DEC--TAN — matches the FITS WCS, flat undistorted chip
         target: '149.834 2.133',    // space-separated ra dec; the ZTF field center
-        fov: 3.0,                   // Phase 6: start WIDE so the user sees real all-sky at boot,
+        fov: BOOT_FOV,              // Phase 6: start WIDE so the user sees real all-sky at boot,
+                                    // but ONLY on a big screen — a phone boots straight into
+                                    // the field (see CINEMATIC_BOOT above),
                                     // then we fly INTO the ZTF field once FITS layers land (see
                                     // the sci successCallback: gotoRaDec + setFoV(0.864)). Lands on
                                     // "real space" then a smooth zoom reveals our cutouts.
@@ -1108,10 +1423,12 @@
         });
       }
 
-      // Defensive FoV retry — the init-time `fov: 3.0` can be reset by later
+      // Defensive FoV retry — the init-time `fov:` can be reset by later
       // WASM-init bookkeeping; re-assert it after the event loop + at 1.5 s.
-      window.setTimeout(() => { try { aladin.setFoV(3.0); } catch (_) {} }, 500);
-      window.setTimeout(() => { try { aladin.setFoV(3.0); } catch (_) {} }, 1500);
+      // GUARDED on didFlyIn: unguarded, these two used to CLOBBER an early
+      // fly-in and leave the viewer stranded at the wide boot FoV.
+      window.setTimeout(() => { if (!window.__ztfDidFlyIn) { try { aladin.setFoV(BOOT_FOV); } catch (_) {} } }, 500);
+      window.setTimeout(() => { if (!window.__ztfDidFlyIn) { try { aladin.setFoV(BOOT_FOV); } catch (_) {} } }, 1500);
 
       // HEAD-probe EVERY layer FITS so the fallback path can hide a missing
       // layer row. The probe is cheap (no body fetch) and lets the layer rows
@@ -1249,6 +1566,9 @@
         // = black contribute nothing, i.e. genuinely transparent sky.
         const anchorKey = overlayKeys.find((k) => k !== 'diff') || overlayKeys[0];
         let didFlyIn = false;     // boot-time fly-to-ZTF trigger
+        // Mirrored on window so the two defensive setFoV retries above (which
+        // are scheduled before this closure exists) can see it.
+        window.__ztfDidFlyIn = false;
         overlayKeys.forEach((key) => {
           const ld = LAYER_DEFS[key];
           const layer = A.image(ld.url, {
@@ -1265,10 +1585,10 @@
             // so this still works when there is no sci frame at all.
             successCallback: (ra, dec, fov) => {
               if (ld.key === anchorKey && !didFlyIn) {
-                didFlyIn = true;
-                if (origRA === null) { origRA = ra; origDec = dec; origFoV = 0.864; }
+                didFlyIn = true; window.__ztfDidFlyIn = true;
+                if (origRA === null) { origRA = ra; origDec = dec; origFoV = fieldFoV(); }
                 try { aladin.gotoRaDec(ra, dec); } catch (_) {}
-                try { aladin.setFoV(0.864); } catch (_) {}
+                try { aladin.setFoV(fieldFoV()); } catch (_) {}
               }
               applyLayerVisibility(ld.key);
               // RE-APPLY THE TUNING HERE (load-bearing, measured). The cuts
@@ -1313,12 +1633,12 @@
         if (overlayKeys.length) {
           window.setTimeout(() => {
             if (!didFlyIn) {
-              didFlyIn = true;
-              if (origRA === null) { origRA = 149.834; origDec = 2.133; origFoV = 0.864; }
+              didFlyIn = true; window.__ztfDidFlyIn = true;
+              if (origRA === null) { origRA = 149.834; origDec = 2.133; origFoV = fieldFoV(); }
               try { aladin.gotoRaDec(149.834, 2.133); } catch (_) {}
-              try { aladin.setFoV(0.864); } catch (_) {}
+              try { aladin.setFoV(fieldFoV()); } catch (_) {}
             }
-          }, 2500);
+          }, CINEMATIC_BOOT ? 2500 : 600);
         }
 
         // Post-registration layer config (deferred one tick so getOverlayImageLayer
@@ -1497,6 +1817,10 @@
     }
     displayBtn.addEventListener('click', () => toggleDisplayPanel());
     displayClose.addEventListener('click', () => toggleDisplayPanel(false));
+    // Exposed so the mobile-chrome block at the foot of the page can keep the
+    // sheets mutually exclusive without reaching into this closure.
+    window.__ztfToggleDisplay = toggleDisplayPanel;
+    window.dispatchEvent(new CustomEvent('ztf:display-ready'));
 
     // Contrast slider. For the signed change overlay it is the symmetric cut in
     // raw counts (±v). For the SKY layers it is a PERCENT of that layer's own
@@ -1632,6 +1956,172 @@
       setStatus('<span class="ok">Blinking ' + skyKeys.join('+') + ' &harr; template every 0.7s.</span> Press blink again to stop.', 'ok');
     });
   </script>
+<script>
+/* ═══════════════════ MOBILE CHROME MANAGER ════════════════════════════════
+ * Runs last, after every panel script has had a chance to mount. Owns four
+ * jobs, all of them layout — it never touches an Aladin rendering call and it
+ * never changes a CustomEvent contract:
+ *
+ *   1. --chrome-h  : theme.css assumes a 32px honesty strip. Below 860px
+ *                    site-mobile.css lets that strip WRAP, so the real chrome
+ *                    is ~113px and every panel positioned off --chrome-h was
+ *                    sitting 14px too high (the sidebar trigger measurably
+ *                    overlapped the strip). Measure it instead of guessing.
+ *   2. --dock-h    : the live height of the bottom instrument bar, so every
+ *                    bottom-anchored surface clears it with no magic number.
+ *   3. adoption    : on a narrow screen the floating corner panels become
+ *                    sections of one of two bottom sheets. They are MOVED,
+ *                    not rebuilt — same nodes, same listeners, same text.
+ *   4. exclusivity : one surface open at a time (display sheet, panels sheet,
+ *                    detections drawer, detail drawer).
+ * ═════════════════════════════════════════════════════════════════════════ */
+(function () {
+  'use strict';
+  if (window.__ztfMobileChrome) return;
+  window.__ztfMobileChrome = true;
+
+  var root    = document.documentElement;
+  var NARROW  = window.matchMedia('(max-width: 900px)');
+  var bar     = document.getElementById('viewer-controls');
+  var hbar    = document.getElementById('hbar');
+  var nav     = document.getElementById('nav');
+  var sheetP  = document.getElementById('m-panels');
+  var bodyP   = document.getElementById('m-panels-body');
+  var panelsBtn = document.getElementById('panels-btn');
+  var extra   = document.getElementById('display-extra');
+  var extraLbl= document.getElementById('display-extra-label');
+  var dispPanel = document.getElementById('display-panel');
+
+  /* ── 1 + 2: measured chrome + dock heights ───────────────────────────── */
+  function measure() {
+    try {
+      var top = 0;
+      if (hbar && hbar.getBoundingClientRect().height) top = hbar.getBoundingClientRect().bottom;
+      else if (nav) top = nav.getBoundingClientRect().bottom;
+      if (top > 0) root.style.setProperty('--chrome-h', Math.round(top) + 'px');
+      var dock = 0;
+      if (NARROW.matches && bar) dock = Math.round(bar.getBoundingClientRect().height);
+      root.style.setProperty('--dock-h', dock + 'px');
+    } catch (_) {}
+  }
+  /* The bottom bar has to be ONE row on a 390px phone; measured, the trailing
+     "..." on two labels was the 40px that pushed "reset" onto a second row and
+     made the bar 109px tall. Same buttons, same handlers, shorter labels. */
+  function fitBarLabels() {
+    var narrow = NARROW.matches;
+    if (panelsBtn) panelsBtn.textContent = narrow ? 'panels' : 'panels \u00b7\u00b7\u00b7';
+    var d = document.getElementById('display-btn');
+    if (d) d.textContent = narrow ? 'display' : 'display \u00b7\u00b7\u00b7';
+  }
+  fitBarLabels();
+
+  measure();
+  window.addEventListener('resize', measure);
+  window.addEventListener('orientationchange', function () { setTimeout(measure, 60); });
+  if (window.ResizeObserver) {
+    try {
+      var ro = new ResizeObserver(measure);
+      if (bar) ro.observe(bar);
+      if (hbar) ro.observe(hbar);
+    } catch (_) {}
+  }
+  // The rotate hint flips a body class that resizes nothing but moves the bar.
+  document.addEventListener('noctis:theme', measure);
+
+  /* ── 4: one surface at a time ────────────────────────────────────────── */
+  function closeSidebar() {
+    try { if (window.__ztfSidebar && window.__ztfSidebar.isOpen()) window.__ztfSidebar.close(); } catch (_) {}
+  }
+  function closeDetail() {
+    try { if (window.__ztfDetailPanel && window.__ztfDetailPanel.isOpen()) window.__ztfDetailPanel.close(); } catch (_) {}
+  }
+  function setPanelsOpen(open) {
+    sheetP.classList.toggle('open', open);
+    if (panelsBtn) panelsBtn.classList.toggle('on', open);
+    if (open) {
+      try { window.__ztfToggleDisplay && window.__ztfToggleDisplay(false); } catch (_) {}
+      closeSidebar(); closeDetail();
+    }
+  }
+  if (panelsBtn) panelsBtn.addEventListener('click', function () {
+    setPanelsOpen(!sheetP.classList.contains('open'));
+  });
+  var pClose = document.getElementById('m-panels-close');
+  if (pClose) pClose.addEventListener('click', function () { setPanelsOpen(false); });
+
+  // Anything else opening closes ours. The drawers announce themselves; the
+  // display sheet is toggled through the function we exported above.
+  window.addEventListener('ztf:ui-open', function (e) {
+    var id = e && e.detail && e.detail.id;
+    if (id === 'panels') return;
+    setPanelsOpen(false);
+  });
+  if (dispPanel) {
+    // Opening the display sheet must close ours and both drawers. Its own
+    // handler lives in the Aladin script, so observe the class it sets rather
+    // than re-wiring the button (which would double-toggle).
+    try {
+      new MutationObserver(function () {
+        if (dispPanel.classList.contains('open')) { setPanelsOpen(false); closeSidebar(); closeDetail(); }
+      }).observe(dispPanel, { attributes: true, attributeFilter: ['class'] });
+    } catch (_) {}
+  }
+  window.addEventListener('keydown', function (e) {
+    if ((e.key === 'Escape' || e.keyCode === 27) && sheetP.classList.contains('open')) setPanelsOpen(false);
+  });
+
+  /* ── 3: adopt / release the floating panels ──────────────────────────── */
+  // [selector, destination getter, optional placement hint]
+  var ADOPT = [
+    ['.ztf-sky-panel',    function () { return bodyP; }],
+    ['.ztf-nearby-panel', function () { return bodyP; }],
+    ['#ztf-be5-banner',   function () { return bodyP; }],
+    ['#ztf-be5-toggle',   function () { return bodyP; }],
+    ['.ztf-hips-bar',     function () { return extra; }],
+    ['#render-btn',       function () { return extra; }],
+    ['#emph-btn',         function () { return extra; }],
+    ['.ztf-emph-btn',     function () { return extra; }]
+  ];
+
+  function sync() {
+    var narrow = NARROW.matches;
+    var adoptedAny = false;
+    ADOPT.forEach(function (row) {
+      var el = document.querySelector(row[0]);
+      if (!el) return;
+      var dest = row[1]();
+      if (!dest) return;
+      if (narrow) {
+        if (el.parentNode !== dest) {
+          // Remember where it came from so a rotation back to a wide layout
+          // puts it back exactly, in order.
+          if (!el.__ztfHome) {
+            el.__ztfHome = { parent: el.parentNode, next: el.nextSibling };
+          }
+          dest.appendChild(el);
+        }
+        adoptedAny = true;
+      } else if (el.__ztfHome && el.parentNode === dest) {
+        try { el.__ztfHome.parent.insertBefore(el, el.__ztfHome.next); } catch (_) { el.__ztfHome.parent.appendChild(el); }
+      }
+    });
+    if (extraLbl) extraLbl.style.display = (narrow && extra && extra.children.length) ? '' : 'none';
+    fitBarLabels();
+    if (!narrow) setPanelsOpen(false);
+    measure();
+    return adoptedAny;
+  }
+
+  // The panels mount asynchronously (some wait for Aladin), so keep trying for
+  // a while rather than assuming they exist at DOMContentLoaded.
+  sync();
+  var tries = 0;
+  var t = setInterval(function () { sync(); if (++tries > 60) clearInterval(t); }, 500);
+  if (NARROW.addEventListener) NARROW.addEventListener('change', sync);
+  else if (NARROW.addListener) NARROW.addListener(sync);
+})();
+</script>
 <script src="../site-audio.js" defer></script>
+<script src="../site-rotate.js" defer></script>
 </body>
 </html>

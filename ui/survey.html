@@ -119,8 +119,9 @@
     })();
   </script>
 <link rel="stylesheet" href="../site-nav.css">
+<link rel="stylesheet" href="../site-mobile.css">
 </head>
-<body>
+<body data-rotate-hint>
 
 <!-- ═════════ FILE:// GUARD — same contract as cells.html / cell-aladin.html ═ -->
 <div id="fileGate" hidden>
@@ -175,15 +176,29 @@
      <strong>NOT a discovery feed.</strong></p>
 </div>
 
+<!-- ═════════ PAGE HEADER
+     On a phone the intro cost ~220px of an 844px screen before the map got any
+     room, and the map IS the page. So on compact widths the title collapses to
+     one line and the tagline + chips live behind an "about" disclosure. Nothing
+     is lost: the non-negotiable "NOT a discovery feed" clause is in #hbar above,
+     which is always visible at every width. ═══════════════════════════════ -->
 <div id="header">
-  <h1>Survey results</h1>
-  <p id="tagline">
-    What our pipeline detected across every ZTF exposure it has processed, and how
-    it classified each one. The imagery is real ZTF data from Palomar&rsquo;s public archive. Zoom into any outlined field and its own reference and
-    difference images load, so you can look at the actual pixels a detection sits on.
-    <strong>NOT a discovery feed</strong> — this pipeline has made no novel discoveries.
-  </p>
-  <div id="summary-chips"></div>
+  <div id="header-bar">
+    <h1>Survey results</h1>
+    <button id="header-toggle" type="button" aria-expanded="false" aria-controls="header-more">
+      <span>about</span>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
+    </button>
+  </div>
+  <div id="header-more">
+    <p id="tagline">
+      What our pipeline detected across every ZTF exposure it has processed, and how
+      it classified each one. The imagery is real ZTF data from Palomar&rsquo;s public archive. Zoom into any outlined field and its own reference and
+      difference images load, so you can look at the actual pixels a detection sits on.
+      <strong>NOT a discovery feed</strong> — this pipeline has made no novel discoveries.
+    </p>
+    <div id="summary-chips"></div>
+  </div>
 </div>
 
 <div id="layout">
@@ -216,8 +231,23 @@
       <span class="zc-sep"></span>
       <button id="reset-btn" class="zc-btn" type="button"
               title="Back out to the whole sky">all sky</button>
+      <!-- COMPACT-ONLY. On a desktop the map key and the imagery HUD are small
+           enough to sit permanently in two corners of a big map. On a phone they
+           cover it, so there they merge into ONE panel (#map-panel) behind this
+           button — and that panel, the bottom sheet and the detail drawer are
+           mutually exclusive, so only one thing is ever over the map. -->
+      <button id="info-btn" class="zc-btn compact-only" type="button"
+              aria-expanded="false" aria-controls="map-panel"
+              title="The map key, what is loaded at this zoom, and the marker filters">info</button>
     </div>
 
+    <!-- MAP PANEL — a wrapper, not a surface. `display:contents` at desktop
+         widths, so the key keeps its own bottom-left corner and survey-zoom.js's
+         imagery HUD keeps its own bottom-right one, exactly as before. At
+         compact widths it becomes the single scrollable panel that holds both
+         (HUD first, key second — see survey.css), opened by the toolbar's
+         `info` button. survey-zoom.js appends the HUD in here when it exists. -->
+    <div id="map-panel">
     <div id="map-legend" class="zc-panel">
       <div class="lg-row">
         <span class="lg-title">Exposure</span>
@@ -241,6 +271,7 @@
         <span class="lg" data-mk="uneval" title="No real/bogus branch ever looked at this detection. Not a rejection."><i></i>Not evaluated</span>
       </div>
     </div>
+    </div><!-- /#map-panel -->
     <div id="map-status">loading…</div>
   </main>
 
@@ -252,6 +283,30 @@
     <div id="exposure-meta"></div>
     <div id="exposure-list"></div>
   </aside>
+
+  <!-- ═════════ SHEET BAR — compact widths only.
+       On a phone or a tablet in portrait the two side panels become one bottom
+       sheet with these two tabs, so the map keeps the whole screen until the
+       reader asks for a list. Selecting an exposure on the map opens the
+       "Exposure" tab automatically — before this, #exposure-panel was simply
+       display:none below 1100px, so tapping a footprint did nothing visible.
+       Hidden at desktop widths, where both panels are docked. ═══════════════ -->
+  <div id="sheet-bar" role="tablist" aria-label="Result panels">
+    <!-- SHORT VIEWPORTS ONLY (phone held sideways). There, the page header is
+         lifted out of the flow and becomes a third sheet, because 67px of nav +
+         46px of honesty strip + 47px of header + 48px of sheet bar left a 390px
+         screen with 182px of map — LESS sky than portrait, which makes a liar of
+         the shared "turn your phone sideways for more room" hint. -->
+    <button class="sheet-tab short-only" type="button" role="tab" data-sheet="about" aria-selected="false">
+      <b>About</b><span>what this page is</span>
+    </button>
+    <button class="sheet-tab" type="button" role="tab" data-sheet="views" aria-selected="false">
+      <b>Across the survey</b><span>recoveries · candidates · verdicts</span>
+    </button>
+    <button class="sheet-tab" type="button" role="tab" data-sheet="exposure" aria-selected="false">
+      <b>Exposure</b><span id="sheet-exposure-sub">tap a field on the map</span>
+    </button>
+  </div>
 
 </div>
 
@@ -337,13 +392,135 @@
         try { if (a && a.view && a.view.requestRedraw) a.view.requestRedraw(); } catch (_) {}
       }
     }
+    /* The label carries its own prefix only where there is room for it. At
+       compact widths the toolbar has two more buttons and 370px to put them in,
+       so "render: smooth" becomes "smooth" rather than pushing "all sky" off
+       into a scroll the reader has to discover. */
+    function renderLabel() {
+      var mode = renderSmooth ? 'smooth' : 'pixels';
+      return compact() ? mode : 'render: ' + mode;
+    }
     if (renderBtn) {
       renderBtn.addEventListener('click', function () {
         renderSmooth = !renderSmooth;
-        renderBtn.textContent = 'render: ' + (renderSmooth ? 'smooth' : 'pixels');
+        renderBtn.textContent = renderLabel();
         applyRenderingMode();
       });
     }
+
+    /* ── compact mode ──────────────────────────────────────────────────────
+       ONE definition of "is this a phone-shaped view", matched to the 900px
+       breakpoint in survey.css. Read from a CSS custom property the stylesheet
+       sets, so the JS can never disagree with the layout: a mismatch would leave
+       the sheet open with no bar to close it. */
+    function compact() {
+      return getComputedStyle(document.documentElement)
+        .getPropertyValue('--svy-compact').trim() === '1';
+    }
+
+    /* ── measured chrome height ────────────────────────────────────────────
+       theme.css hardcodes --chrome-h as 67 + 32px, but site-mobile.css lets the
+       honesty strip WRAP on a phone (it is the one sentence that may not be
+       truncated), so it measures 46-62px there and the page's own header slid
+       up underneath it. Measure both fixed bars instead of trusting a constant. */
+    var navEl = document.getElementById('nav'), hbarEl = document.getElementById('hbar');
+    function measureChrome() {
+      var h = (navEl ? navEl.offsetHeight : 0) + (hbarEl ? hbarEl.offsetHeight : 0);
+      if (h > 0) root.style.setProperty('--svy-chrome', h + 'px');
+    }
+    measureChrome();
+    window.addEventListener('resize', measureChrome);
+    window.addEventListener('orientationchange', measureChrome);
+    if (window.ResizeObserver) {
+      var ro = new ResizeObserver(measureChrome);
+      if (navEl) ro.observe(navEl);
+      if (hbarEl) ro.observe(hbarEl);
+    }
+    document.addEventListener('noctis:theme', measureChrome);
+
+    /* ── the "about" disclosure ────────────────────────────────────────────
+       Closed by default at compact widths only; at desktop widths the CSS keeps
+       #header-more open regardless and the button is not rendered. */
+    var hToggle = document.getElementById('header-toggle');
+    if (hToggle) {
+      hToggle.addEventListener('click', function () {
+        var open = document.body.classList.toggle('hdr-open');
+        hToggle.setAttribute('aria-expanded', String(open));
+        measureChrome();
+      });
+    }
+
+    /* ── bottom sheet + map popovers ───────────────────────────────────────
+       These four surfaces (views sheet, exposure sheet, map key, imagery HUD)
+       are MUTUALLY EXCLUSIVE at compact widths, because the map is only ~600px
+       tall on a phone and two of them at once bury it. Opening any one closes
+       whatever else was open. */
+    var sheetBar = document.getElementById('sheet-bar');
+    function setSheet(name) {
+      if (name) setPop(null);
+      document.body.setAttribute('data-sheet', name || '');
+      if (sheetBar) {
+        sheetBar.querySelectorAll('.sheet-tab').forEach(function (b) {
+          b.setAttribute('aria-selected', String(b.getAttribute('data-sheet') === name));
+        });
+      }
+    }
+    function setPop(name) {
+      if (name) {
+        document.body.setAttribute('data-sheet', '');
+        if (sheetBar) sheetBar.querySelectorAll('.sheet-tab').forEach(function (b) {
+          b.setAttribute('aria-selected', 'false');
+        });
+      }
+      document.body.setAttribute('data-pop', name || '');
+      var i = document.getElementById('info-btn');
+      if (i) {
+        i.setAttribute('aria-expanded', String(name === 'info'));
+        i.classList.toggle('on', name === 'info');
+      }
+    }
+    window.__svyOpenSheet = setSheet;
+
+    if (sheetBar) {
+      sheetBar.querySelectorAll('.sheet-tab').forEach(function (b) {
+        b.addEventListener('click', function () {
+          var name = b.getAttribute('data-sheet');
+          // tapping the open tab collapses it, so the map can always be cleared
+          setSheet(document.body.getAttribute('data-sheet') === name ? null : name);
+        });
+      });
+    }
+    on('info-btn', function () { setPop(document.body.getAttribute('data-pop') === 'info' ? null : 'info'); });
+    window.addEventListener('keydown', function (e) {
+      if (e.key !== 'Escape') return;
+      if (document.body.getAttribute('data-pop')) setPop(null);
+      else if (document.body.getAttribute('data-sheet')) setSheet(null);
+    });
+
+    /* A footprint tap must SHOW its detections. On a desktop the exposure panel
+       is already docked; at compact widths it is the sheet, so open it. */
+    window.addEventListener('ztf:exposure-select', function (ev) {
+      var sub = document.getElementById('sheet-exposure-sub');
+      var ex = ev.detail && ev.detail.exposure;
+      if (sub && ex) {
+        var t = ex.truncated || {};
+        sub.textContent = (ex.key || '') + (t.total ? ' · ' + t.total.toLocaleString() + ' detections' : '');
+      }
+      if (compact()) setSheet('exposure');
+    });
+
+    // A cross-survey row flew the map somewhere; get the sheet out of the way so
+    // the reader can see where it landed.
+    window.addEventListener('ztf:detection-click', function () {
+      if (compact()) setSheet(null);
+    });
+
+    // Coming back to a wide window must not leave a compact-only state stuck on.
+    window.addEventListener('resize', function () {
+      if (!compact()) { setSheet(null); setPop(null); }
+      if (renderBtn) renderBtn.textContent = renderLabel();
+    });
+    if (renderBtn) renderBtn.textContent = renderLabel();
   })();
 </script>
 
@@ -357,5 +534,6 @@
 <script src="survey-detail.js" charset="utf-8"></script>
 <script src="survey-zoom.js" charset="utf-8"></script>
 <script src="../site-audio.js" defer></script>
+<script src="../site-rotate.js" defer></script>
 </body>
 </html>

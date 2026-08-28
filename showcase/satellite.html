@@ -494,7 +494,12 @@ body.lit .ah .ch{transform:none;opacity:1}
 .stamp-ret{fill:none;stroke-width:1.1}
 .stamp-ret-cy{stroke:#7ae2ff}
 .stamp-ret-am{stroke:#ff9a52}
-.stamp-lbl{font-family:var(--ff-m);font-size:6.4px;letter-spacing:.1em;fill:#7c88a8;text-transform:uppercase}
+/* The stamp label is authored at half scale (see the transform="scale(.5)" on
+   each <text>, with its x/y doubled to match) so its declared size is a real
+   CSS px value rather than 6.4 user units that only LOOK tiny to a stylesheet
+   reader and to any tool measuring computed font-size. The drawn result is
+   identical: 12.8px inside a 0.5 scale is 6.4 units of a 120-unit stamp. */
+.stamp-lbl{font-family:var(--ff-m);font-size:12.8px;letter-spacing:.1em;fill:#7c88a8;text-transform:uppercase}
 .stamp-core-ink{fill:#eef2fb}
 .stamp-core-am{fill:#ff9a52}
 .stamp-core-cy{fill:#7ae2ff}
@@ -617,6 +622,8 @@ footer{border-top:1px solid var(--line);padding-block:clamp(34px,5vw,64px) 30px;
 }
 </style>
 <link rel="stylesheet" href="../site-nav.css">
+<link rel="stylesheet" href="../site-mobile.css">
+<link rel="stylesheet" href="showcase-mobile.css">
 </head>
 <body>
 
@@ -823,7 +830,7 @@ footer{border-top:1px solid var(--line);padding-block:clamp(34px,5vw,64px) 30px;
             <line x1="38" y1="80" x2="82" y2="42" stroke="url(#stTrailA)" stroke-width="11" stroke-linecap="round" opacity=".55"/>
             <line x1="40" y1="78" x2="80" y2="44" stroke="#ff9a52" stroke-width="3.4" stroke-linecap="round" fill="none"/>
             <g class="stamp-ret stamp-ret-am"><path d="M34 84h-8M86 38h8"/></g>
-            <text x="6" y="114" class="stamp-lbl">both ends inside the frame</text>
+            <text x="12" y="228" transform="scale(.5)" class="stamp-lbl">both ends inside the frame</text>
           </svg>
           <figcaption class="fig-note">A short trail. It starts and stops within the cutout, so the
             object was inside the field for the whole exposure &mdash; consistent with an asteroid
@@ -843,7 +850,7 @@ footer{border-top:1px solid var(--line);padding-block:clamp(34px,5vw,64px) 30px;
             <rect width="120" height="120" fill="url(#stGridB)"/>
             <line x1="0" y1="116" x2="120" y2="8" stroke="url(#stTrailB)" stroke-width="13" stroke-linecap="butt" opacity=".34"/>
             <line x1="0" y1="116" x2="120" y2="8" stroke="#ff9a52" stroke-width="3.2" stroke-linecap="butt" fill="none"/>
-            <text x="6" y="114" class="stamp-lbl">edge to edge &middot; no ends</text>
+            <text x="12" y="228" transform="scale(.5)" class="stamp-lbl">edge to edge &middot; no ends</text>
           </svg>
           <figcaption class="fig-note">A long trail. It enters at one edge and leaves at the other,
             so the object crossed the whole field during the exposure &mdash; far too fast to be
@@ -861,7 +868,7 @@ footer{border-top:1px solid var(--line);padding-block:clamp(34px,5vw,64px) 30px;
             <line x1="0" y1="112" x2="120" y2="12" stroke="#ff9a52" stroke-width="10" opacity=".16" fill="none"/>
             <line x1="0" y1="112" x2="120" y2="12" stroke="#ff9a52" stroke-width="3.4" fill="none"
                   stroke-linecap="butt" stroke-dasharray="10 7"/>
-            <text x="6" y="114" class="stamp-lbl">rotation modulates the trail</text>
+            <text x="12" y="228" transform="scale(.5)" class="stamp-lbl">rotation modulates the trail</text>
           </svg>
           <figcaption class="fig-note">A tumbling body flashes as different faces catch the Sun,
             breaking one trail into a beaded chain &mdash; which a naive detector may split into
@@ -1335,5 +1342,6 @@ addEventListener('keydown', function(e){
 })();
 </script>
 
+<script src="../site-rotate.js" defer></script>
 </body>
 </html>

@@ -141,11 +141,83 @@ body.cd-open #status { left: 330px; transition: left .18s ease; }
   font-size: 10px; line-height: 1.5; color: var(--ink-3);
 }
 
-@media (max-width: 560px) {
-  /* Full width, but starting BELOW the toolbar: at 390px the toolbar sits at
-     y 111..153, and a panel pinned to --chrome-h covered it completely — including
-     the button that opens and closes this list. */
-  #cd-panel { width: 100vw; max-width: 100vw; top: calc(var(--chrome-h, 99px) + 54px); }
+/* ═══════════════════════════════════════════════════════════════════════
+   TOUCH-SIZED SCREENS
+   ─────────────────────────────────────────────────────────────────────────
+   A 316px slide-over on a 390px phone is not a sidebar, it is the whole
+   screen: measured on a real 390x844 emulation, the panel covered the nav,
+   the honesty strip, the toolbar and 100% of the sky — the one thing this
+   page exists to show. Below 700px it becomes a BOTTOM SHEET instead, so the
+   sky stays visible above the list and the reader can see the frame a row is
+   describing while they scroll it.
+   ═══════════════════════════════════════════════════════════════════════ */
+@media (max-width: 1024px) {
+  /* Label floor, matching ../site-mobile.css's 11.5px for the site's
+     uppercase-mono idiom. `.realness` itself is defined in detail-drawer.css
+     (shared with the drawer and the survey page), so it is raised only
+     INSIDE this panel. */
+  .cd-title, .cd-title span, .cd-f, .cd-tally, .cd-more, .cd-foot,
+  #cd-panel .realness { font-size: 11.5px; letter-spacing: .08em; }
+  .cd-sub { font-size: 12px; }
+  .cd-line { font-size: 12.5px; }
+  /* A 20px checkbox is unhittable. Giving its LABEL the 44px height is what
+     fixes it: a tap anywhere in the label still toggles the box, and adjacent
+     filters keep separate, non-overlapping hit areas. */
+  /* A 20px checkbox is unhittable. Giving its LABEL the 44px box is what
+     fixes it — a tap anywhere in the label still toggles the box — but the
+     label only extends to the RIGHT of the checkbox, so a thumb landing just
+     left of the tick still missed. The negative margin buys that side back
+     without moving anything on screen. */
+  .cd-f { min-height: 44px; padding: 0 14px; margin: 0 -14px; }
+  .cd-filters { gap: 0 14px; }
+  .cd-more { min-height: 44px; }
+  .cd-thumb { width: 54px; height: 54px; }
+  .cd-thumb img { height: 54px; }
+}
+
+/* ── the rotate-hint lift, corrected for this panel ──────────────────────
+   ../site-mobile.css lifts bottom-anchored tool chrome 104px while the "turn
+   your phone sideways" hint is on screen, and lists #cd-panel among them.
+   That is right for the bottom sheet below, and WRONG for the left slide-over
+   this panel still is on a tablet: measured at 768px the open drawer was
+   dragged from y=129 to y=25, straight under the nav and the honesty strip.
+   Restate both of its resting transforms so the lift can only ever move the
+   sheet. (Injected after site-mobile.css, same specificity, so this wins.) */
+body.rotate-hint-on #cd-panel { transform: translateX(-102%); }
+body.rotate-hint-on #cd-panel.open { transform: none; }
+
+@media (max-width: 700px) {
+  #cd-panel {
+    top: auto; left: 0; right: 0; bottom: 0;
+    width: 100%; max-width: 100%;
+    height: min(54vh, 440px);
+    border-right: 0;
+    border-top: 1px solid var(--line);
+    border-radius: 12px 12px 0 0;
+    transform: translateY(102%);
+  }
+  #cd-panel.open { transform: none; }
+  /* Nothing is beside the sheet any more, so the picker and the status line
+     stay where they are. */
   body.cd-open #ztf-hips-picker,
   body.cd-open #status { left: 14px; }
+  /* ../site-mobile.css lifts bottom-anchored chrome 104px while the "turn
+     your phone sideways" hint is on screen. That rule assumes a panel whose
+     resting transform is `none`; here it would drag the CLOSED sheet up into
+     view. Restate both states so the hint can only ever move an OPEN sheet. */
+  body.rotate-hint-on #cd-panel { transform: translateY(102%); }
+  body.rotate-hint-on #cd-panel.open { transform: none; }
+  /* ...and give the open sheet room to scroll its last row clear of the hint
+     rather than lifting the whole sheet off the bottom edge. */
+  body.rotate-hint-on #cd-panel.open .cd-list { padding-bottom: 104px; }
+}
+
+/* A phone in LANDSCAPE (844x390) is wider than the bottom-sheet query, and
+   should be: there the left slide-over is the right shape — it keeps the sky's
+   full HEIGHT, which is the scarce axis, and still leaves ~500px of frame. It
+   only needs to not run past the bottom of a 390px-tall screen. */
+@media (max-height: 560px) and (min-width: 701px) {
+  #cd-panel { width: 300px; }
+  .cd-head { padding-top: 8px; padding-bottom: 6px; }
+  .cd-filters { padding-top: 5px; padding-bottom: 4px; }
 }

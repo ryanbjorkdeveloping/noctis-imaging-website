@@ -24,13 +24,28 @@
 
 * { box-sizing: border-box; }
 
-html { height: 100%; }
+html {
+  height: 100%;
+  /* ONE definition of "is this a phone-shaped view". The chrome boot script in
+     survey.html reads this property rather than re-testing innerWidth, so the
+     JS state machine and the layout can never disagree — a mismatch would leave
+     the bottom sheet open with no bar rendered to close it again. */
+  --svy-compact: 0;
+  --sheet-bar-h: calc(54px + var(--sa-b, 0px));
+}
 /* Column flex rather than `height: calc(100vh - <magic numbers>)`: the header's
    tagline wraps to a different number of lines at every width, so any hardcoded
    header height is wrong somewhere. nav / #hbar / #fileGate / #svy-drawer are all
    position:fixed and out of flow; body's padding-top clears the fixed chrome. */
+/* padding-top is the MEASURED chrome height, not theme.css's --chrome-h
+   constant (67 + 32px). site-mobile.css deliberately lets the honesty strip wrap
+   on a phone — it is the one sentence on this page that may not be truncated —
+   so it renders 46-62px tall there and this page's own header slid up
+   underneath it. survey.html measures both fixed bars and publishes
+   --svy-chrome; the constant stays as the fallback. */
 body {
-  margin: 0; padding: var(--chrome-h) 0 0; height: 100vh;
+  margin: 0; padding: var(--svy-chrome, var(--chrome-h)) 0 0; height: 100vh;
+  height: 100dvh;                         /* phone URL bar: dvh where supported */
   display: flex; flex-direction: column;
   background: var(--bg); color: var(--ink);
   font: 14px/1.5 var(--ff-d);
@@ -46,10 +61,27 @@ body {
   border-bottom: 1px solid var(--line-2);
   background: var(--bg-2);
 }
+#header-bar { display: flex; align-items: center; gap: 12px; }
 #header h1 {
   margin: 0 0 3px; font-size: 17px; line-height: 1.15; letter-spacing: -.015em;
-  font-variation-settings: 'wght' 600, 'wdth' 96; color: var(--ink);
+  font-variation-settings: 'wght' 600, 'wdth' 96; color: var(--ink); flex: 1 1 auto;
 }
+/* The "about" disclosure exists only at compact widths (see the compact block);
+   at desktop widths #header-more is always open and this button is not drawn. */
+#header-toggle {
+  display: none; align-items: center; gap: 6px; flex: 0 0 auto;
+  padding: 0 10px; min-height: 44px;
+  background: color-mix(in srgb, var(--ink) 4%, transparent);
+  border: 1px solid var(--line-2); border-radius: 3px; cursor: pointer;
+  font-family: var(--ff-m); font-size: 11.5px; letter-spacing: .12em;
+  text-transform: uppercase; color: var(--ink-2);
+}
+#header-toggle svg {
+  width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2;
+  transition: transform .2s var(--e-out);
+}
+body.hdr-open #header-toggle { color: var(--am); border-color: color-mix(in srgb, var(--am) 50%, var(--line)); }
+body.hdr-open #header-toggle svg { transform: rotate(180deg); }
 #tagline { margin: 0; font-size: 12.5px; color: var(--ink-2); max-width: 92ch; line-height: 1.5; }
 #tagline strong { color: var(--am); font-weight: 400; }
 
@@ -78,6 +110,20 @@ body {
 }
 #views-panel { border-right: 1px solid var(--line-2); }
 #exposure-panel { border-left: 1px solid var(--line-2); }
+
+/* The compact-width sheet bar. Not rendered at desktop widths, where both
+   panels are docked either side of the map. */
+#sheet-bar { display: none; }
+.compact-only { display: none; }
+/* Only for viewports too SHORT to spend a row on the page header — see the
+   short-viewport block at the foot of this file. */
+.short-only { display: none; }
+
+/* #map-panel groups the map key and survey-zoom.js's imagery HUD so a phone can
+   show them as ONE surface. `display:contents` removes its own box, so at these
+   widths each child still positions against #map-wrap and keeps the corner it
+   has always had. */
+#map-panel { display: contents; }
 #views-panel h2, #exposure-panel h2 {
   margin: 0 0 4px; font-family: var(--ff-m);
   font-size: 10px; text-transform: uppercase; letter-spacing: .22em;
@@ -266,27 +312,304 @@ body {
 .hud-ctl label { display: flex; align-items: center; gap: 6px; cursor: pointer; color: var(--ink-2); }
 .hud-ctl input { margin: 0; accent-color: var(--am); }
 
+/* ═══════════════════════════════════════════════════════════════════════════
+   TABLET LANDSCAPE / SMALL LAPTOP — 901px to 1100px
+   ---------------------------------------------------------------------------
+   Both panels stay DOCKED, just narrower. The previous rule hid #exposure-panel
+   outright below 1100px, which meant that on an iPad in landscape a reader could
+   tap a footprint and nothing visible happened at all — the exposure's
+   detections were fetched, dispatched and rendered into a display:none column.
+   At 1024px, 230 + 270 of panel still leaves 524px of map.
+   ═══════════════════════════════════════════════════════════════════════════ */
 @media (max-width: 1100px) {
-  #layout { grid-template-columns: 250px minmax(0, 1fr); }
-  #exposure-panel { display: none; }
-}
-@media (max-width: 760px) {
-  /* Stack rather than hide: "Across the survey" is the only way into the
-     cross-exposure views, so dropping it would remove real function. */
-  #layout { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 34%) minmax(0, 1fr); }
-  #views-panel { border-right: 0; border-bottom: 1px solid var(--line-2); }
-  #map-legend { max-width: calc(100% - 20px); bottom: 10px; }
-  #svy-cell-hud { max-height: 40%; }
+  #layout { grid-template-columns: 230px minmax(0, 1fr) 270px; }
+  #views-panel, #exposure-panel { padding: 12px 11px; }
 
-  /* The intro costs 220px of a 780px screen if left alone, and the map is the
-     page. Nothing is hidden: the tagline just sets tighter and the summary
-     chips scroll sideways in one row instead of wrapping to three. */
-  #header { padding: 8px var(--gut) 7px; }
-  #tagline { font-size: 11.5px; line-height: 1.45; }
-  #summary-chips {
+  /* Aladin Lite draws its own location bar, projection select and stack button
+     at 28-36px. They are third-party markup but they are still controls a
+     finger has to hit, and site-mobile.css only reaches them below 860px. */
+  #survey-map .aladin-btn,
+  #survey-map .aladin-input,
+  #survey-map .aladin-input-select,
+  #survey-map .aladin-stack-control,
+  #survey-map .aladin-projection-control { min-width: 44px; min-height: 44px; }
+  #survey-map .aladin-input-text { padding-block: 0; }
+
+  /* The shared chrome's label idiom renders at 8-10.5px, which site-mobile.css
+     floors only below 860px — a tablet in landscape is 1024px wide and got the
+     desktop sizes on a touch screen held at arm's length. Scoped to this page's
+     own body so nothing here reaches the other pages that share the chrome. */
+  body .nav .backhome span,
+  body .nav .tab span,
+  body #hbar .tag,
+  body #hbar p,
+  body #hbar p strong { font-size: 11.5px; letter-spacing: .1em; }
+  body .nav .brand-txt small { font-size: 11.5px; letter-spacing: .08em; }
+  #viewer-controls .zc-btn { font-size: 11.5px; }
+
+  /* 1100px down is a TOUCH tablet, not a small laptop with a mouse: every
+     control here has to clear 44px, not just the ones below the 860px line
+     site-mobile.css draws. */
+  #viewer-controls .zc-btn { height: 44px; min-height: 44px; }
+  #viewer-controls .zc-btn-sq { width: 44px; min-width: 44px; font-size: 18px; }
+  .vtab { min-height: 44px; }
+  .row { min-height: 44px; }
+  .hud-ctl { gap: 0; }
+  .hud-ctl label { min-height: 44px; }
+  .hud-ctl input { width: 20px; height: 20px; min-width: 20px; min-height: 20px; }
+
+  /* Seven tabs at 44px wrap to five rows inside a 230px column — a third of the
+     panel spent before the first result. One scrolling row instead. */
+  #view-tabs {
     flex-wrap: nowrap; overflow-x: auto; padding-bottom: 2px;
+    scrollbar-width: none; -ms-overflow-style: none;
+  }
+  #view-tabs::-webkit-scrollbar { display: none; }
+  .vtab { flex: 0 0 auto; }
+
+  /* This page's OWN uppercase-mono label idiom draws at 9-10.5px. Same floor
+     site-mobile.css applies to the shared chrome, extended up to tablet
+     landscape and to the selectors that are local to the survey browser. A
+     legend key and an honesty badge must never be the least readable things on
+     a touch screen — they are the two that carry the meaning. */
+  .chip, .vtab, .cat, .lg-title, .realness, .tally, .row-id,
+  #views-panel h2, #exposure-panel h2, #map-status,
+  .hud-open, .svy-sec, .chan, .chan-note, #svy-fig .chan i {
+    font-size: 11.5px; letter-spacing: .1em;
+  }
+  .chan-note { letter-spacing: 0; }
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   COMPACT — phone portrait, phone landscape, tablet portrait (<= 900px)
+   ---------------------------------------------------------------------------
+   The map is the product and it was getting the bottom ~40% of the screen. Here
+   it gets everything: the intro collapses to one line behind an "about"
+   disclosure, and the two side panels become ONE bottom sheet with two tabs.
+   Only one overlay — sheet, map key, or imagery HUD — may be open at a time;
+   survey.html's boot script enforces that, this file draws it.
+   ═══════════════════════════════════════════════════════════════════════════ */
+@media (max-width: 900px) {
+  html { --svy-compact: 1; }
+  .compact-only { display: inline-flex; }
+
+  /* ── header: one line, the rest behind a disclosure ─────────────────── */
+  #header { padding: 0 var(--gut); }
+  #header-bar { min-height: 46px; }
+  #header h1 { font-size: 14px; margin: 0; }
+  #header-toggle { display: inline-flex; }
+  #header-more { display: none; padding: 2px 0 9px; }
+  body.hdr-open #header-more { display: block; }
+  #tagline { font-size: 12px; line-height: 1.5; max-width: none; }
+  #summary-chips {
+    flex-wrap: nowrap; overflow-x: auto; padding-bottom: 3px;
     scrollbar-width: none; -ms-overflow-style: none;
   }
   #summary-chips::-webkit-scrollbar { display: none; }
   .chip { flex: 0 0 auto; }
+
+  /* ── the map takes the whole remaining screen ───────────────────────── */
+  #layout { display: block; position: relative; }
+  #map-wrap { position: absolute; inset: 0 0 var(--sheet-bar-h) 0; }
+
+  /* ── the sheet bar ──────────────────────────────────────────────────── */
+  #sheet-bar {
+    display: flex; position: absolute; left: 0; right: 0; bottom: 0; z-index: 45;
+    height: var(--sheet-bar-h);
+    padding: 0 max(6px, var(--sa-l)) var(--sa-b, 0px) max(6px, var(--sa-r));
+    gap: 6px; background: var(--bg-2); border-top: 1px solid var(--line);
+  }
+  .sheet-tab {
+    flex: 1 1 0; min-width: 0; min-height: 44px; cursor: pointer;
+    display: flex; flex-direction: column; justify-content: center; gap: 1px;
+    padding: 0 24px 0 10px; text-align: left;   /* right pad clears the chevron */
+    background: none; border: 0; border-top: 2px solid transparent;
+    color: var(--ink-2); position: relative;
+  }
+  .sheet-tab b {
+    font-family: var(--ff-m); font-size: 11.5px; letter-spacing: .12em;
+    text-transform: uppercase; font-weight: 400; color: var(--ink);
+  }
+  .sheet-tab span {
+    font-size: 11px; color: var(--ink-3);
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  /* a chevron that points the way the tap will move the sheet */
+  .sheet-tab::after {
+    content: ""; position: absolute; right: 8px; top: 50%;
+    width: 7px; height: 7px; margin-top: -5px;
+    border-right: 1.5px solid var(--ink-3); border-bottom: 1.5px solid var(--ink-3);
+    transform: rotate(-135deg); transition: transform .2s var(--e-out);
+  }
+  .sheet-tab[aria-selected="true"] {
+    border-top-color: var(--am);
+    background: color-mix(in srgb, var(--am) 10%, transparent);
+  }
+  .sheet-tab[aria-selected="true"] b { color: var(--am); }
+  .sheet-tab[aria-selected="true"]::after { transform: rotate(45deg); margin-top: -3px; }
+
+  /* ── the sheet itself ───────────────────────────────────────────────── */
+  #views-panel, #exposure-panel {
+    display: none; position: absolute; left: 0; right: 0;
+    bottom: var(--sheet-bar-h); top: auto; z-index: 44;
+    height: min(58vh, 440px);
+    padding: 12px var(--gut) 16px;
+    border: 0; border-top: 1px solid var(--line);
+    background: var(--bg-2);
+    box-shadow: 0 -20px 44px rgba(0, 0, 0, .5);
+    -webkit-overflow-scrolling: touch;
+  }
+  body[data-sheet="views"] #views-panel { display: block; }
+  body[data-sheet="exposure"] #exposure-panel { display: block; }
+  /* the sheet bar already names the panel — the h2 would just repeat it */
+  #views-panel h2, #exposure-panel h2 { display: none; }
+
+  /* One scrolling row rather than three wrapped ones: seven 44px tabs stacked
+     three deep ate a third of the sheet before any result was visible. */
+  #view-tabs {
+    flex-wrap: nowrap; overflow-x: auto; margin: 0 calc(var(--gut) * -1) 10px;
+    padding: 0 var(--gut) 2px;
+    scrollbar-width: none; -ms-overflow-style: none;
+  }
+  #view-tabs::-webkit-scrollbar { display: none; }
+  .vtab { flex: 0 0 auto; min-height: 44px; font-size: 11.5px; letter-spacing: .1em; }
+
+  /* Rows are the main tap target in the sheet. */
+  .row { padding: 9px 10px; margin-bottom: 6px; min-height: 44px; }
+
+  /* ── map chrome: one toolbar, one panel ─────────────────────────────── */
+  /* left:56px clears Aladin's own layer-stack button, which anchors to the
+     map's top-left and is the only Aladin control kept at these widths.
+     NOT `justify-content:flex-end` on this scrollable row: overflow past a
+     flex-end container extends BEFORE the scroll origin, so the leftmost
+     button becomes permanently unreachable. Measured — the zoom-out button was
+     simply gone at 390px. Anchoring the box to the right instead makes it
+     shrink-to-fit when the buttons fit and scroll from the left when they
+     do not, which keeps every one of them reachable. */
+  #viewer-controls {
+    top: 8px; right: 8px; left: auto;
+    max-width: calc(100% - 64px);
+    justify-content: flex-start;
+  }
+  #viewer-controls .zc-btn { height: 44px; min-height: 44px; font-size: 11.5px; }
+  #viewer-controls .zc-btn-sq { width: 44px; min-width: 44px; font-size: 18px; }
+  #viewer-controls .zc-sep { display: none; }
+  #map-status {
+    top: 60px; right: 8px; left: auto; font-size: 11.5px;
+    max-width: calc(100% - 64px);
+  }
+
+  /* ONE panel, not two floating cards: the imagery HUD (state, fields in view,
+     marker filters) above the map key, in a single scrollable surface behind
+     the toolbar's `info` button. */
+  #map-panel {
+    display: none;
+    position: absolute; left: 8px; right: 8px; bottom: 8px; top: auto;
+    z-index: 30; max-height: min(56vh, 380px); overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+    flex-direction: column;
+    background: var(--card-2); border: 1px solid var(--line); border-radius: 3px;
+    box-shadow: var(--shadow);
+    backdrop-filter: blur(14px) saturate(1.25); -webkit-backdrop-filter: blur(14px) saturate(1.25);
+  }
+  body[data-pop="info"] #map-panel { display: flex; }
+  /* the two former surfaces become plain sections of it */
+  #map-panel > #map-legend, #map-panel > #svy-cell-hud {
+    position: static; width: auto; max-width: none; max-height: none;
+    border: 0; border-radius: 0; box-shadow: none; background: none;
+    backdrop-filter: none; -webkit-backdrop-filter: none; overflow: visible;
+  }
+  #map-panel > #svy-cell-hud { order: 0; padding: 11px 12px 4px; }
+  #map-panel > #map-legend {
+    order: 1; padding: 10px 12px 12px; gap: 8px; font-size: 12px;
+    border-top: 1px solid var(--line-2);
+  }
+  .lg-title { font-size: 11.5px; letter-spacing: .14em; min-width: 0; width: 100%; }
+  .lg-row { gap: 8px 14px; }
+  .lg { min-height: 26px; }
+  /* checkbox rows in the HUD: the label is what a finger actually lands on */
+  .hud-ctl { gap: 0; }
+  .hud-ctl label { min-height: 44px; font-size: 12px; }
+
+  /* ── Aladin's own chrome, thinned so the top row can hold ONE toolbar ────
+     Measured at 390px: Aladin draws a coordinate/search bar (210x36) and a
+     coordinate-frame select at the top-left and a fullscreen button at the
+     top-right, all of which landed under our own controls. What survives is the
+     layer-stack button (top-left, below the toolbar) and the field-of-view
+     scale bar (bottom-left), which nothing else duplicates.
+       · .aladin-location  — un-hittable third-party chrome, and focusing its
+         sub-16px text input makes iOS zoom the whole page in. This map is
+         navigated by tapping footprints, not by typing coordinates.
+       · .aladin-cooFrame  — an ICRS/galactic frame switch for the grid labels.
+         A specialist control; the map is labelled ICRS and says so.
+       · .aladin-fullScreen-control — it takes the MAP element fullscreen, which
+         would remove the fixed honesty strip from the screen. That strip is the
+         one thing on this page that is not allowed to disappear. */
+  #survey-map .aladin-location,
+  #survey-map .aladin-input-select.aladin-cooFrame,
+  #survey-map .aladin-fullScreen-control { display: none !important; }
+  /* Aladin's field-of-view widget carries its own zoom pair, drawn white and
+     28px square. The READOUT beside them is worth keeping — it is what "zoom in
+     past 1.8 degrees" is measured against — but the buttons duplicate the
+     toolbar's own 44px pair, so a thumb has two targets for one job and one of
+     them is too small to hit. */
+  #survey-map .aladin-fov .aladin-btn { display: none !important; }
+
+  /* site-rotate.js's landscape hint anchors 14px off the bottom of the VIEWPORT,
+     which on this page is the sheet bar — a toast that covers the only control
+     for opening the results is a trap, not a hint. site-mobile.css already steps
+     #map-legend out of the way for the seconds it is up; the sheet bar cannot
+     move (it is the page's own navigation), so the hint sits above it instead.
+     Higher specificity than the shared rule because survey.css loads first. */
+  body[data-rotate-hint] .rotate-hint {
+    bottom: calc(var(--sheet-bar-h) + 12px);
+  }
+  /* ...and with the hint lifted, the key no longer needs to dodge it. It is a
+     static child of #map-panel here, so the shared translate would have shoved
+     it around INSIDE the panel rather than out of the hint's way. */
+  body.rotate-hint-on #map-panel > #map-legend { transform: none; }
+}
+
+/* ── phone LANDSCAPE and other short viewports ─────────────────────────────
+   A 58vh bottom sheet on a 390px-tall screen leaves 160px of map. Sideways, the
+   free space is horizontal instead: the sheet becomes a right-hand panel and
+   half the map stays visible beside it — which is the whole reason the rotate
+   hint asks for this orientation. */
+@media (max-width: 900px) and (max-height: 560px) {
+  html { --sheet-bar-h: calc(48px + var(--sa-b, 0px)); }
+
+  /* The page header leaves the flow and becomes the third sheet. 47px of a
+     390px-tall screen is 12% of everything, spent on a title the nav already
+     carries; the tagline behind it is still one tap away, on the same bar as
+     the other two panels. */
+  #header {
+    display: none; position: fixed; left: 0; right: 0;
+    bottom: var(--sheet-bar-h); top: auto; z-index: 44;
+    max-height: calc(100dvh - var(--svy-chrome, 120px) - var(--sheet-bar-h) - 8px);
+    overflow-y: auto; padding: 12px var(--gut) 16px;
+    background: var(--bg-2); border-top: 1px solid var(--line);
+    box-shadow: 0 -20px 44px rgba(0, 0, 0, .5);
+  }
+  body[data-sheet="about"] #header { display: block; }
+  body[data-sheet="about"] #header-more { display: block; }
+  #header-bar { display: none; }
+  .short-only { display: flex; }
+
+  #views-panel, #exposure-panel {
+    top: 0; bottom: var(--sheet-bar-h); height: auto;
+    left: auto; width: min(58%, 360px);
+    border-top: 0; border-left: 1px solid var(--line);
+    box-shadow: -20px 0 44px rgba(0, 0, 0, .5);
+  }
+  #map-panel { max-height: calc(100% - 16px); }
+  .sheet-tab span { display: none; }
+  .sheet-tab { padding-right: 20px; }
+}
+
+/* ── small phones ─────────────────────────────────────────────────────────── */
+@media (max-width: 430px) {
+  #header h1 { font-size: 13px; }
+  /* "render:" is dropped in JS at these widths; this keeps the row from
+     scrolling for the sake of a few pixels of letter-spacing. */
+  #viewer-controls .zc-btn { padding: 0 9px; letter-spacing: .06em; }
 }

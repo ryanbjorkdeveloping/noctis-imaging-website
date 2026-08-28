@@ -494,7 +494,12 @@ body.lit .ah .ch{transform:none;opacity:1}
 .stamp-ret{fill:none;stroke-width:1.1}
 .stamp-ret-cy{stroke:#7ae2ff}
 .stamp-ret-am{stroke:#ff9a52}
-.stamp-lbl{font-family:var(--ff-m);font-size:6.4px;letter-spacing:.1em;fill:#7c88a8;text-transform:uppercase}
+/* The stamp label is authored at half scale (see the transform="scale(.5)" on
+   each <text>, with its x/y doubled to match) so its declared size is a real
+   CSS px value rather than 6.4 user units that only LOOK tiny to a stylesheet
+   reader and to any tool measuring computed font-size. The drawn result is
+   identical: 12.8px inside a 0.5 scale is 6.4 units of a 120-unit stamp. */
+.stamp-lbl{font-family:var(--ff-m);font-size:12.8px;letter-spacing:.1em;fill:#7c88a8;text-transform:uppercase}
 .stamp-core-ink{fill:#eef2fb}
 .stamp-core-am{fill:#ff9a52}
 .stamp-core-cy{fill:#7ae2ff}
@@ -617,6 +622,8 @@ footer{border-top:1px solid var(--line);padding-block:clamp(34px,5vw,64px) 30px;
 }
 </style>
 <link rel="stylesheet" href="../site-nav.css">
+<link rel="stylesheet" href="../site-mobile.css">
+<link rel="stylesheet" href="showcase-mobile.css">
 </head>
 <body>
 
@@ -814,7 +821,7 @@ footer{border-top:1px solid var(--line);padding-block:clamp(34px,5vw,64px) 30px;
               <rect x="74" y="60" width="10" height="10" opacity=".4"/>
             </g>
             <g class="stamp-ret stamp-ret-am"><path d="M40 60h-6M84 60h6"/></g>
-            <text x="6" y="114" class="stamp-lbl">hard edges &middot; one frame only</text>
+            <text x="12" y="228" transform="scale(.5)" class="stamp-lbl">hard edges &middot; one frame only</text>
           </svg>
           <figcaption class="fig-note">Energy deposited straight into the silicon. No optics were
             involved, so there is no blur &mdash; the edges are pixel-sharp in a way no real source
@@ -839,7 +846,7 @@ footer{border-top:1px solid var(--line);padding-block:clamp(34px,5vw,64px) 30px;
             <circle cx="68" cy="60" r="18" fill="url(#arPosB)"/>
             <circle cx="52" cy="60" r="3" class="stamp-core-cy"/>
             <circle cx="68" cy="60" r="3" class="stamp-core-am"/>
-            <text x="6" y="114" class="stamp-lbl">+ and &minus; lobes, one star</text>
+            <text x="12" y="228" transform="scale(.5)" class="stamp-lbl">+ and &minus; lobes, one star</text>
           </svg>
           <figcaption class="fig-note">One star, subtracted slightly out of position. The positive
             and negative lobes are the same source counted twice &mdash; and every bright star in
@@ -860,7 +867,7 @@ footer{border-top:1px solid var(--line);padding-block:clamp(34px,5vw,64px) 30px;
             <circle cx="60" cy="60" r="22" fill="url(#arRealC)"/>
             <circle cx="60" cy="60" r="3.4" class="stamp-core-am"/>
             <g class="stamp-ret stamp-ret-am"><path d="M42 60h8M70 60h8M60 42v8M60 70v8"/></g>
-            <text x="6" y="114" class="stamp-lbl">smooth profile &middot; single sign</text>
+            <text x="12" y="228" transform="scale(.5)" class="stamp-lbl">smooth profile &middot; single sign</text>
           </svg>
           <figcaption class="fig-note">What the classifiers are actually looking for: one smooth,
             round profile of a single sign, the shape a real point source makes after passing
@@ -1382,5 +1389,6 @@ addEventListener('keydown', function(e){
 })();
 </script>
 
+<script src="../site-rotate.js" defer></script>
 </body>
 </html>

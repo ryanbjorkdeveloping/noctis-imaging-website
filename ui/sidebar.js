@@ -300,6 +300,7 @@
 
   function openSidebar() {
     if (!overlay) return;
+    try { window.dispatchEvent(new CustomEvent('ztf:ui-open', { detail: { id: 'sidebar' } })); } catch (e) {}
     overlay.classList.add('ztf-sidebar-is-open');
     overlay.style.pointerEvents = 'auto';
     state.open = true;
@@ -314,6 +315,14 @@
   }
   function toggleSidebar() { state.open ? closeSidebar() : openSidebar(); }
   window.__ztfSidebarOpen = function () { openSidebar(); };
+  // Small public handle so the page's mobile-chrome block can keep exactly one
+  // surface open at a time on a phone without reaching into this closure.
+  // Announcing the open (rather than being polled) is what lets the bottom
+  // sheets close themselves the moment this drawer slides in.
+  window.__ztfSidebar = {
+    open: openSidebar, close: closeSidebar, toggle: toggleSidebar,
+    isOpen: function () { return !!state.open; }
+  };
 
   function buildTrigger() {
     triggerBtn = el('button', 'ztf-sidebar-trigger');

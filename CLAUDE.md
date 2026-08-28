@@ -4512,6 +4512,106 @@ height 67 everywhere, `.ctrl` inside the viewport, sound left of theme, `aria-pr
 `MocServer` CORS/404 pair, confirmed by A/B against copies of `ui/index.html` and
 `ui/cell-aladin.html` with the change stripped out — identical output.
 
+---
+
+## Mobile / tablet optimization pass (WORKING — 2026-08-27, 110/115 page x device combinations clean)
+
+**What this is:** the whole front end — all 23 pages — made genuinely usable on phones and
+tablets, in both orientations, plus a "turn your phone sideways" prompt on the four full-bleed
+imaging tools. Built as a 4-agent orchestration over a shared foundation the main thread owns.
+
+### The measuring instrument came first
+`mobile_audit.py` (scratchpad) drives headless Chrome over CDP with REAL device emulation
+(`Emulation.setDeviceMetricsOverride` with `mobile:true` + touch + DPR — a narrow desktop WINDOW is
+NOT the same test, because the mobile flag changes how the viewport meta is honoured). Per page it
+measures horizontal overflow and names the culprit elements, hit-tests tap targets, finds sub-11px
+text WITH its ancestor path, detects overlapping fixed chrome, and screenshots. Device matrix:
+320/390/430 portrait, 844 landscape, 768/834 tablet portrait, 1024 tablet landscape, 1440 desktop
+control. **Baseline was 0/46 clean.**
+- **Two harness traps, both fixed, both worth remembering:** (1) full-screen `pointer-events:none`
+  decorative layers (`.scan`, `.overlay-fx`, the WebGL canvases) register as "overlapping the nav"
+  — filter them or 20 of 23 pages report phantom overlaps; (2) measuring a tap target's
+  `getBoundingClientRect` is WRONG when the fix is an `::after` hit-area overlay — probe the corners
+  of the ideal 44px box with `elementFromPoint` instead, or a correct fix reads as still-broken.
+- `maxTouchPoints:0` is rejected by CDP (`must be between 1 and 16`) — pass 1 when disabling touch.
+
+### `site-mobile.css` + `site-rotate.js` (NEW, root) — the shared foundation
+Linked LAST on all 23 pages (right after `site-nav.css`), so they override every page's inline
+`<style>`, `theme.css`, `cells.css`, `survey.css` and `guide.css` on equal specificity WITHOUT
+editing any of them. This alone took 0/23 -> 10/23 clean on phone.
+1. **Label type floor.** The design's uppercase-mono label idiom renders at 8-10.5px. That is a
+   deliberate small-caps idiom, so the fix is a mobile-only FLOOR (>=11.5px, tracking eased so the
+   wider glyphs still fit), not a blanket rescale — body copy is untouched. The selector list was
+   built by MEASURING the rendered pages (nested bare `<span>`/`<b>`/`<dt>` inside a classed parent
+   never matched the parent's own selector), not by reading stylesheets.
+2. **Tap targets** to >=46px via an invisible `::after` overlay, so the HIT area grows and the DRAWN
+   size does not. The header pair and nav tabs are grown for real instead, because adjacent overlays
+   would overlap each other. Aladin Lite's own 28-30px controls are included — third-party markup is
+   still something a finger has to hit.
+3. **Safe area.** Every page already set `viewport-fit=cover` but **nothing had ever consumed
+   `env(safe-area-inset-*)`** — so fixed chrome ran under the notch, worst in LANDSCAPE, which is
+   the orientation the imagers now recommend. Inset on all four sides.
+4. **The `#hbar` honesty strip no longer truncates.** `theme.css` clipped it to one line with an
+   ellipsis; on a phone it rendered literally "NOT ..." — the honesty sentence is the one thing on
+   the page that may not be cut off. It now wraps and the bar grows.
+5. **`site-rotate.js`** — the rotate prompt, opt-in via `<body data-rotate-hint>` on `ui/index.html`,
+   `ui/survey.html`, `ui/cell-aladin.html`, `ui/cell-viewer.html` ONLY; reading pages are fine in
+   portrait and must never nag. Fires only on a coarse-pointer device in portrait <=900px, is
+   dismissible with the dismissal persisted, auto-hides on rotation, and sets `body.rotate-hint-on`
+   so bottom-anchored tool chrome steps up rather than being covered by it. Verified over 8
+   behaviour cases (portrait shows / rotate hides / return shows / dismiss / reload stays dismissed /
+   no-opt-in page never shows / narrow DESKTOP window never shows / tablet portrait shows).
+
+**LOAD-BEARING: the handheld query is `@media (max-width:860px), (hover:none) and (pointer:coarse)`.**
+A width-only breakpoint misses an iPad in LANDSCAPE (1024px wide) — measured: it fell back to 8-10px
+nav labels and 34px tabs. Keying on touch capability covers every phone and tablet at any width
+while a desktop mouse is untouched, and the 860px arm still covers a narrow desktop window.
+
+### `deploy/build.sh` — a production-only trap, closed
+Its root-asset copy was a hand-written list (`cp "$ROOT/site-nav.css" "$ROOT/site-audio.js"`). A new
+root file would therefore have **404'd in production while looking perfect locally**. Now globs
+`site-*.css`/`site-*.js`; verified `dist/` went 74 -> 76 files with both new assets present and
+referenced. Anything under `showcase/` ships already (`cp -R`).
+
+### The four page-specific tracks (parallel agents, disjoint file ownership, main tree)
+Worktrees were NOT used: `ui/data/` is 3.4 GB and each agent needs it to render. Disjoint ownership
+plus one shared server (port 8791) and one CDP port each (9401/9403/9405/9407) was the right trade.
+- **`ui/index.html` (difference viewer)** — the worst page: sky rendered as a postage stamp in a
+  black void, toolbar running off-screen, the HiPS picker expanded by default eating a third of the
+  screen, bottom chrome colliding. Now the sky fills the screen and the controls are one finger-sized
+  row (`- + PANELS DISPLAY RESET`) with everything else behind `PANELS`.
+- **`ui/survey.html`** — map was squeezed into the bottom ~40%; intro/stat chips/view tabs consumed
+  the top and the chips overflowed. Intro collapsed behind `ABOUT`, three bottom sheets, map now gets
+  ~75% of the screen.
+- **`showcase/` (16 pages)** — new `showcase/showcase-mobile.css`; hero, figures, SVG text, stat rows.
+- **`ui/cells|cell|guide|cell-aladin|cell-viewer`** — card grid, screenmap diagram, the per-cell
+  viewers' sidebar, epoch controls.
+
+### The defect that every metric passed and only a screenshot caught
+`showcase/index.html`'s hero title was **vertically clipped** ("NOCTIS" over a sliced "DET-") while
+the audit reported the page CLEAN — clipped-but-not-overflowing text trips no overflow, tiny-text or
+tap check. Cause: `.hero-h .ln` is the reveal MASK (`overflow:hidden`) and its children are
+`inline-block`, so each character contributes its full ~1.28em glyph box regardless of the tightened
+`line-height` — measured 43px of content inside a 33px mask. Fixed with `padding-bottom:.30em` on the
+mask. **Note the inverse trap too:** `scrollHeight > clientHeight` is a FALSE POSITIVE here, because
+all-caps text leaves empty descender space below the baseline — it still reported "clipped" after the
+fix was correct. The crop screenshot settled it. Measure to LOCATE, look to DECIDE.
+
+### Verification
+- **110/115 page x device combinations clean** (23 pages x 5 device profiles). The only 5 failures
+  are `ui/index.html`'s single pre-existing console error — the un-built `deep_{r,g}_tan.fits` colour
+  stacks, absent in this environment. **Zero layout defects anywhere**: no horizontal overflow, no
+  overlapping chrome, no sub-11px text, no undersized tap targets.
+- **Desktop regression control, A/B against a pristine `git archive HEAD` tree served in parallel:**
+  desktop defect profiles are IDENTICAL before and after on every page (survey 12tap/12tiny both,
+  index 12tap/12tiny/1err both, cells/guide/cell 1tap/12tiny both). The mobile rules do not leak into
+  desktop, and this also PROVES the remaining console error and the desktop label sizes are
+  pre-existing rather than introduced.
+
+**Run the audit:** `SITE_ROOT=$PWD .venv/bin/python <scratch>/mobile_audit.py --server-port 8791
+--cdp-port 9381 --devices phone-sm,phone,phone-land,tablet,tablet-land [--shots DIR] [--json OUT]`
+(serve with `./serve.sh`, or `python3 -m http.server 8791 --bind 127.0.0.1` from the repo root).
+
 ## What's Not Built Yet
 - YOLO inference script using `yolo11n.pt` (weights are present, no script yet)
 - **Cross-class score normalization** — the multi-class decision layer now exists

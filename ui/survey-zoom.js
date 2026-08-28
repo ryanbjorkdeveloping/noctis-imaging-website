@@ -127,7 +127,14 @@
       '<label><input type="checkbox" id="svy-hud-img"> load imagery when zoomed in</label>' +
       '<label><input type="checkbox" id="svy-hud-fp" checked> field outlines</label>' +
       "</div>";
-    var wrap = document.getElementById("map-wrap") || document.body;
+    /* #map-panel is `display:contents` at desktop widths, so mounting in there
+       leaves the HUD in its own bottom-right corner of the map exactly as
+       before. At compact widths that wrapper becomes ONE scrollable panel
+       holding the HUD and the map key together, behind the toolbar's `info`
+       button — a phone-sized map cannot carry two permanent corner surfaces.
+       Falls back to #map-wrap if the wrapper is ever removed. */
+    var wrap = document.getElementById("map-panel") ||
+               document.getElementById("map-wrap") || document.body;
     wrap.appendChild(hud);
     var imgBox = hud.querySelector("#svy-hud-img");
     imgBox.checked = enabled;

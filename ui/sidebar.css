@@ -58,6 +58,29 @@
   justify-content: center;
 }
 
+/* ── TOUCH / NARROW ────────────────────────────────────────────────────────
+   These live HERE rather than in index.html's mobile block because sidebar.js
+   injects this stylesheet into <head> at runtime, i.e. AFTER every stylesheet
+   the page links — so a same-specificity rule written over there would lose on
+   source order. (That is exactly how the 36px trigger survived the first pass.)
+   ────────────────────────────────────────────────────────────────────────── */
+@media (pointer: coarse) {
+  /* 36x36 is under the 44px a finger needs, and an ::after overlay would push
+     the hit area up into the honesty strip — so grow the button for real. */
+  .ztf-sidebar-trigger { width: 44px; height: 44px; font-size: 20px; }
+}
+@media (max-width: 900px) {
+  /* Start below the fixed nav + honesty strip. The honesty line is the one
+     thing on this page that may never be covered, and a full-height drawer
+     covered it. --chrome-h is measured live by index.html's mobile block. */
+  .ztf-sidebar-drawer {
+    top: var(--chrome-h, 99px);
+    height: calc(100vh - var(--chrome-h, 99px));
+    width: min(340px, 88vw);
+    max-width: none;
+  }
+}
+
 .ztf-sidebar-trigger:hover {
   background: color-mix(in srgb, var(--am) 18%, transparent);
   border-color: var(--am);

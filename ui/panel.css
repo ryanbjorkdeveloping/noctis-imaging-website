@@ -47,6 +47,23 @@
   transform: translateX(0);
 }
 
+/* ── TOUCH / NARROW ────────────────────────────────────────────────────────
+   panel.js injects this stylesheet at runtime, after everything the page
+   links, so these overrides have to live here to win on source order. */
+@media (max-width: 900px) {
+  /* Keep the fixed nav + honesty strip visible behind the drawer: on a phone
+     a full-height drawer hid the "NOT a discovery feed" line entirely. */
+  .ztf-panel-drawer {
+    top: var(--chrome-h, 99px);
+    height: calc(100vh - var(--chrome-h, 99px));
+    width: min(380px, 92vw);
+    max-width: none;
+  }
+  /* A 96px label column forced the longest keys to break mid-word
+     ("braai_stamp_s / ource"). There is width for 124px here. */
+  .ztf-panel-dl { grid-template-columns: 124px 1fr; }
+}
+
 /* Header row: honesty banner + close button. */
 .ztf-panel-banner-row {
   display: flex;

@@ -164,7 +164,7 @@ html[data-theme="plate"] .scan{opacity:.16;mix-blend-mode:multiply}
   display:grid;place-items:center;
   transition:opacity .9s var(--e-out),visibility .9s;
 }
-#pre.done{opacity:0;visibility:hidden}
+#pre.done{opacity:0;visibility:hidden;pointer-events:none}  /* the 0.9s fade still intercepted every tap over the header until visibility flipped at the END of the transition */
 .pre-in{display:grid;justify-items:center;gap:26px;width:min(420px,82vw)}
 .iris{width:118px;height:118px;overflow:visible}
 .iris .blade{fill:none;stroke:var(--cy);stroke-width:1.2;stroke-linecap:round}
@@ -754,6 +754,8 @@ footer{border-top:1px solid var(--line);padding-block:clamp(34px,5vw,64px) 30px;
 }
 </style>
 <link rel="stylesheet" href="../site-nav.css">
+<link rel="stylesheet" href="../site-mobile.css">
+<link rel="stylesheet" href="showcase-mobile.css">
 </head>
 <body>
 
@@ -2847,5 +2849,6 @@ addEventListener('keydown', e=>{
 
 })();
 </script>
+<script src="../site-rotate.js" defer></script>
 </body>
 </html>
