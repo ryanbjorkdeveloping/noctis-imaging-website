@@ -68,18 +68,136 @@
    is the budget at 390px before .ctrl is pushed off the right edge with
    no scrollbar — invisible and unclickable. Cells survives to 390px because
    it is one of the two destinations every page's closing CTA points at. */
+/* ── the ladder is ALL-OR-NOTHING ─────────────────────────────────────
+   This used to drop tabs one breakpoint at a time: guide at 980, overview
+   and tutorials at 760, the Objects group at 700. That kept the header from
+   overflowing but made NAVIGATION depend on screen width — a phone reader
+   was left with three tabs and no route at all to the six object explainers.
+
+   Now: above 980px every tab shows; at or below, they are all hidden and the
+   centred MENU button (site-menu.js) replaces them, opening a sheet with
+   every page on the site. Either you can reach everything from the tabs, or
+   you can reach everything from the menu. Nothing is silently dropped.
+
+   980 MUST equal MENU_MAX in site-menu.js — if they disagree you get two
+   navigations at once, or none. */
 @media (max-width:980px){
-  .nav-links .tab[data-nav="guide"]{display:none}
+  .nav-links{display:none}
+  /* .nav-links carried the ONLY margin-left:auto in the header — it is what
+     pinned the control pair to the right edge. Hiding it therefore let .ctrl
+     drift into the middle of the bar, straight into the centred menu button.
+     With .nav-links gone this is now the only auto margin, so it does not hit
+     the documented "two auto margins SPLIT the free space" trap. */
+  .ctrl{margin-left:auto}
 }
-@media (max-width:760px){
-  /* Overview goes here rather than earlier only because the brand mark on
-     the left already links home — it is the one tab with a duplicate. */
-  .nav-links .tab[data-nav="overview"],
-  .nav-links .tab[data-nav="tutorials"]{display:none}
-  .nav-links a{padding:7px 8px}
-}
-@media (max-width:700px){ .nav-links .tab-group{display:none} }
 @media (max-width:470px){ .brand-txt{display:none} }
+
+/* The standalone tools (survey, the two per-cell viewers) carry a back button
+   and a local link or two rather than a tab set. Those links are hidden here
+   too, and NOT because of space alone: .nav-links already carries
+   margin-left:auto, so leaving them visible alongside the .ctrl auto margin
+   put TWO auto margins in the bar — the documented trap — and the free space
+   split, parking "Sky cells" directly on top of the centred MENU button.
+   Nothing is lost: every one of those destinations is in the menu. The class
+   stays as a marker of which navs are local rather than the tab ladder. */
+@media (max-width:980px){ .nav-links.local-links{display:none} }
+
+/* ── the menu button ──────────────────────────────────────────────────
+   Absolutely centred rather than flexed into the row: the header's left
+   (brand) and right (control pair) are different widths on different pages,
+   so only true centring puts it in the same place on all of them. */
+.nav-menu-btn{
+  display:none;
+  position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);
+  align-items:center;gap:9px;
+  padding:9px 15px;min-height:44px;
+  font-family:var(--ff-m);font-size:11px;letter-spacing:.2em;text-transform:uppercase;
+  color:var(--ink);background:var(--card-2,rgba(255,255,255,.04));
+  border:1px solid var(--line);border-radius:3px;
+  cursor:pointer;transition:border-color .25s,color .25s,background .25s;
+}
+.nav-menu-btn:hover,.nav-menu-btn[aria-expanded="true"]{
+  color:var(--am);border-color:var(--am);
+}
+.nmb-bars{display:grid;gap:3px;width:15px}
+.nmb-bars i{display:block;height:1px;background:currentColor;transition:transform .3s var(--e-out),opacity .2s}
+.nav-menu-btn[aria-expanded="true"] .nmb-bars i:nth-child(1){transform:translateY(4px) rotate(45deg)}
+.nav-menu-btn[aria-expanded="true"] .nmb-bars i:nth-child(2){opacity:0}
+.nav-menu-btn[aria-expanded="true"] .nmb-bars i:nth-child(3){transform:translateY(-4px) rotate(-45deg)}
+
+/* Placed AFTER the base rule on purpose: both are one class deep, so at equal
+   specificity the LATER rule wins. Stating this in the ladder block above --
+   which comes first in the file -- left the button display:none at every
+   width and there is no error to see, only a header with no navigation. */
+@media (max-width:980px){ .nav-menu-btn{display:inline-flex} }
+
+/* ── the sheet ────────────────────────────────────────────────────────
+   Drops from under the header, scrolls internally, and is capped so it can
+   never be taller than the screen it opened on. */
+.site-menu{
+  position:fixed;z-index:1300;
+  top:var(--nav-h,67px);left:0;right:0;
+  max-height:calc(100vh - var(--nav-h,67px));
+  max-height:calc(100dvh - var(--nav-h,67px));
+  overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;
+  background:var(--bg);
+  border-bottom:1px solid var(--line);
+  box-shadow:0 24px 60px rgba(0,0,0,.55);
+  opacity:0;transform:translateY(-10px);
+  transition:opacity .24s ease,transform .24s var(--e-out,ease);
+}
+.site-menu.in{opacity:1;transform:translateY(0)}
+.site-menu-inner{
+  padding:22px calc(var(--gut,20px) + var(--sa-l,0px))
+          calc(30px + var(--sa-b,0px)) calc(var(--gut,20px) + var(--sa-l,0px));
+  display:grid;gap:26px;
+}
+.sm-group h5{
+  margin:0 0 10px;
+  font-family:var(--ff-m);font-size:11.5px;letter-spacing:.2em;text-transform:uppercase;
+  color:var(--am);font-weight:400;
+}
+.sm-group ul{list-style:none;margin:0;padding:0;display:grid;gap:2px}
+.sm-group li{margin:0}
+.sm-group a{
+  display:block;padding:11px 12px;min-height:44px;
+  border:1px solid transparent;border-radius:3px;
+  text-decoration:none;transition:background .2s,border-color .2s;
+}
+.sm-group a:hover,.sm-group a:focus-visible{background:var(--card-2);border-color:var(--line)}
+.sm-group a b{
+  display:block;font-weight:400;font-size:15px;line-height:1.25;color:var(--ink);
+  letter-spacing:-.01em;
+}
+.sm-group a span{
+  display:block;margin-top:3px;font-size:12px;line-height:1.35;color:var(--ink-3);
+}
+/* The page you are already on: marked, still tappable, never a dead end. */
+.sm-group a.sm-on{border-color:var(--am);background:color-mix(in srgb,var(--am) 9%,transparent)}
+.sm-group a.sm-on b{color:var(--am)}
+
+.site-menu-scrim{
+  position:fixed;inset:0;z-index:1290;
+  background:rgba(0,0,0,.5);backdrop-filter:blur(2px);
+  opacity:0;transition:opacity .24s ease;
+}
+.site-menu-scrim.in{opacity:1}
+/* The scrim covers everything below z-index 1290 — including the header
+   (1200 in theme.css, 40 in cells.css), which greyed out the very button you
+   need to press to close the menu. Lift the header over both scrim and sheet
+   while open; the sheet starts below the header so they never overlap. */
+html.site-menu-open header.nav{z-index:1310}
+/* The page behind the sheet must not scroll under it. */
+html.site-menu-open,html.site-menu-open body{overflow:hidden}
+
+/* Two columns once there is room -- at 700-980px a single column of 19 links
+   is a long scroll for no reason. */
+@media (min-width:700px){
+  .site-menu-inner{grid-template-columns:1fr 1fr;gap:26px 34px}
+}
+@media (prefers-reduced-motion:reduce){
+  .site-menu,.site-menu-scrim,.nmb-bars i{transition:none}
+}
 
 
 /* ── standalone pages: the top-left way back ──────────────────────────
@@ -123,3 +241,4 @@
    padding, and the padded ones shrink 4px under their own narrow rules. Pin the
    floor so the header is the same height on every page at every width. */
 .nav{min-height:67px}
+

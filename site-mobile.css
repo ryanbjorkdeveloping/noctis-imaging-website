@@ -251,6 +251,10 @@ footer .foot-bot{ padding-bottom:calc(14px + var(--sa-b)); }
 }
 .rotate-hint.in{ opacity:1; transform:translateY(0); }
 
+/* The site menu is a deliberate, focused act; a floating hint on top of the
+   list it opened is noise covering navigation. site-menu.js flags the root. */
+html.site-menu-open .rotate-hint{ display:none; }
+
 /* While the hint is on screen it must not sit on top of a tool's own
    bottom-anchored controls -- a toast that covers a button is a trap, not a
    hint. site-rotate.js flags the body, and the tools' bottom chrome steps up
