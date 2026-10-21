@@ -242,3 +242,8 @@ html.site-menu-open,html.site-menu-open body{overflow:hidden}
    floor so the header is the same height on every page at every width. */
 .nav{min-height:67px}
 
+/* Affiliation notice — every footer. PVNet attribution + explicit
+   non-affiliation with ZTF / Rubin / SLAC / NASA / Palomar. */
+.foot-aff{margin:14px 0 0;max-width:78ch;font-family:var(--ff-m,ui-monospace,monospace);
+  font-size:11.5px;line-height:1.6;letter-spacing:.02em;color:var(--ink-2)}
+.foot-aff strong{color:var(--ink);font-weight:500}

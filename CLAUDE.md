@@ -4612,6 +4612,23 @@ fix was correct. The crop screenshot settled it. Measure to LOCATE, look to DECI
 --cdp-port 9381 --devices phone-sm,phone,phone-land,tablet,tablet-land [--shots DIR] [--json OUT]`
 (serve with `./serve.sh`, or `python3 -m http.server 8791 --bind 127.0.0.1` from the repo root).
 
+## PVNet attribution + non-affiliation notice (2026-10-20)
+
+Every page now says the project was **built as part of the PVNet internship with the PVNet Foundation**
+and is **not an official ZTF, Rubin Observatory, SLAC, NASA, or Palomar Observatory project** (and not
+endorsed by any of them). Where it lives:
+- **19 footer pages** — a `<p class="foot-aff">` directly after `.foot-bot`; styled once in
+  `site-nav.css` (`.foot-aff`), which every page links last.
+- **`showcase/index.html` + `showcase/about.html`** — a "A PVNet internship project." paragraph in each
+  `#disclosure` section; About's hero tag reads `PVNet internship · PVNet Foundation`.
+- **Full-bleed tools** (no footer): the `#hbar` strip + its tooltip in `ui/index.html`, `ui/survey.html`,
+  `ui/cell-aladin.html` (and the runtime text `ui/cell-aladin.js` writes into `#hbarText` — edit both);
+  `ui/cell-viewer.html` (no `#hbar`) carries a `.foot-aff` paragraph under `#viewerRoot`.
+**Any new page must carry this notice too.** Coverage check:
+`grep -L "ot an official ZTF" showcase/*.html ui/*.html` should print nothing.
+
+---
+
 ## What's Not Built Yet
 - YOLO inference script using `yolo11n.pt` (weights are present, no script yet)
 - **Cross-class score normalization** — the multi-class decision layer now exists

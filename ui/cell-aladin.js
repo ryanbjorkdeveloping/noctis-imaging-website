@@ -606,8 +606,8 @@
       epochs.length + ' epoch' + (epochs.length === 1 ? '' : 's');
     var text = $('hbarText');
     if (text) text.innerHTML =
-      'This cell’s own deep reference and its own official difference images, on a real WCS grid. ' +
-      '<strong>NOT a discovery feed.</strong>';
+      'Own deep reference + official difference images, real WCS grid. ' +
+      '<strong>NOT a discovery feed.</strong> &middot; Not an official ZTF, Rubin, SLAC, NASA or Palomar project';
 
     var refCuts = { lo: man.ref_sky_mu + REF_BLACK_SIGMA * man.ref_sky_sigma, hi: man.ref_sky_mu + REF_WHITE_SIGMA * man.ref_sky_sigma };
     refDef.minCut = refDef.baseMinCut = refCuts.lo;
