@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Cosmic Rays &amp; Artifacts &mdash; NOCTIS ARRAY</title>
+<title>Cosmic Rays &amp; Artifacts &mdash; NOCTIS Imaging</title>
 <meta name="description" content="Cosmic rays, registration dipoles and saturation residuals — what a difference image finds that is not an object, how two independent gates filter them, and why this project publishes all 419,160 of its rejections instead of hiding them.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -12,7 +12,7 @@
 
 <style>
 /* ═══════════════════════════════════════════════════════════════
-   NOCTIS ARRAY — design tokens
+   NOCTIS Imaging — design tokens
    Identical to index.html. This page is standalone by design:
    two files, one system, no shared stylesheet to go stale.
      night  → operations console, deep-space dark
@@ -668,7 +668,7 @@ footer{border-top:1px solid var(--line);padding-block:clamp(34px,5vw,64px) 30px;
   </a>
   <nav class="nav-links" id="navLinks" aria-label="Primary">
     <a class="tab" href="index.html" data-nav="overview" data-magnet
-       title="The array, the sky it watches, and what the pipeline found"><span>Overview</span></a>
+       title="The project, the sky it has processed, and what the pipeline found"><span>Overview</span></a>
     <a class="tab" href="about.html" data-nav="about" data-magnet
        title="What this project is, and what it honestly is not"><span>About</span></a>
     <a class="tab" href="tutorials.html" data-nav="tutorials" data-magnet
@@ -719,7 +719,7 @@ footer{border-top:1px solid var(--line);padding-block:clamp(34px,5vw,64px) 30px;
   <div class="ahero-grid" aria-hidden="true"></div>
   <div class="wrap">
     <div class="ahero-top">
-      <div class="tag">Field notes<br>Cosmic rays &amp; artifacts</div>
+      <div class="tag">Object guide<br>Cosmic rays &amp; artifacts</div>
       <div class="tag" style="text-align:right">Rejected 419,160<br>Typed 15,783</div>
     </div>
 
@@ -736,13 +736,13 @@ footer{border-top:1px solid var(--line);padding-block:clamp(34px,5vw,64px) 30px;
         saturated star that refuses to cancel. In this project those outnumber the genuine
         astrophysical sources by more than twenty to one, and the page you are reading exists
         because a pipeline that hides its rejections cannot be trusted about its acceptances.
-        <strong>The instrument below is invented. The failure modes are exactly ours.</strong>
+        <strong>Every failure mode below is one this project actually hit.</strong>
       </p>
       <dl class="ahero-meta">
         <div><dt>Detections</dt><dd>666,811</dd></div>
         <div><dt>Routed bogus</dt><dd>419,160</dd></div>
         <div><dt>Cosmic rays</dt><dd>2,343</dd></div>
-        <div><dt>Licence</dt><dd>CC-BY-4.0</dd></div>
+        <div><dt>Data source</dt><dd>ZTF &middot; Palomar</dd></div>
       </dl>
     </div>
   </div>
@@ -750,7 +750,7 @@ footer{border-top:1px solid var(--line);padding-block:clamp(34px,5vw,64px) 30px;
 
 <!-- ═════════════════════ ORIENTATION NOTE ═════════════════════ -->
 <section class="wrap" id="orientation" aria-label="Orientation" style="padding-block:clamp(20px,3vw,40px)">
-  <p class="lead rv">NOCTIS ARRAY does not exist. <em>These artifacts do</em> &mdash; every number
+  <p class="lead rv">Every number
     on this page is measured from this project's own database, and every failure described here is
     one it actually hit.</p>
 </section>
@@ -1006,9 +1006,9 @@ footer{border-top:1px solid var(--line);padding-block:clamp(34px,5vw,64px) 30px;
 
 <!-- ═════════════════════ CTA ═════════════════════ -->
 <section class="cta wrap">
-  <span class="tag rv">The one real thing here</span>
+  <span class="tag rv">Real ZTF data</span>
   <h2 class="rv" data-d="1">Go see the rejections for yourself.</h2>
-  <p class="rv" data-d="2">The array and the field notes above are invented; every count in the
+  <p class="rv" data-d="2">Every count in the
      panel above is measured from this project's own results database. The browsers below show the
      same detections, rejections included, with the deciding branch named on each.</p>
   <div class="mag-pair rv" data-d="3">
@@ -1060,13 +1060,13 @@ footer{border-top:1px solid var(--line);padding-block:clamp(34px,5vw,64px) 30px;
       <span>&copy; 2026 NOCTIS Imaging</span>
       <span id="footClock">— · —</span>
     </div>
-    <p class="foot-aff">Built as part of the PVNet internship with the PVNet Foundation. This is an independent project &mdash; <strong>not an official ZTF, Rubin Observatory, SLAC, NASA, or Palomar Observatory project</strong>, and not endorsed by any of them. ZTF imagery is used from its public archive.</p>
+    <p class="foot-aff">Research &amp; Development Project developed through PVNet Advanced Technology Research &amp; Education Internship Program. <strong>Not an official ZTF, Rubin Observatory, SLAC, NASA, or Palomar Observatory project.</strong> This is an independent project, not endorsed by any of them. ZTF imagery is used from its public archive.</p>
   </div>
 </footer>
 
 <script>
 /* ═══════════════════════════════════════════════════════════════════════
-   NOCTIS ARRAY — artifact page
+   NOCTIS Imaging — artifact page
    Single file, no build step, classic script (no modules, no fetch), so it
    runs identically from file:// and from a server. This page has no
    procedural sky and no sibling components — everything it needs is below.
@@ -1151,7 +1151,7 @@ var cursor = (function(){
   addEventListener('pointermove', function(e){
     x = e.clientX; y = e.clientY;
     if(!read) return;
-    // an invented but self-consistent equatorial readout
+    // decorative cursor readout, centred near ZTF field 468 (RA 150, Dec 2)
     var mx = (x/innerWidth)*2 - 1, my = -((y/innerHeight)*2 - 1);
     var ra = (150.02 + mx*0.42 + 360) % 360;
     var dec = 2.18 + my*0.24;

@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Active Galactic Nuclei — NOCTIS ARRAY</title>
-<meta name="description" content="What an active galactic nucleus actually is, how a real time-domain survey flags one, and how this project's own pipeline classifies AGN candidates — including where it genuinely struggles. Told through the fictional NOCTIS ARRAY, a design demonstration.">
+<title>Active Galactic Nuclei — NOCTIS Imaging</title>
+<meta name="description" content="What an active galactic nucleus actually is, how a real time-domain survey flags one, and how this project's own pipeline classifies AGN candidates — including where it genuinely struggles.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,100..900&family=JetBrains+Mono:wght@200;400;700&display=swap" rel="stylesheet">
@@ -12,7 +12,7 @@
 
 <style>
 /* ═══════════════════════════════════════════════════════════════
-   NOCTIS ARRAY — design tokens
+   NOCTIS Imaging — design tokens
    Identical to index.html / about.html. This page is standalone by
    design: one more file, one system, no shared stylesheet to go stale.
      night  → operations console, deep-space dark
@@ -666,7 +666,7 @@ footer{border-top:1px solid var(--line);padding-block:clamp(34px,5vw,64px) 30px;
   </a>
   <nav class="nav-links" id="navLinks" aria-label="Primary">
     <a class="tab" href="index.html" data-nav="overview" data-magnet
-       title="The array, the sky it watches, and what the pipeline found"><span>Overview</span></a>
+       title="The project, the sky it has processed, and what the pipeline found"><span>Overview</span></a>
     <a class="tab" href="about.html" data-nav="about" data-magnet
        title="What this project is, and what it honestly is not"><span>About</span></a>
     <a class="tab" href="tutorials.html" data-nav="tutorials" data-magnet
@@ -718,8 +718,8 @@ footer{border-top:1px solid var(--line);padding-block:clamp(34px,5vw,64px) 30px;
   <div class="ahero-grid" aria-hidden="true"></div>
   <div class="wrap">
     <div class="ahero-top">
-      <div class="tag">Object class dossier · 07<br>NOCTIS ARRAY archive</div>
-      <div class="tag" style="text-align:right">The physics is real.<br>The array is not.</div>
+      <div class="tag">Object guide<br>Active galactic nuclei</div>
+      <div class="tag" style="text-align:right">Data source<br>ZTF &middot; Palomar</div>
     </div>
 
     <h1 class="ah" id="agnT">
@@ -729,7 +729,7 @@ footer{border-top:1px solid var(--line);padding-block:clamp(34px,5vw,64px) 30px;
 
     <div class="ahero-body">
       <p class="ahero-lede">
-        Every difference image our cameras produce contains two kinds of change: something that
+        Every difference image a survey produces contains two kinds of change: something that
         moved, and something that didn't. An active galactic nucleus is the second kind — a point
         of light sitting exactly where a galaxy's core has always been, brightening and dimming
         for reasons that have nothing to do with proper motion. <strong>This page is about how to
@@ -748,8 +748,7 @@ footer{border-top:1px solid var(--line);padding-block:clamp(34px,5vw,64px) 30px;
 
 <!-- ═════════════════════ ORIENTATION NOTE ═════════════════════ -->
 <section class="wrap" id="orientation" aria-label="Orientation" style="padding-block:clamp(20px,3vw,40px)">
-  <p class="lead rv">NOCTIS ARRAY does not exist. <em>Active galactic nuclei do</em> — and this
-    page explains them the way a real time-domain difference-imaging pipeline actually has to
+  <p class="lead rv">This page explains active galactic nuclei the way a real time-domain difference-imaging pipeline actually has to
     think about them.</p>
 </section>
 
@@ -953,7 +952,7 @@ footer{border-top:1px solid var(--line);padding-block:clamp(34px,5vw,64px) 30px;
     <div class="truth-k"><span class="tag">In this actual project</span><i aria-hidden="true"></i></div>
     <div>
       <h2 id="truthH">What our real pipeline actually does with an AGN candidate.</h2>
-      <p>Every AGN mention above stops being NOCTIS fiction the moment it touches this box. This
+      <p>This
          repository's real ZTF pipeline runs a <strong>pretrained ALeRCE stamp classifier</strong>
          — a single-image, TF1-era CNN checkpoint, run locally, no training performed here — on
          detections that already passed a separate real/bogus gate. It sorts survivors into four
@@ -1021,9 +1020,7 @@ footer{border-top:1px solid var(--line);padding-block:clamp(34px,5vw,64px) 30px;
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l9 16H3l9-16zM12 9v5M12 17v.5"/></svg>
       <p><b>No discovery is claimed, here or anywhere on this site.</b> Everything in the box
          above describes our pipeline classifying already-known ZTF objects, with real,
-         documented uncertainty attached to the numbers. NOCTIS ARRAY, its site, its timeline and
-         its own invented statistics are fiction, exactly as the About page discloses — the
-         astrophysics on this page, and the results in the callout above, are not.</p>
+         documented uncertainty attached to the numbers.</p>
     </div>
   </div>
 </section>
@@ -1113,9 +1110,9 @@ footer{border-top:1px solid var(--line);padding-block:clamp(34px,5vw,64px) 30px;
 
 <!-- ═════════════════════ CTA ═════════════════════ -->
 <section class="cta wrap">
-  <span class="tag rv">The one real thing here</span>
+  <span class="tag rv">Real ZTF data</span>
   <h2 class="rv" data-d="1">Go look at how it actually classified them.</h2>
-  <p class="rv" data-d="2">The array above is invented. The browsers below are not — they open a working
+  <p class="rv" data-d="2">The browsers below open a working
      ZTF difference-imaging pipeline rendering real observations, real detections, and real
      classifier scores, AGN included.</p>
   <div class="mag-pair rv" data-d="3">
@@ -1168,13 +1165,13 @@ footer{border-top:1px solid var(--line);padding-block:clamp(34px,5vw,64px) 30px;
       <span>&copy; 2026 NOCTIS Imaging</span>
       <span id="footClock">— · —</span>
     </div>
-    <p class="foot-aff">Built as part of the PVNet internship with the PVNet Foundation. This is an independent project &mdash; <strong>not an official ZTF, Rubin Observatory, SLAC, NASA, or Palomar Observatory project</strong>, and not endorsed by any of them. ZTF imagery is used from its public archive.</p>
+    <p class="foot-aff">Research &amp; Development Project developed through PVNet Advanced Technology Research &amp; Education Internship Program. <strong>Not an official ZTF, Rubin Observatory, SLAC, NASA, or Palomar Observatory project.</strong> This is an independent project, not endorsed by any of them. ZTF imagery is used from its public archive.</p>
   </div>
 </footer>
 
 <script>
 /* ═══════════════════════════════════════════════════════════════════════
-   NOCTIS ARRAY — AGN object-class page
+   NOCTIS Imaging — AGN object-class page
    Single file, no build step, classic script (no modules, no fetch), so it
    runs identically from file:// and from a server. Plumbing copied verbatim
    from about.html: cursor, magnetic elements, reveal-on-scroll, theme
@@ -1282,7 +1279,7 @@ var cursor = (function(){
   addEventListener('pointermove', function(e){
     x = e.clientX; y = e.clientY;
     if(!read) return;
-    // an invented but self-consistent equatorial readout
+    // decorative cursor readout, centred near ZTF field 468 (RA 150, Dec 2)
     var mx = (x/innerWidth)*2 - 1, my = -((y/innerHeight)*2 - 1);
     var ra = (150.02 + mx*0.42 + 360) % 360;
     var dec = 2.18 + my*0.24;

@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>NOCTIS ARRAY — Deep-Sky Object Detection</title>
-<meta name="description" content="A design skin over a real pipeline: public ZTF survey images aligned, subtracted and classified with pretrained models. 29 sky cells, 288,953 raw detections, zero novel discoveries claimed.">
+<title>NOCTIS Imaging — Deep-Sky Object Detection</title>
+<meta name="description" content="Public ZTF survey images aligned, subtracted and classified with pretrained models. Zero novel discoveries claimed.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,100..900&family=JetBrains+Mono:wght@200;400;700&display=swap" rel="stylesheet">
@@ -12,7 +12,7 @@
 
 <style>
 /* ═══════════════════════════════════════════════════════════════
-   NOCTIS ARRAY — design tokens
+   NOCTIS Imaging — design tokens
    Two art-directed modes:
      night  → operations console, deep-space dark
      plate  → photographic glass-plate negative, warm paper archive
@@ -427,16 +427,6 @@ body.lit .hero-h .ch{transform:none;opacity:1}
 @keyframes cueRun{0%{transform:translateX(-100%)}55%,100%{transform:translateX(100%)}}
 @media (max-width:1100px){.cue{display:none}}
 
-/* corner telemetry */
-.tele{position:fixed;z-index:8;font-family:var(--ff-m);font-size:9px;letter-spacing:.16em;color:var(--ink-3);text-transform:uppercase;pointer-events:none;transition:opacity .5s}
-.tele b{color:var(--cy);font-weight:400;font-variant-numeric:tabular-nums}
-.tele.tl{left:var(--gut);bottom:22px}
-.tele.tr{right:var(--gut);bottom:22px;text-align:right}
-/* Corner telemetry is a hero device. Past the hero it would sit on top of
-   whatever content happens to reach the viewport floor (the marquee, a table
-   row), so it retires rather than colliding. */
-body.past-hero .tele{opacity:0}
-@media (max-width:860px){.tele{display:none}}
 
 /* ═════════ SCRUB / SUBTRACTION ═════════ */
 .scrub{height:340svh;position:relative}
@@ -551,36 +541,10 @@ html[data-theme="plate"] .port{box-shadow:var(--shadow), inset 0 0 90px rgba(120
 .gate .gn small{display:block;font-size:8.5px;color:var(--ink-3);letter-spacing:.16em;margin-top:3px}
 @media (max-width:960px){.casc{grid-template-columns:1fr}}
 
-/* ═════════ CANDIDATE STREAM ═════════ */
-.stream{border:1px solid var(--line);background:var(--card);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
-.stream-h{display:flex;align-items:center;gap:12px;padding:12px 16px;border-bottom:1px solid var(--line-2)}
-.stream-h .dotpulse{width:6px;height:6px;border-radius:50%;background:var(--gr);box-shadow:0 0 0 0 var(--gr);animation:pulse 2.2s infinite}
 @keyframes pulse{0%{box-shadow:0 0 0 0 color-mix(in srgb,var(--gr) 70%,transparent)}70%{box-shadow:0 0 0 9px transparent}100%{box-shadow:0 0 0 0 transparent}}
-.stream-h b{font-family:var(--ff-m);font-size:10px;letter-spacing:.2em;text-transform:uppercase;font-weight:400}
-.stream-h span{margin-left:auto;font-family:var(--ff-m);font-size:9px;letter-spacing:.18em;color:var(--ink-3);text-transform:uppercase}
-.stream-body{max-height:min(46vh,420px);overflow:hidden;position:relative}
-.stream-body::after{content:'';position:absolute;left:0;right:0;bottom:0;height:70px;background:linear-gradient(transparent,var(--bg));pointer-events:none}
-.srow{
-  display:grid;grid-template-columns:auto 1fr auto auto auto;gap:clamp(8px,1.4vw,20px);align-items:center;
-  padding:9px 16px;border-bottom:1px solid var(--line-2);
-  font-family:var(--ff-m);font-size:11px;font-variant-numeric:tabular-nums;
-  animation:rowIn .55s var(--e-out) both;
-}
-@keyframes rowIn{from{opacity:0;transform:translateX(-14px)}to{opacity:1;transform:none}}
-.srow .sid{color:var(--ink-2);letter-spacing:.06em}
-.srow .scoord{color:var(--ink-3);font-size:10px;letter-spacing:.04em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.srow .sbar{width:clamp(44px,7vw,92px);height:3px;background:var(--line);position:relative;overflow:hidden}
-.srow .sbar i{position:absolute;inset:0;transform-origin:0 50%;transform:scaleX(0);animation:barGrow .8s var(--e-out) .1s forwards}
-@keyframes barGrow{to{transform:scaleX(var(--v))}}
-.srow .sp{color:var(--ink);width:4.2em;text-align:right}
-.srow .sv{font-size:9px;letter-spacing:.16em;padding:2px 7px;border:1px solid currentColor;text-transform:uppercase;white-space:nowrap}
-.v-real{color:var(--gr)}.v-real i{background:var(--gr)}
-.v-fast{color:var(--am)}.v-fast i{background:var(--am)}
-.v-bog{color:var(--ink-3);opacity:.8}.v-bog i{background:var(--ink-3)}
-@media (max-width:620px){.srow .scoord{display:none}}
 
 /* ═════════ TRACK PLOT ═════════ */
-.track{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:clamp(24px,4vw,64px);align-items:center}
+.track{display:grid;grid-template-columns:minmax(0,1fr);max-width:860px;gap:clamp(24px,4vw,64px);align-items:center}
 .plot-wrap{border:1px solid var(--line);background:color-mix(in srgb,var(--bg-2) 66%,transparent);padding:clamp(14px,2vw,26px);position:relative}
 #plot{width:100%;height:auto;overflow:visible}
 .plot-grid{stroke:var(--line-2);stroke-width:1}
@@ -598,11 +562,6 @@ html[data-theme="plate"] .port{box-shadow:var(--shadow), inset 0 0 90px rgba(120
 .legend{display:flex;gap:18px;flex-wrap:wrap;margin-top:16px;font-family:var(--ff-m);font-size:9px;letter-spacing:.16em;text-transform:uppercase;color:var(--ink-3)}
 .legend i{display:inline-block;width:14px;height:0;border-top:1px solid currentColor;margin-right:6px;vertical-align:middle}
 .legend .l1{color:var(--am)}.legend .l2{color:var(--cy)}.legend .l3{color:var(--vi)}
-.readout{display:grid;gap:1px;border:1px solid var(--line);background:var(--line-2)}
-.readout div{background:var(--bg);padding:15px 16px;display:flex;justify-content:space-between;align-items:baseline;gap:14px;transition:background .4s}
-.readout dt{font-family:var(--ff-m);font-size:9px;letter-spacing:.2em;color:var(--ink-3);text-transform:uppercase}
-.readout dd{font-family:var(--ff-m);font-size:15px;font-variant-numeric:tabular-nums;color:var(--ink)}
-.readout dd.hi{color:var(--cy)}
 @media (max-width:960px){.track{grid-template-columns:1fr}}
 
 /* ═════════ COVERAGE ═════════ */
@@ -706,15 +665,6 @@ footer{border-top:1px solid var(--line);padding-block:clamp(34px,5vw,64px) 30px;
   color:var(--cy);border-bottom:1px solid var(--line);padding-bottom:3px;transition:border-color .3s}
 .disc-links a:hover{border-color:var(--cy)}
 
-/* ═════════ SECTION BADGES — the fiction/fact line, legible in every screenful ═════════
-   .bdg-real is cyan and reads as an assertion; .bdg-sim is deliberately quieter,
-   because a simulation label should not compete with the numbers beside it.      */
-.bdg{display:inline-block;margin-left:10px;padding:3px 7px;border:1px solid currentColor;
-  font-family:var(--ff-m);font-size:9px;line-height:1;letter-spacing:.2em;text-transform:uppercase;
-  font-variation-settings:'wght' 400;vertical-align:middle;white-space:nowrap}
-.bdg-real{color:var(--cy)}
-.bdg-sim{color:var(--ink-3)}
-
 /* ═════════ ROUTING CARDS — same 1px-gutter cell language as .spec ═════════ */
 .rgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(232px,1fr));
   gap:1px;background:var(--line-2);border:1px solid var(--line)}
@@ -752,6 +702,22 @@ footer{border-top:1px solid var(--line);padding-block:clamp(34px,5vw,64px) 30px;
   .rv{opacity:1;transform:none}
   .hero-h .ch{opacity:1;transform:none}
 }
+
+/* now vs next */
+.nn{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1px;background:var(--line);border:1px solid var(--line)}
+.nn-col{background:var(--card);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);padding:clamp(22px,3vw,38px)}
+.nn-col .tag{display:inline-block;margin-bottom:14px}
+.nn-now .tag{color:var(--cy)}
+.nn-next .tag{color:var(--am)}
+.nn-col h3{font-size:clamp(19px,1.8vw,25px);line-height:1.12;letter-spacing:-.02em;font-variation-settings:'wght' 620,'wdth' 92;margin:0 0 16px}
+.nn-col ul{list-style:none;margin:0;padding:0;display:grid;gap:12px}
+.nn-col li{position:relative;padding-left:20px;color:var(--ink-2);font-size:clamp(13.5px,1vw,15.5px);line-height:1.58}
+.nn-col li::before{content:"";position:absolute;left:0;top:.62em;width:8px;height:1px;background:currentColor;opacity:.7}
+.nn-now li::before{background:var(--cy)}
+.nn-next li::before{background:var(--am)}
+.nn-col li strong{color:var(--ink);font-variation-settings:'wght' 600}
+.nn-note{margin-top:18px;color:var(--ink-2);font-size:clamp(12.5px,.9vw,14px);max-width:70ch}
+@media (max-width:760px){.nn{grid-template-columns:1fr}}
 </style>
 <link rel="stylesheet" href="../site-nav.css">
 <link rel="stylesheet" href="../site-mobile.css">
@@ -766,7 +732,7 @@ footer{border-top:1px solid var(--line);padding-block:clamp(34px,5vw,64px) 30px;
 <div class="overlay-fx" aria-hidden="true"></div>
 
 <!-- ═════════ CURSOR ═════════ -->
-<div class="cur" aria-hidden="true"><div class="cur-read" id="curRead">—</div></div>
+<div class="cur" aria-hidden="true"></div>
 <div class="cur-dot" aria-hidden="true"></div>
 
 <!-- ═════════ FILE:// GUARD ═════════ -->
@@ -796,10 +762,10 @@ footer{border-top:1px solid var(--line);padding-block:clamp(34px,5vw,64px) 30px;
       <g id="irisTicks"></g>
       <circle cx="60" cy="60" r="2" fill="#ff8a3d"/>
     </svg>
-    <div class="pre-title">NOCTIS ARRAY</div>
+    <div class="pre-title">NOCTIS Imaging</div>
     <div class="pre-bar"><i id="preFill"></i></div>
-    <div class="pre-meta"><span>Calibrating optics</span><b><span id="preNum">0</span>%</b></div>
-    <div class="pre-log" id="preLog">initialising aperture control</div>
+    <div class="pre-meta"><span>Loading</span><b><span id="preNum">0</span>%</b></div>
+    <div class="pre-log" id="preLog">loading page</div>
   </div>
 </div>
 
@@ -815,7 +781,7 @@ footer{border-top:1px solid var(--line);padding-block:clamp(34px,5vw,64px) 30px;
   </a>
   <nav class="nav-links" id="navLinks" aria-label="Primary">
     <a class="tab on" href="index.html" aria-current="page" data-nav="overview" data-magnet
-       title="The array, the sky it watches, and what the pipeline found"><span>Overview</span></a>
+       title="What the pipeline does, and what it found"><span>Overview</span></a>
     <a class="tab" href="about.html" data-nav="about" data-magnet
        title="What this project is, and what it honestly is not"><span>About</span></a>
     <a class="tab" href="tutorials.html" data-nav="tutorials" data-magnet
@@ -860,23 +826,11 @@ footer{border-top:1px solid var(--line);padding-block:clamp(34px,5vw,64px) 30px;
   </div>
 </header>
 
-<!-- ═════════ TELEMETRY ═════════ -->
-<div class="tele tl" id="teleL" aria-hidden="true">
-  FIELD <b id="tField">N–0468</b> &nbsp;·&nbsp; α <b id="tRa">10:00:12</b> &nbsp;·&nbsp; δ <b id="tDec">+02°11′</b>
-</div>
-<div class="tele tr" id="teleR" aria-hidden="true">
-  <!--SEEING <b id="tSee">1.28″</b> &nbsp;·&nbsp; m<sub>lim</sub> <b id="tMag">20.9</b> --> &nbsp;·&nbsp; UTC <b id="tUtc">--:--:--</b>
-</div>
-
 <main id="top">
 
 <!-- ═════════════════════ HERO ═════════════════════ -->
 <section class="hero" id="hero">
   <div class="hero-grid" aria-hidden="true"></div>
-  <!-- <div class="wrap hero-top">
-    <div class="tag">Cerro&nbsp;Tácana · 24°37′S · 2 412 m<br>Array status — <span style="color:var(--gr)">■</span> nominal · 18 of 18 tubes</div>
-    <div class="tag" style="text-align:right">Survey epoch 2031.4<br>Cadence 4.2 min · zg/zr/zi</div>
-  </div> -->
 
   <div class="wrap">
     <h1 class="hero-h" id="heroH">
@@ -886,11 +840,11 @@ footer{border-top:1px solid var(--line);padding-block:clamp(34px,5vw,64px) 30px;
     <div class="hero-body">
       <p class="hero-lede">
         Real ZTF survey images, run through a machine-learning pipeline that aligns them, subtracts the
-        static sky, and tries to say honestly what is left. <strong>The observatory below is invented.
-        The pipeline, the data and every number badged REAL are not.</strong>
+        static sky, and tries to say honestly what is left. <strong>NOCTIS Imaging is not an observatory. It is a pipeline that runs on real ZTF
+        survey images.</strong>
       </p>
       <div>
-        <p class="tag" style="margin-bottom:10px">Figures from the repository <span class="bdg bdg-real">REAL</span></p>
+        <p class="tag" style="margin-bottom:10px">Figures from the repository</p>
         <dl class="hero-stats">
           <div><dt>Sky cells harvested</dt><dd data-count="29" data-dur="1500">0</dd></div>
           <div><dt>Raw detections</dt><dd data-count="288953" data-dur="2300">0</dd></div>
@@ -906,23 +860,18 @@ footer{border-top:1px solid var(--line);padding-block:clamp(34px,5vw,64px) 30px;
 <!-- ═════════════════════ DISCLOSURE ═════════════════════ -->
 <section id="disclosure" class="pad wrap" style="padding-block:clamp(34px,5vw,74px)" aria-labelledby="discH">
   <div class="truth rv">
-    <div class="truth-k"><span class="tag">Read this first</span><i aria-hidden="true"></i></div>
+    <div class="truth-k"><span class="tag">About this project</span><i aria-hidden="true"></i></div>
     <div>
-      <h2 id="discH">NOCTIS ARRAY is a design skin. Everything under it is real.</h2>
-      <p>There is no observatory called NOCTIS ARRAY. The name, the mark, the eighteen tubes, the Atacama
-         ridge and the 2031 dates are a design demonstration. What runs underneath is a real
-         difference-imaging and classification pipeline built on public Zwicky Transient Facility data
-         from Palomar, using pretrained models published by other people — <strong>braai</strong>,
-         <strong>ALeRCE</strong> and <strong>DeepStreaks</strong>.</p>
-      <p><strong>A PVNet internship project.</strong> This pipeline and website were built as part of the PVNet internship, with the PVNet Foundation. It is an independent student project: it is <strong>not an official ZTF, Rubin Observatory, SLAC, NASA, or Palomar Observatory project</strong>, and none of those organizations endorse it. It uses ZTF imagery from the public archive and pretrained models that their authors published openly.</p>
+      <h2 id="discH">A real pipeline, built on public ZTF data.</h2>
+      <p>NOCTIS Imaging is a difference-imaging and classification pipeline built on public Zwicky
+         Transient Facility data from Palomar, using pretrained models published by other people —
+         <strong>braai</strong>, <strong>ALeRCE</strong> and <strong>DeepStreaks</strong>.</p>
+      <p><strong>Research &amp; Development Project developed through PVNet Advanced Technology Research &amp; Education Internship Program.</strong> <strong>Not an official ZTF, Rubin Observatory, SLAC, NASA, or Palomar Observatory project.</strong> It is an independent student project, and none of those organizations endorse it. It uses ZTF imagery from the public archive and pretrained models that their authors published openly.</p>
       <p>It has recovered a known asteroid blind, produced classifier verdicts on real detections, and
          flagged unconfirmed candidates. It has made <strong>zero novel discoveries</strong> and does not
-         claim any. Every section on this page carries a badge:
-         <span class="bdg bdg-real" style="margin-left:0">REAL</span> where the numbers come out of the
-         repository, <span class="bdg bdg-sim" style="margin-left:0">SIMULATION</span> where the visual
-         is a design piece.</p>
+         claim any.</p>
       <p class="disc-links">
-        <a href="about.html" data-magnet>The honest project page &rarr;</a>
+        <a href="about.html" data-magnet>The project page &rarr;</a>
         <a href="tutorials.html" data-magnet>How it actually works, in nine tutorials &rarr;</a>
         <a href="../ui/index.html" data-magnet>Open the real data &rarr;</a>
       </p>
@@ -983,25 +932,25 @@ footer{border-top:1px solid var(--line);padding-block:clamp(34px,5vw,64px) 30px;
       </div>
 
       <figure class="port" id="port">
-        <figcaption class="port-lbl"><span>Quadrant view &middot; rendering <span class="bdg bdg-sim">SIMULATION</span></span><b id="portMode">SCIENCE &middot; zr</b></figcaption>
+        <figcaption class="port-lbl"><span>Quadrant view &middot; illustration</span><b id="portMode">SCIENCE &middot; zr</b></figcaption>
         <div class="port-scan" id="portScan"></div>
         <svg class="port-svg" viewBox="0 0 400 300" preserveAspectRatio="none" aria-hidden="true">
           <g class="ret dim" data-ret="0" transform="translate(96,196)">
             <rect x="-13" y="-13" width="26" height="26"/><line x1="-22" y1="0" x2="-16" y2="0"/><line x1="16" y1="0" x2="22" y2="0"/>
-            <text x="-13" y="-18">RES · 0.03</text>
+            <text x="-13" y="-18">RESIDUAL</text>
           </g>
           <g class="ret dim" data-ret="1" transform="translate(311,84)">
             <rect x="-11" y="-11" width="22" height="22"/><line x1="0" y1="-19" x2="0" y2="-14"/><line x1="0" y1="14" x2="0" y2="19"/>
-            <text x="-11" y="-16">RES · 0.11</text>
+            <text x="-11" y="-16">RESIDUAL</text>
           </g>
           <g class="ret" data-ret="2" transform="translate(214,140)">
             <rect x="-19" y="-19" width="38" height="38"/>
             <line x1="-30" y1="0" x2="-22" y2="0"/><line x1="22" y1="0" x2="30" y2="0"/>
             <line x1="0" y1="-30" x2="0" y2="-22"/><line x1="0" y1="22" x2="0" y2="30"/>
-            <text x="-19" y="-25">CAND · P 0.98 · SHORT</text>
+            <text x="-19" y="-25">CANDIDATE</text>
           </g>
         </svg>
-        <figcaption class="port-foot"><span class="port-src">figures from the repository <span class="bdg bdg-real">REAL</span></span><span id="portL">Stretch · asinh</span><span id="portR">σ 6.9 · 3σ threshold</span></figcaption>
+        <figcaption class="port-foot"><span class="port-src">figures from the repository</span><span id="portL">Stretch · asinh</span><span id="portR">σ 6.9 · 3σ threshold</span></figcaption>
       </figure>
 
     </div>
@@ -1012,11 +961,11 @@ footer{border-top:1px solid var(--line);padding-block:clamp(34px,5vw,64px) 30px;
 <section id="read" class="pad scrimmed" aria-labelledby="readH">
   <div class="wrap">
     <div class="shead rv">
-      <span class="num">&mdash; 01 &middot; READ THE PIPELINE <span class="bdg bdg-real">REAL</span></span>
+      <span class="num">&mdash; 01 &middot; READ THE PIPELINE</span>
       <h2 id="readH">Every step above, explained properly.</h2>
       <p>Nine pages, read in order, each one assuming the one before it. The first seven walk the
          pipeline start to finish; the last two are full guides to the object types it actually
-         classifies. Nothing in them is invented.</p>
+         classifies.</p>
     </div>
     <div class="rgrid rgrid-3">
       <a class="rcard rv" data-d="1" href="tutorial-acquisition.html" data-magnet>
@@ -1079,30 +1028,11 @@ footer{border-top:1px solid var(--line);padding-block:clamp(34px,5vw,64px) 30px;
   </div>
 </section>
 
-<!-- ═════════════════════ CANDIDATE STREAM ═════════════════════ -->
-<section id="stream" class="pad scrimmed" aria-label="Simulated candidate stream">
-  <div class="wrap">
-    <div class="shead rv">
-      <span class="num">&mdash; SIMULATION <span class="bdg bdg-sim">SIMULATION</span></span>
-      <h2>Everything above three sigma, judged before a human sees it.</h2>
-      <p>The detector is deliberately credulous; the classifier is not. Each residual is cut into a
-         63&times;63 triplet &mdash; science, reference, difference &mdash; and pushed through a
-         convolutional gate. The rows below are a simulation of that flow, generated in your browser.
-         The real ones are in the
-         <a href="../ui/survey.html" data-magnet style="color:var(--cy)">survey browser</a>.</p>
-    </div>
-    <div class="stream rv" data-d="1">
-      <div class="stream-h"><i class="dotpulse"></i><b>Detection stream</b><span id="streamMeta">simulated flow &middot; not a live feed</span></div>
-      <div class="stream-body" id="streamBody"></div>
-    </div>
-  </div>
-</section>
-
 <!-- ═════════════════════ 02 · CASCADE ═════════════════════ -->
 <section id="cascade" class="pad" aria-label="Classification cascade">
   <div class="wrap">
     <div class="shead rv">
-      <span class="num">02 &mdash; CASCADE <span class="bdg bdg-real">REAL</span></span>
+      <span class="num">02 &mdash; CASCADE</span>
       <h2>Six hundred and thirty-six streaks. Two are the same asteroid.</h2>
       <p>Three pretrained ensembles in series &mdash; this is DeepStreaks, published by ZTF, used as-is.
          Each gate is an argument the candidate has to survive, and every rejection is written down with
@@ -1124,7 +1054,7 @@ footer{border-top:1px solid var(--line);padding-block:clamp(34px,5vw,64px) 30px;
           </div>
           <div class="gate" data-magnet>
             <span class="gid">sl</span>
-            <div><h4>Short / long</h4><p>A short trail is a fast asteroid. A long one is somebody&rsquo;s satellite. The array knows the difference.</p></div>
+            <div><h4>Short / long</h4><p>A short trail is a fast asteroid. A long one is somebody&rsquo;s satellite. This gate tells them apart.</p></div>
             <span class="gn" data-count="2" data-dur="2000">0<small>short-streak candidates</small></span>
           </div>
         </div>
@@ -1151,7 +1081,7 @@ footer{border-top:1px solid var(--line);padding-block:clamp(34px,5vw,64px) 30px;
 <section id="linking" class="pad scrimmed" aria-label="Tracklet linking">
   <div class="wrap">
     <div class="shead rv">
-      <span class="num">03 &mdash; LINKING <span class="bdg bdg-real">REAL</span></span>
+      <span class="num">03 &mdash; LINKING</span>
       <h2>A dot is nothing. Three dots on a line, in order, is a track.</h2>
       <p>A single streak is unfalsifiable. The linker fuses detections across exposures — and across
          adjacent fields, because a fast body leaves the frame between visits — into one track with a
@@ -1159,33 +1089,14 @@ footer{border-top:1px solid var(--line);padding-block:clamp(34px,5vw,64px) 30px;
     </div>
     <div class="track">
       <div class="plot-wrap rv">
-        <svg id="plot" viewBox="0 0 640 380" role="img" aria-label="Tracklet plot: seven detections across two fields fitted to a linear motion model, with residuals under twelve arcseconds.">
+        <svg id="plot" viewBox="0 0 640 380" role="img" aria-label="Tracklet plot: the seven real 2019 BE5 detections, a straight-line fit through them, and the JPL Horizons ephemeris.">
           <g id="plotGrid"></g>
         </svg>
         <div class="legend">
           <span class="l1"><i></i>Our detections</span>
           <span class="l2"><i></i>Fitted motion model</span>
-          <span class="l3"><i></i>Catalogue ephemeris</span>
+          <span class="l3"><i></i>JPL Horizons ephemeris</span>
         </div>
-      </div>
-      <div class="rv" data-d="1">
-        <dl class="readout">
-          <div><dt>Object</dt><dd class="hi">2019 BE5</dd></div>
-          <div><dt>Detections</dt><dd>7 across 2 fields</dd></div>
-          <div><dt>Arc length</dt><dd>70.2 min</dd></div>
-          <div><dt>Apparent rate</dt><dd class="hi">6 903 ″/hr</dd></div>
-          <div><dt>Position angle</dt><dd>282.8°</dd></div>
-          <div><dt>Fit residual</dt><dd class="hi">11.2″ rms</dd></div>
-          <div><dt>Catalogue match</dt><dd>rate ratio 1.04</dd></div>
-          <div><dt>Classification</dt><dd style="color:var(--gr)">RECOVERY</dd></div>
-        </dl>
-        <p style="margin-top:20px;color:var(--ink-3);font-size:12.5px;line-height:1.6;max-width:44ch">
-          Found blind &mdash; no ephemeris was supplied to the detector. Matched afterwards against the
-          minor-planet centre by <em>motion vector</em>, not position: the catalogue&rsquo;s own short-arc
-          solution was 430&Prime; off, and only the measured rate confirmed identity. Detection was never
-          told where to look. That is what makes it a recovery rather than a check.
-          <a href="tutorial-motion.html" data-magnet style="color:var(--cy)">The motion branch, in full &rarr;</a>
-        </p>
       </div>
     </div>
   </div>
@@ -1195,7 +1106,7 @@ footer{border-top:1px solid var(--line);padding-block:clamp(34px,5vw,64px) 30px;
 <section id="objects" class="pad" aria-labelledby="objH">
   <div class="wrap">
     <div class="shead rv">
-      <span class="num">&mdash; 04 &middot; WHAT IT IS <span class="bdg bdg-real">REAL</span></span>
+      <span class="num">&mdash; 04 &middot; WHAT IT IS</span>
       <h2 id="objH">Most of what it finds never moves at all.</h2>
       <p>The streak branch is one half. The other half asks a harder question of a source that sits
          perfectly still and simply changes brightness: is it real, and what is it? A pretrained gate
@@ -1248,7 +1159,7 @@ footer{border-top:1px solid var(--line);padding-block:clamp(34px,5vw,64px) 30px;
 <section id="coverage" class="pad" aria-label="All-sky coverage">
   <div class="wrap">
     <div class="shead rv">
-      <span class="num">05 &mdash; COVERAGE <span class="bdg bdg-real">REAL</span></span>
+      <span class="num">05 &mdash; COVERAGE</span>
       <h2>The sky we have actually looked at.</h2>
       <p>Here's a visual showing the real sky cells we've actually harvested from ZTF's archive — 29
          quadrants of real data across five UT nights between 2018 and 2020, plotted at their true
@@ -1276,7 +1187,7 @@ footer{border-top:1px solid var(--line);padding-block:clamp(34px,5vw,64px) 30px;
 <section id="tools" class="pad scrimmed" aria-labelledby="toolsH">
   <div class="wrap">
     <div class="shead rv">
-      <span class="num">&mdash; 06 &middot; THE REAL THING <span class="bdg bdg-real">REAL</span></span>
+      <span class="num">&mdash; 06 &middot; THE REAL THING</span>
       <h2 id="toolsH">Four ways into the real data.</h2>
       <p>Everything above this line is a page about a pipeline. These four are the pipeline's actual
          output, rendering real ZTF observations in your browser. They need a local server &mdash; the
@@ -1311,12 +1222,50 @@ footer{border-top:1px solid var(--line);padding-block:clamp(34px,5vw,64px) 30px;
   </div>
 </section>
 
+<section class="pad" id="plans" aria-labelledby="plansH">
+  <div class="wrap">
+    <div class="shead rv">
+      <span class="num">&mdash; 07 &middot; NOW AND NEXT</span>
+      <h2 id="plansH">What it does now, and what comes next.</h2>
+      <p>This is a project in progress. "Working now" is what runs today. "Planned" is not built yet.</p>
+    </div>
+    <div class="nn rv" data-d="1">
+      <div class="nn-col nn-now">
+        <span class="tag">Working now</span>
+        <h3>One survey, a limited set of sky.</h3>
+        <ul>
+          <li><strong>One pipeline, end to end.</strong> It aligns images, subtracts the static sky,
+              detects what changed, classifies it, and links moving objects within a night.</li>
+          <li><strong>Real ZTF data only.</strong> Every image comes from the Zwicky Transient
+              Facility's public archive at Palomar.</li>
+          <li><strong>A limited set of fields and nights.</strong> The survey map, sky cells and
+              difference viewer show the patches of sky processed so far, not the whole sky.</li>
+          <li><strong>Recoveries, not discoveries.</strong> It found the known asteroid 2019 BE5
+              without being told where to look. It has not discovered anything new.</li>
+        </ul>
+      </div>
+      <div class="nn-col nn-next">
+        <span class="tag">Planned</span>
+        <h3>More data, more sky, more surveys.</h3>
+        <ul>
+          <li><strong>More images and data on the platform.</strong> Process more nights and more
+              exposures, so each patch of sky has a longer record.</li>
+          <li><strong>Images from different fields.</strong> Add more parts of the sky beyond the
+              fields covered today.</li>
+          <li><strong>Expanding beyond ZTF.</strong> Bring in imaging from other surveys, so the
+              pipeline is not tied to one telescope.</li>
+        </ul>
+      </div>
+    </div>
+    <p class="nn-note rv" data-d="2">None of the planned items are built yet, and there is no fixed timeline for them.</p>
+  </div>
+</section>
+
 <!-- ═════════════════════ CTA ═════════════════════ -->
 <section class="cta wrap" id="cta">
   <span class="tag rv">Public ZTF data &middot; pretrained public models &middot; no discovery claimed</span>
   <h2 class="rv" data-d="1">Nothing moves unseen.</h2>
-  <p class="rv" data-d="2">Everything above is an invented instrument wrapped around a real pipeline. The two
-     views behind these buttons are the pipeline itself, rendering real ZTF observations from
+  <p class="rv" data-d="2">The two views behind these buttons are the pipeline itself, rendering real ZTF observations from
      field&nbsp;468 and every other patch of sky it has processed.</p>
   <div class="mag-pair rv" data-d="3">
     <a class="mag" href="../ui/survey.html" data-magnet id="surveyCta">
@@ -1370,15 +1319,15 @@ footer{border-top:1px solid var(--line);padding-block:clamp(34px,5vw,64px) 30px;
       <span>&copy; 2026 NOCTIS Imaging</span>
       <span id="footClock">&mdash; &middot; &mdash;</span>
     </div>
-    <p class="foot-aff">Built as part of the PVNet internship with the PVNet Foundation. This is an independent project &mdash; <strong>not an official ZTF, Rubin Observatory, SLAC, NASA, or Palomar Observatory project</strong>, and not endorsed by any of them. ZTF imagery is used from its public archive.</p>
+    <p class="foot-aff">Research &amp; Development Project developed through PVNet Advanced Technology Research &amp; Education Internship Program. <strong>Not an official ZTF, Rubin Observatory, SLAC, NASA, or Palomar Observatory project.</strong> This is an independent project, not endorsed by any of them. ZTF imagery is used from its public archive.</p>
   </div>
 </footer>
 
 <script>
 /* ═══════════════════════════════════════════════════════════════════════
-   NOCTIS ARRAY
+   NOCTIS Imaging
    Single-file, no build step. Everything below is hand-rolled:
-   raw WebGL2 (starfield + volumetric nebula + SDF raymarch + 2-level
+   raw WebGL2 (starfield + volumetric nebula + 2-level
    bloom + chromatic aberration + grain), a smooth scroll scrubber,
    canvas dataviz, and a WebAudio drone. No runtime dependencies.
    ═══════════════════════════════════════════════════════════════════════ */
@@ -1613,59 +1562,6 @@ const GL = (() => {
   }
 
   /* ------------------------------------------------------------------
-     SDF INSTRUMENT — a ring of 18 apertures. Sphere-traced, bounded by
-     an analytic bounding sphere so off-object pixels cost ~nothing.
-     ------------------------------------------------------------------ */
-  float sdTorus(vec3 p, vec2 t){ vec2 q=vec2(length(p.xz)-t.x,p.y); return length(q)-t.y; }
-  float mapSDF(vec3 p){
-    p.xz = rot(uTime*0.055)*p.xz;
-    p.yz = rot(1.02)*p.yz;   // tilt enough to read as an ellipse, not an edge-on bar
-    float d = sdTorus(p, vec2(1.30, 0.008));
-    float an = atan(p.z,p.x), rr = length(p.xz);
-    float k = TAU/18.0;
-    an = mod(an + k*0.5, k) - k*0.5;
-    vec3 q = vec3(rr*cos(an), p.y, rr*sin(an));
-    d = min(d, length(q - vec3(1.30,0.0,0.0)) - 0.034);
-    d = min(d, sdTorus(p, vec2(0.62, 0.004)));
-    return d;
-  }
-  vec3 instrument(vec3 ro, vec3 rd){
-    // bounding sphere r=1.5
-    float b = dot(ro,rd), c = dot(ro,ro) - 2.25;
-    float h = b*b - c;
-    if(h < 0.0) return vec3(0.0);
-    h = sqrt(h);
-    float t0 = max(-b - h, 0.0), t1 = -b + h;
-    if(t1 <= 0.0) return vec3(0.0);
-    float t = t0, glow = 0.0, hit = -1.0;
-    for(int i=0;i<64;i++){
-      vec3 p = ro + rd*t;
-      float d = mapSDF(p);
-      // tight falloff + a hard cap: an uncapped 1/d² accumulator over 64 steps
-      // blows the ring out into a solid bar once bloom gets hold of it.
-      glow += 0.0009/(0.004 + d*d*110.0);
-      if(d < 0.0016){ hit = t; break; }
-      t += max(d*0.85, 0.004);
-      if(t > t1) break;
-    }
-    glow = min(glow, 0.9);
-    vec3 col = vec3(0.0);
-    if(hit > 0.0){
-      vec3 p = ro + rd*hit;
-      vec2 e = vec2(0.0012,0.0);
-      vec3 n = normalize(vec3(mapSDF(p+e.xyy)-mapSDF(p-e.xyy),
-                              mapSDF(p+e.yxy)-mapSDF(p-e.yxy),
-                              mapSDF(p+e.yyx)-mapSDF(p-e.yyx)));
-      float fres = pow(1.0 - max(dot(n,-rd),0.0), 2.4);
-      float lam  = max(dot(n, normalize(vec3(0.5,0.8,-0.4))), 0.0);
-      col = mix(vec3(0.16,0.55,0.80), vec3(1.0,0.62,0.28), fres) * (0.22 + lam*0.6);
-      col += fres*vec3(0.5,0.9,1.2)*0.55;
-    }
-    col += glow * mix(vec3(0.24,0.62,0.95), vec3(1.0,0.58,0.26), 0.35+0.35*sin(uTime*0.3));
-    return col;
-  }
-
-  /* ------------------------------------------------------------------
      DIFFERENCE IMAGE — what the pipeline actually sees. Correlated
      noise + a few residual dipoles + one moving streak.
      ------------------------------------------------------------------ */
@@ -1733,16 +1629,6 @@ const GL = (() => {
     sky += starLayer(uv + par*1.00, 42.0, 91.3, 0.42, 460.0);
     // deep stack pulls out fainter stars and tightens the PSF
     sky += starLayer(uv + par*1.00, 62.0, 137.9, 0.30*uRef, 720.0);
-
-    /* --- INSTRUMENT -------------------------------------------------- */
-    // Park the ring in the negative space above-right of the headline. A larger
-    // z-divisor MAGNIFIES (same uv ⇒ narrower angle), so 0.95 is what keeps it
-    // subject-sized instead of sprawling across the type. The offset is clamped
-    // by aspect so it doesn't sail off a portrait viewport.
-    vec3 ro = vec3(0.0, 0.34, 5.40);
-    vec3 rd = normalize(vec3((uv - vec2(min(0.47, asp*0.31), 0.10))*1.0, -0.95));
-    float instOn = (1.0-uDiff)*(1.0-uRef)*smoothstep(0.10,0.0,uScroll);
-    if(instOn > 0.001) sky += instrument(ro, rd)*instOn*0.62;
 
     // horizon glow / airglow gradient
     sky += vec3(0.05,0.10,0.20) * smoothstep(0.55,-0.55,uv.y) * 0.34 * (1.0-uRef);
@@ -1954,7 +1840,7 @@ const GL = (() => {
 })();
 
 /* ═══════════════════════════════════════════════════════════════════════
-   2 · PRELOADER — iris blades + fake-but-honest boot log
+   2 · PRELOADER — iris blades + loading log
    ═══════════════════════════════════════════════════════════════════════ */
 (function preloader(){
   const blades = $('#irisBlades'), ticks = $('#irisTicks');
@@ -1991,9 +1877,8 @@ const GL = (() => {
     ticks.appendChild(l);
   }
   const LOG=[
-    'initialising aperture control','homing 18 tube encoders','loading deep reference stack',
-    'photometric zero-point lock','warming classification cascade','building sky index · aitoff',
-    'shutter armed — array nominal'
+    'loading page','loading fonts','preparing the sky background',
+    'loading pipeline figures','drawing the coverage map','ready'
   ];
   const fill=$('#preFill'), num=$('#preNum'), log=$('#preLog'), pre=$('#pre');
   let p=0, done=false, li=-1;
@@ -2018,7 +1903,7 @@ const GL = (() => {
       num.textContent='100';
       fill.style.right='0%';
       setIris(1, el*0.16);
-      log.textContent='shutter armed — array nominal';
+      log.textContent='ready';
       setTimeout(()=>{
         pre.classList.add('done');
         document.body.classList.add('lit');
@@ -2148,7 +2033,7 @@ const canvasFade = (() => {
    5 · CURSOR (spring) + MAGNETIC ELEMENTS
    ═══════════════════════════════════════════════════════════════════════ */
 const cursor = (() => {
-  const ring = $('.cur'), dot = $('.cur-dot'), read = $('#curRead');
+  const ring = $('.cur'), dot = $('.cur-dot');
   let x=innerWidth/2,y=innerHeight/2,rx=x,ry=y,dx=x,dy=y;
   let magnets=[];
   const refresh = ()=>{ magnets = $$('[data-magnet]'); };
@@ -2158,14 +2043,6 @@ const cursor = (() => {
     x=e.clientX; y=e.clientY;
     S.mxT = (x/innerWidth)*2-1;
     S.myT = -((y/innerHeight)*2-1);
-    // fake but self-consistent equatorial readout
-    const ra  = (150.02 + S.mxT*0.42 + 360)%360;
-    const dec = 2.18 + S.myT*0.24;
-    const h = Math.floor(ra/15), m = Math.floor((ra/15-h)*60), s=Math.floor((((ra/15-h)*60)-m)*60);
-    const dd = Math.floor(Math.abs(dec)), dm = Math.floor((Math.abs(dec)-dd)*60);
-    read.textContent = `α ${String(h).padStart(2,'0')}:${String(m).padStart(2,'0')}:${String(s).padStart(2,'0')}  δ ${dec<0?'−':'+'}${String(dd).padStart(2,'0')}°${String(dm).padStart(2,'0')}′`;
-    $('#tRa').textContent = `${String(h).padStart(2,'0')}:${String(m).padStart(2,'0')}:${String(s).padStart(2,'0')}`;
-    $('#tDec').textContent = `${dec<0?'−':'+'}${String(dd).padStart(2,'0')}°${String(dm).padStart(2,'0')}′`;
   }, {passive:true});
 
   function frame(){
@@ -2191,7 +2068,6 @@ const cursor = (() => {
     ring.style.transform=`translate3d(${tx}px,${ty}px,0)`;
     dot.style.transform =`translate3d(${dx}px,${dy}px,0)`;
     ring.classList.toggle('is-hot',hot);
-    ring.classList.toggle('show-read', !hot);
   }
   return {frame, refresh};
 })();
@@ -2241,46 +2117,6 @@ const cursor = (() => {
     });
   },{threshold:.4});
   $$('[data-count]').forEach(el=>cio.observe(el));
-})();
-
-/* ═══════════════════════════════════════════════════════════════════════
-   7 · CANDIDATE STREAM
-   ═══════════════════════════════════════════════════════════════════════ */
-(function stream(){
-  const body = $('#streamBody');
-  if(!body) return;
-  let n = 0, timer = null;
-  const rnd = (a,b)=>a+Math.random()*(b-a);
-
-  function row(){
-    n++;
-    const p = Math.random();
-    let cls,label,score;
-    if(p<0.06){ cls='v-fast'; label='fast · short'; score=rnd(.90,.999); }
-    else if(p<0.30){ cls='v-real'; label='real'; score=rnd(.55,.97); }
-    else { cls='v-bog'; label='bogus'; score=rnd(.001,.42); }
-    const d=document.createElement('div');
-    d.className='srow '+cls;
-    const ra=(149.6+Math.random()*0.9), dec=(1.8+Math.random()*0.8);
-    d.innerHTML =
-      `<span class="sid">src_${(p<0.5?'p':'m')}1_${String(n%1000).padStart(3,'0')}</span>`+
-      `<span class="scoord">α ${ra.toFixed(4)}  δ +${dec.toFixed(4)}  ·  snr ${rnd(3.1,142).toFixed(1)}  ·  elong ${rnd(1.02,6.4).toFixed(2)}</span>`+
-      `<span class="sbar" style="--v:${score.toFixed(3)}"><i></i></span>`+
-      `<span class="sp">${score.toFixed(3)}</span>`+
-      `<span class="sv">${label}</span>`;
-    body.prepend(d);
-    while(body.children.length>26) body.lastElementChild.remove();
-    if(cls==='v-fast') audio.blip(3);
-  }
-  for(let i=0;i<14;i++) row();
-
-  const io=new IntersectionObserver(es=>{
-    es.forEach(e=>{
-      if(e.isIntersecting && !timer && !RM){ timer=setInterval(row, 780); }
-      else if(!e.isIntersecting && timer){ clearInterval(timer); timer=null; }
-    });
-  },{threshold:.05});
-  io.observe(body);
 })();
 
 /* ═══════════════════════════════════════════════════════════════════════
@@ -2432,11 +2268,24 @@ const cursor = (() => {
   const g=(n,a)=>{const e=document.createElementNS(NS,n);for(const k in a)e.setAttribute(k,a[k]);return e;};
   const grid=$('#plotGrid');
 
-  // synthetic-but-consistent track: 7 points on a line + small scatter
+  // REAL 2019 BE5 data, from ui/data/be5_truth.json (2019-01-31, 07:42–08:52 UTC).
+  // t = fraction of the 70.2-min arc; v = great-circle offset from the first
+  // detection, in units of 2.25 deg. The eighth linker point (57" residual) is
+  // the outlier the linker rejects, so the 7 kept detections are plotted.
+  const OFF=2.25;
   const pts=[
-    {t:0.00, o:  0.9}, {t:0.09, o: -1.3}, {t:0.17, o:  0.4},
-    {t:0.52, o: -0.7}, {t:0.60, o:  1.4}, {t:0.93, o: -0.5}, {t:1.00, o: 0.8}
-  ];
+    {t:0.0000, d:0.0000}, {t:0.0727, d:0.1693}, {t:0.1454, d:0.3314},
+    {t:0.5759, d:1.3017}, {t:0.9297, d:2.0877}, {t:0.9905, d:2.2237}, {t:1.0000, d:2.2452}
+  ].map(p=>({t:p.t, v:p.d/OFF}));
+  // JPL Horizons positions at every exposure time, same offset convention
+  const hz=[
+    [0.0000,0.0031],[0.0727,0.1630],[0.1454,0.3287],[0.4331,0.9794],
+    [0.5759,1.2995],[0.9297,2.0837],[0.9905,2.2173],[1.0000,2.2381]
+  ].map(([t,d])=>({t, v:d/OFF}));
+  // least-squares straight line through the kept detections
+  const n=pts.length, mt=pts.reduce((a,p)=>a+p.t,0)/n, mv=pts.reduce((a,p)=>a+p.v,0)/n;
+  const slope=pts.reduce((a,p)=>a+(p.t-mt)*(p.v-mv),0)/pts.reduce((a,p)=>a+(p.t-mt)**2,0);
+  const icpt=mv-slope*mt, fitV=t=>icpt+slope*t;
   const x = t=>L + t*(W-L-R);
   const y = v=>T + (1-v)*(H-T-B);
 
@@ -2453,52 +2302,37 @@ const cursor = (() => {
   grid.appendChild(g('line',{x1:L,y1:T,x2:L,y2:H-B,class:'plot-ax'}));
 
   const tl=(t,l)=>{const e=g('text',{x:x(t),y:H-B+16,'text-anchor':'middle',class:'plot-lbl'});e.textContent=l;grid.appendChild(e);};
-  tl(0,'08:02'); tl(0.25,'08:20'); tl(0.5,'08:37'); tl(0.75,'08:54'); tl(1,'09:12');
+  tl(0,'07:42'); tl(0.25,'07:59'); tl(0.5,'08:17'); tl(0.75,'08:35'); tl(1,'08:52');
   const yl=(v,l)=>{const e=g('text',{x:L-9,y:y(v)+3,'text-anchor':'end',class:'plot-lbl'});e.textContent=l;grid.appendChild(e);};
   yl(0,'0.0'); yl(0.5,'1.1'); yl(1,'2.25');
   const ax1=g('text',{x:(L+W-R)/2,y:H-8,'text-anchor':'middle',class:'plot-lbl'}); ax1.textContent='UTC  ·  2019-01-31  ·  arc 70.2 min'; grid.appendChild(ax1);
   const ax2=g('text',{x:14,y:(T+H-B)/2,'text-anchor':'middle',class:'plot-lbl',transform:`rotate(-90 14 ${(T+H-B)/2})`}); ax2.textContent='great-circle offset  (deg)'; grid.appendChild(ax2);
 
-  // field boundary marker — the track crosses into an adjacent field
-  const fb=g('line',{x1:x(0.34),y1:T,x2:x(0.34),y2:H-B,stroke:'currentColor',class:'plot-grid','stroke-dasharray':'2 4'});
-  grid.appendChild(fb);
-  const fbt=g('text',{x:x(0.345),y:T+12,class:'plot-lbl'}); fbt.textContent='field boundary'; grid.appendChild(fbt);
-
-  // Catalogue ephemeris, deliberately offset from the fit — that gap IS the
-  // story: position disagreed, the measured rate is what confirmed identity.
-  const eph=g('path',{class:'plot-truth',d:`M${x(0)},${y(0.095)} L${x(1)},${y(1.045)}`});
+  // JPL Horizons ephemeris (the true position at each exposure)
+  const eph=g('path',{class:'plot-truth',d:hz.map((h,i)=>`${i?'L':'M'}${x(h.t)},${y(h.v)}`).join(' ')});
   grid.appendChild(eph);
-  const ephT=g('text',{x:x(0.30),y:y(0.70),class:'plot-lbl',fill:'currentColor'});
-  ephT.setAttribute('class','plot-lbl');
-  ephT.textContent='catalogue offset 430″';
-  ephT.setAttribute('opacity','0');
-  grid.appendChild(ephT);
-  // fitted model
-  const fit=g('path',{class:'plot-fit',d:`M${x(0)},${y(0.02)} L${x(1)},${y(0.98)}`});
+  // fitted straight-line motion model
+  const fit=g('path',{class:'plot-fit',d:`M${x(0)},${y(fitV(0))} L${x(1)},${y(fitV(1))}`});
   grid.appendChild(fit);
 
   const dots=[], resid=[];
   pts.forEach(p=>{
-    const base = 0.02 + p.t*0.96;
-    const yv = base + p.o*0.012;
-    const r=g('line',{class:'plot-res',x1:x(p.t),y1:y(base),x2:x(p.t),y2:y(yv)});
+    const r=g('line',{class:'plot-res',x1:x(p.t),y1:y(fitV(p.t)),x2:x(p.t),y2:y(p.v)});
     grid.appendChild(r); resid.push(r);
-    const c=g('circle',{class:'plot-pt',cx:x(p.t),cy:y(yv),r:4.2});
+    const c=g('circle',{class:'plot-pt',cx:x(p.t),cy:y(p.v),r:4.2});
     grid.appendChild(c); dots.push(c);
   });
 
   const io=new IntersectionObserver(es=>{
     es.forEach(e=>{
       if(!e.isIntersecting) return; io.unobserve(e.target);
-      const len = Math.hypot(x(1)-x(0), y(0.98)-y(0.02));
+      const len = Math.hypot(x(1)-x(0), y(fitV(1))-y(fitV(0)));
       // NB: drive dashoffset inline too — an inline dasharray/offset outranks
       // the .draw class rule, which silently leaves the line undrawn.
       fit.style.strokeDasharray = len; fit.style.strokeDashoffset = len;
       fit.style.transition = 'stroke-dashoffset 2s cubic-bezier(.16,1,.3,1)';
       requestAnimationFrame(()=>{ fit.style.strokeDashoffset = '0'; });
       eph.classList.add('draw');
-      ephT.style.transition='opacity .6s 1.4s';
-      requestAnimationFrame(()=>{ ephT.setAttribute('opacity','.8'); });
       dots.forEach((d,i)=>setTimeout(()=>d.classList.add('draw'), 320+i*130));
       resid.forEach((r,i)=>setTimeout(()=>r.classList.add('draw'), 900+i*90));
     });

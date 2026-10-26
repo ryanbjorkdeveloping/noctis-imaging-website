@@ -5,9 +5,8 @@
    showcase/about.html: same token names, same typography, same nav, same card
    idiom, so this reads as the third page in that family.
 
-   It shares the LOOK ONLY. showcase/ describes an invented observatory; every
-   number here comes from ui/data/survey/*.json, exported from our real ZTF
-   pipeline. No fictional branding, site, or statistic appears on this page.
+   Every number here comes from ui/data/survey/*.json, exported from our real
+   ZTF pipeline.
 
    Two themes, matching the family:
      night  → operations console, deep-space dark

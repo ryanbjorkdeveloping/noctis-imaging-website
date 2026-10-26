@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>About — NOCTIS ARRAY</title>
-<meta name="description" content="The real project behind the NOCTIS ARRAY design demo: an AI-based astronomical image change-detection pipeline built on real ZTF data, why it exists, and how it was built end to end.">
+<title>About — NOCTIS Imaging</title>
+<meta name="description" content="NOCTIS Imaging: an AI-based astronomical image change-detection pipeline built on real ZTF data, why it exists, and how it was built end to end.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,100..900&family=JetBrains+Mono:wght@200;400;700&display=swap" rel="stylesheet">
@@ -12,7 +12,7 @@
 
 <style>
 /* ═══════════════════════════════════════════════════════════════
-   NOCTIS ARRAY — design tokens
+   NOCTIS Imaging — design tokens
    Identical to index.html. This page is standalone by design:
    two files, one system, no shared stylesheet to go stale.
      night  → operations console, deep-space dark
@@ -154,12 +154,6 @@ html[data-theme="plate"] .scan{opacity:.16;mix-blend-mode:multiply}
 .cur-dot{width:4px;height:4px;margin:-2px 0 0 -2px;border-radius:50%;background:var(--am)}
 .cur.is-hot{width:64px;height:64px;margin:-32px 0 0 -32px;opacity:1;border-color:var(--am)}
 .cur.is-hot::before,.cur.is-hot::after{background:var(--am)}
-.cur-read{
-  position:absolute;left:26px;top:20px;white-space:nowrap;
-  font-family:var(--ff-m);font-size:9px;letter-spacing:.14em;color:var(--cy);
-  opacity:0;transition:opacity .35s;text-transform:uppercase;
-}
-.cur.show-read .cur-read{opacity:.85}
 @media (hover:none),(pointer:coarse){.cur,.cur-dot{display:none}}
 
 /* ═════════ FILE:// GUARD ═════════ */
@@ -384,6 +378,11 @@ section[id]{scroll-margin-top:82px}
   font-variation-settings:'wght' 780,'wdth' 88;
   margin-bottom:clamp(18px,2.4vw,32px);
 }
+.ah-kicker{
+  max-width:34ch;margin-bottom:clamp(14px,2vw,24px);
+  font-size:clamp(19px,2.1vw,30px);line-height:1.18;letter-spacing:-.01em;
+  font-variation-settings:'wght' 620,'wdth' 92;color:var(--ink);
+}
 .ah .ln{display:block;overflow:hidden;padding-bottom:.06em}
 .ah .ch{
   display:inline-block;
@@ -588,6 +587,22 @@ footer{border-top:1px solid var(--line);padding-block:clamp(34px,5vw,64px) 30px;
   .ridge-line{stroke-dashoffset:0}
   .bar{transform:none}
 }
+
+/* now vs next */
+.nn{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1px;background:var(--line);border:1px solid var(--line)}
+.nn-col{background:var(--card);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);padding:clamp(22px,3vw,38px)}
+.nn-col .tag{display:inline-block;margin-bottom:14px}
+.nn-now .tag{color:var(--cy)}
+.nn-next .tag{color:var(--am)}
+.nn-col h3{font-size:clamp(19px,1.8vw,25px);line-height:1.12;letter-spacing:-.02em;font-variation-settings:'wght' 620,'wdth' 92;margin:0 0 16px}
+.nn-col ul{list-style:none;margin:0;padding:0;display:grid;gap:12px}
+.nn-col li{position:relative;padding-left:20px;color:var(--ink-2);font-size:clamp(13.5px,1vw,15.5px);line-height:1.58}
+.nn-col li::before{content:"";position:absolute;left:0;top:.62em;width:8px;height:1px;background:currentColor;opacity:.7}
+.nn-now li::before{background:var(--cy)}
+.nn-next li::before{background:var(--am)}
+.nn-col li strong{color:var(--ink);font-variation-settings:'wght' 600}
+.nn-note{margin-top:18px;color:var(--ink-2);font-size:clamp(12.5px,.9vw,14px);max-width:70ch}
+@media (max-width:760px){.nn{grid-template-columns:1fr}}
 </style>
 <link rel="stylesheet" href="../site-nav.css">
 <link rel="stylesheet" href="../site-mobile.css">
@@ -603,7 +618,7 @@ footer{border-top:1px solid var(--line);padding-block:clamp(34px,5vw,64px) 30px;
 <div class="overlay-fx" aria-hidden="true"></div>
 
 <!-- ═════════ CURSOR ═════════ -->
-<div class="cur" aria-hidden="true"><div class="cur-read" id="curRead">—</div></div>
+<div class="cur" aria-hidden="true"></div>
 <div class="cur-dot" aria-hidden="true"></div>
 
 <!-- ═════════ FILE:// GUARD ═════════ -->
@@ -687,9 +702,11 @@ footer{border-top:1px solid var(--line);padding-block:clamp(34px,5vw,64px) 30px;
   <div class="ahero-grid" aria-hidden="true"></div>
   <div class="wrap">
     <div class="ahero-top">
-      <div class="tag">About the project<br>PVNet internship · PVNet Foundation</div>
+      <div class="tag">About the project</div>
       <div class="tag" style="text-align:right">Started 2026-06<br>Six stages, working end to end</div>
     </div>
+
+    <p class="ah-kicker">Research &amp; Development Project developed through PVNet Advanced Technology Research &amp; Education Internship Program.</p>
 
     <h1 class="ah" id="ahT">
       <span class="ln">A MACHINE FOR</span>
@@ -719,15 +736,10 @@ footer{border-top:1px solid var(--line);padding-block:clamp(34px,5vw,64px) 30px;
 <!-- ═════════════════════ DISCLOSURE ═════════════════════ -->
 <section class="wrap" id="disclosure" aria-labelledby="truthH" style="padding-block:clamp(20px,3vw,40px)">
   <div class="truth rv">
-    <div class="truth-k"><span class="tag">Disclosure</span><i aria-hidden="true"></i></div>
+    <div class="truth-k"><span class="tag">The project</span><i aria-hidden="true"></i></div>
     <div>
-      <h2 id="truthH">NOCTIS ARRAY is a design skin. What's under it is real.</h2>
-      <p>The Overview page, the eighteen-tube instrument, Cerro Tácana, the alert-latency numbers —
-        that's an invented observatory, built as a web-design demonstration wrapped around this
-        project's real technical spine. <strong>This page is the exception.</strong> It describes
-        the actual project: a solo build, done during a PVNet internship, using real ZTF survey
-        data and a real pipeline. Nothing below is fiction.</p>
-      <p><strong>A PVNet internship project.</strong> This pipeline and website were built as part of the PVNet internship, with the PVNet Foundation. It is an independent student project: it is <strong>not an official ZTF, Rubin Observatory, SLAC, NASA, or Palomar Observatory project</strong>, and none of those organizations endorse it. It uses ZTF imagery from the public archive and pretrained models that their authors published openly.</p>
+      <h2 id="truthH">A real pipeline on real public data.</h2>
+      <p><strong>Research &amp; Development Project developed through PVNet Advanced Technology Research &amp; Education Internship Program.</strong> <strong>Not an official ZTF, Rubin Observatory, SLAC, NASA, or Palomar Observatory project.</strong> It is an independent student project, and none of those organizations endorse it. It uses ZTF imagery from the public archive and pretrained models that their authors published openly.</p>
       <p>Training a real-time astronomical classifier from scratch costs compute and a labeled
         dataset a solo project doesn't have. So the realistic goal here was never "discover
         something new" — it was to take existing, published, pretrained systems (braai, ALeRCE's
@@ -1024,11 +1036,48 @@ footer{border-top:1px solid var(--line);padding-block:clamp(34px,5vw,64px) 30px;
 
     <div class="disc rv" data-d="2">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l9 16H3l9-16zM12 9v5M12 17v.5"/></svg>
-      <p><b>Open source, no sign-up.</b> Everything on this page is the real project. NOCTIS ARRAY,
-         the invented observatory on the Overview page, is a design skin built as a demonstration —
-         but the difference viewer, survey browser, and cell stacks it links to render genuine
-         public ZTF data through this actual pipeline, with no discovery claimed anywhere.</p>
+      <p><b>No sign-up.</b> The difference viewer, survey browser, and cell stacks render genuine
+         public ZTF data through this pipeline, with no discovery claimed anywhere.</p>
     </div>
+  </div>
+</section>
+
+<section class="pad" id="plans" aria-labelledby="plansH">
+  <div class="wrap">
+    <div class="shead rv">
+      <span class="num">&mdash; 06 &middot; NOW AND NEXT</span>
+      <h2 id="plansH">What it does now, and what comes next.</h2>
+      <p>This is a project in progress. "Working now" is what runs today. "Planned" is not built yet.</p>
+    </div>
+    <div class="nn rv" data-d="1">
+      <div class="nn-col nn-now">
+        <span class="tag">Working now</span>
+        <h3>One survey, a limited set of sky.</h3>
+        <ul>
+          <li><strong>One pipeline, end to end.</strong> It aligns images, subtracts the static sky,
+              detects what changed, classifies it, and links moving objects within a night.</li>
+          <li><strong>Real ZTF data only.</strong> Every image comes from the Zwicky Transient
+              Facility's public archive at Palomar.</li>
+          <li><strong>A limited set of fields and nights.</strong> The survey map, sky cells and
+              difference viewer show the patches of sky processed so far, not the whole sky.</li>
+          <li><strong>Recoveries, not discoveries.</strong> It found the known asteroid 2019 BE5
+              without being told where to look. It has not discovered anything new.</li>
+        </ul>
+      </div>
+      <div class="nn-col nn-next">
+        <span class="tag">Planned</span>
+        <h3>More data, more sky, more surveys.</h3>
+        <ul>
+          <li><strong>More images and data on the platform.</strong> Process more nights and more
+              exposures, so each patch of sky has a longer record.</li>
+          <li><strong>Images from different fields.</strong> Add more parts of the sky beyond the
+              fields covered today.</li>
+          <li><strong>Expanding beyond ZTF.</strong> Bring in imaging from other surveys, so the
+              pipeline is not tied to one telescope.</li>
+        </ul>
+      </div>
+    </div>
+    <p class="nn-note rv" data-d="2">None of the planned items are built yet, and there is no fixed timeline for them.</p>
   </div>
 </section>
 
@@ -1089,13 +1138,13 @@ footer{border-top:1px solid var(--line);padding-block:clamp(34px,5vw,64px) 30px;
       <span>&copy; 2026 NOCTIS Imaging</span>
       <span id="footClock">— · —</span>
     </div>
-    <p class="foot-aff">Built as part of the PVNet internship with the PVNet Foundation. This is an independent project &mdash; <strong>not an official ZTF, Rubin Observatory, SLAC, NASA, or Palomar Observatory project</strong>, and not endorsed by any of them. ZTF imagery is used from its public archive.</p>
+    <p class="foot-aff">Research &amp; Development Project developed through PVNet Advanced Technology Research &amp; Education Internship Program. <strong>Not an official ZTF, Rubin Observatory, SLAC, NASA, or Palomar Observatory project.</strong> This is an independent project, not endorsed by any of them. ZTF imagery is used from its public archive.</p>
   </div>
 </footer>
 
 <script>
 /* ═══════════════════════════════════════════════════════════════════════
-   NOCTIS ARRAY — about page
+   NOCTIS Imaging — about page
    Single file, no build step, classic script (no modules, no fetch), so it
    runs identically from file:// and from a server. The procedural sky and
    the construction timeline live in sibling scripts; everything below
@@ -1204,7 +1253,7 @@ function drawWhenSeen(svg){
    7 · CURSOR (spring) + MAGNETIC ELEMENTS
    ═══════════════════════════════════════════════════════════════════════ */
 var cursor = (function(){
-  var ring = $('.cur'), dot = $('.cur-dot'), read = $('#curRead');
+  var ring = $('.cur'), dot = $('.cur-dot');
   var x = innerWidth/2, y = innerHeight/2, rx = x, ry = y, dx = x, dy = y;
   var magnets = [];
   var refresh = function(){ magnets = $$('[data-magnet]'); };
@@ -1212,16 +1261,6 @@ var cursor = (function(){
 
   addEventListener('pointermove', function(e){
     x = e.clientX; y = e.clientY;
-    if(!read) return;
-    // an invented but self-consistent equatorial readout
-    var mx = (x/innerWidth)*2 - 1, my = -((y/innerHeight)*2 - 1);
-    var ra = (150.02 + mx*0.42 + 360) % 360;
-    var dec = 2.18 + my*0.24;
-    var h = Math.floor(ra/15), m = Math.floor((ra/15-h)*60), s = Math.floor((((ra/15-h)*60)-m)*60);
-    var dd = Math.floor(Math.abs(dec)), dm = Math.floor((Math.abs(dec)-dd)*60);
-    var pad = function(v){ return String(v).length < 2 ? '0'+v : String(v); };
-    read.textContent = 'α ' + pad(h)+':'+pad(m)+':'+pad(s) +
-                       '  δ ' + (dec<0?'−':'+') + pad(dd)+'°'+pad(dm)+'′';
   }, {passive:true});
 
   function frame(){
@@ -1248,7 +1287,6 @@ var cursor = (function(){
     ring.style.transform = 'translate3d(' + tx.toFixed(2) + 'px,' + ty.toFixed(2) + 'px,0)';
     dot.style.transform  = 'translate3d(' + dx.toFixed(2) + 'px,' + dy.toFixed(2) + 'px,0)';
     ring.classList.toggle('is-hot', hot);
-    ring.classList.toggle('show-read', !hot);
   }
   return {frame:frame, refresh:refresh};
 })();

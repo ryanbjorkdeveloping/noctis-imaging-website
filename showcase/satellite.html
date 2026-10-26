@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Satellites &mdash; NOCTIS ARRAY</title>
-<meta name="description" content="Why satellite trails look like fast asteroids in a difference image, what actually separates a short streak from a long one, and why this pipeline refuses to link satellite-routed streaks into tracks — a real honesty constraint, explained through a fictional observatory.">
+<title>Satellites &mdash; NOCTIS Imaging</title>
+<meta name="description" content="Why satellite trails look like fast asteroids in a difference image, what actually separates a short streak from a long one, and why this pipeline refuses to link satellite-routed streaks into tracks — a real honesty constraint.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,100..900&family=JetBrains+Mono:wght@200;400;700&display=swap" rel="stylesheet">
@@ -12,7 +12,7 @@
 
 <style>
 /* ═══════════════════════════════════════════════════════════════
-   NOCTIS ARRAY — design tokens
+   NOCTIS Imaging — design tokens
    Identical to index.html. This page is standalone by design:
    two files, one system, no shared stylesheet to go stale.
      night  → operations console, deep-space dark
@@ -668,7 +668,7 @@ footer{border-top:1px solid var(--line);padding-block:clamp(34px,5vw,64px) 30px;
   </a>
   <nav class="nav-links" id="navLinks" aria-label="Primary">
     <a class="tab" href="index.html" data-nav="overview" data-magnet
-       title="The array, the sky it watches, and what the pipeline found"><span>Overview</span></a>
+       title="The project, the sky it has processed, and what the pipeline found"><span>Overview</span></a>
     <a class="tab" href="about.html" data-nav="about" data-magnet
        title="What this project is, and what it honestly is not"><span>About</span></a>
     <a class="tab" href="tutorials.html" data-nav="tutorials" data-magnet
@@ -719,7 +719,7 @@ footer{border-top:1px solid var(--line);padding-block:clamp(34px,5vw,64px) 30px;
   <div class="ahero-grid" aria-hidden="true"></div>
   <div class="wrap">
     <div class="ahero-top">
-      <div class="tag">Field notes<br>Satellites</div>
+      <div class="tag">Object guide<br>Satellites</div>
       <div class="tag" style="text-align:right">Altitude 300&ndash;1200 km<br>Crossing &lt;1 s</div>
     </div>
 
@@ -735,13 +735,12 @@ footer{border-top:1px solid var(--line);padding-block:clamp(34px,5vw,64px) 30px;
         whatever the telescope was actually trying to observe. It is a real object, moving fast, in
         a sharply defined trail &mdash; which is to say it looks exactly like the near-Earth
         asteroid the pipeline is hunting, right up until you measure how long the line is.
-        <strong>The instrument below is invented. The problem is extremely real.</strong>
       </p>
       <dl class="ahero-meta">
         <div><dt>Altitude</dt><dd>300&ndash;1200 km</dd></div>
         <div><dt>Orbital speed</dt><dd>~7.5 km/s</dd></div>
         <div><dt>Trail length</dt><dd>Edge to edge</dd></div>
-        <div><dt>Licence</dt><dd>CC-BY-4.0</dd></div>
+        <div><dt>Data source</dt><dd>ZTF &middot; Palomar</dd></div>
       </dl>
     </div>
   </div>
@@ -749,8 +748,7 @@ footer{border-top:1px solid var(--line);padding-block:clamp(34px,5vw,64px) 30px;
 
 <!-- ═════════════════════ ORIENTATION NOTE ═════════════════════ -->
 <section class="wrap" id="orientation" aria-label="Orientation" style="padding-block:clamp(20px,3vw,40px)">
-  <p class="lead rv">NOCTIS ARRAY does not exist. <em>The satellite problem does</em> &mdash; and
-    this page explains it the way a real time-domain difference-imaging pipeline actually has to
+  <p class="lead rv">This page explains the satellite problem the way a real time-domain difference-imaging pipeline actually has to
     think about it.</p>
 </section>
 
@@ -959,10 +957,9 @@ footer{border-top:1px solid var(--line);padding-block:clamp(34px,5vw,64px) 30px;
 
 <!-- ═════════════════════ CTA ═════════════════════ -->
 <section class="cta wrap">
-  <span class="tag rv">The one real thing here</span>
+  <span class="tag rv">Real ZTF data</span>
   <h2 class="rv" data-d="1">Go see what the cascade actually routed.</h2>
-  <p class="rv" data-d="2">The array, the altitude and the field notes above are invented. The
-     browsers below are not &mdash; they open the same working ZTF pipeline whose short-versus-long
+  <p class="rv" data-d="2">The browsers below open the same working ZTF pipeline whose short-versus-long
      gate is described in the panel above.</p>
   <div class="mag-pair rv" data-d="3">
     <a class="mag" href="../ui/survey.html" data-magnet id="surveyCta">
@@ -1013,13 +1010,13 @@ footer{border-top:1px solid var(--line);padding-block:clamp(34px,5vw,64px) 30px;
       <span>&copy; 2026 NOCTIS Imaging</span>
       <span id="footClock">— · —</span>
     </div>
-    <p class="foot-aff">Built as part of the PVNet internship with the PVNet Foundation. This is an independent project &mdash; <strong>not an official ZTF, Rubin Observatory, SLAC, NASA, or Palomar Observatory project</strong>, and not endorsed by any of them. ZTF imagery is used from its public archive.</p>
+    <p class="foot-aff">Research &amp; Development Project developed through PVNet Advanced Technology Research &amp; Education Internship Program. <strong>Not an official ZTF, Rubin Observatory, SLAC, NASA, or Palomar Observatory project.</strong> This is an independent project, not endorsed by any of them. ZTF imagery is used from its public archive.</p>
   </div>
 </footer>
 
 <script>
 /* ═══════════════════════════════════════════════════════════════════════
-   NOCTIS ARRAY — satellite page
+   NOCTIS Imaging — satellite page
    Single file, no build step, classic script (no modules, no fetch), so it
    runs identically from file:// and from a server. This page has no
    procedural sky and no sibling components — everything it needs is below.
@@ -1104,7 +1101,7 @@ var cursor = (function(){
   addEventListener('pointermove', function(e){
     x = e.clientX; y = e.clientY;
     if(!read) return;
-    // an invented but self-consistent equatorial readout
+    // decorative cursor readout, centred near ZTF field 468 (RA 150, Dec 2)
     var mx = (x/innerWidth)*2 - 1, my = -((y/innerHeight)*2 - 1);
     var ra = (150.02 + mx*0.42 + 360) % 360;
     var dec = 2.18 + my*0.24;

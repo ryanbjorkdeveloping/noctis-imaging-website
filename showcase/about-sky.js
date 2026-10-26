@@ -1,12 +1,9 @@
 /* ═══════════════════════════════════════════════════════════════════════════
-   NOCTIS ARRAY — ABOUT PAGE ATMOSPHERE                      #about-sky
+   NOCTIS Imaging — ABOUT PAGE ATMOSPHERE                    #about-sky
    ───────────────────────────────────────────────────────────────────────────
-   The homepage hero is loud: a raymarched nebula and a sphere-traced ring of
-   18 apertures front and centre. This page sits behind long-form body copy,
-   so it deliberately does the opposite job — it is the same observatory seen
-   as ARCHITECTURE rather than as spectacle.
+   A quiet, slow background for a page of long-form body copy.
 
-   Four layers, back to front:
+   Three layers, back to front:
      1 · SEEING WASH   two enormous, glacial colour blooms. Rendered at 1/8
                        scale into an offscreen buffer and upscaled, so a
                        full-viewport gradient costs almost nothing.
@@ -15,13 +12,8 @@
                        carried by size, alpha and pointer/scroll parallax —
                        never by giving each layer its own spin, because a real
                        sky turns as one piece.
-     3 · THE ARRAY     the one deliberate callback: a ring of EIGHTEEN
-                       apertures — the array's tube count — drawn huge, steeply
-                       inclined, and bleeding off the right edge. A single
-                       aperture warms and decays as a readout walks the ring.
-     4 · RETICLE       every ~10 s one star in the field is quietly bracketed,
-                       held, and released. The observatory doing its job at a
-                       whisper.
+     3 · RETICLE       every ~10 s one star in the field is quietly bracketed,
+                       held, and released.
 
    THEME: the page ships two art directions and this must be right in both.
    `night` is deep space — light accumulates (`lighter`), stars are bright
@@ -144,8 +136,8 @@
     g.fillStyle = grad;
     g.fillRect(0, 0, SPR_S, SPR_S);
     if (spikes) {
-      // Four-point diffraction cross — the array's spider vanes, echoed from
-      // the hero shader. Baked in, so it costs nothing at draw time.
+      // Four-point diffraction cross, echoed from the hero shader.
+      // Baked in, so it costs nothing at draw time.
       g.globalCompositeOperation = DARK ? 'lighter' : 'source-over';
       var lg = g.createLinearGradient(0, h, SPR_S, h);
       lg.addColorStop(0, rgba(col, 0)); lg.addColorStop(0.5, rgba(col, 0.5)); lg.addColorStop(1, rgba(col, 0));
@@ -312,131 +304,7 @@
     ctx.globalCompositeOperation = 'source-over';
   }
 
-  /* ── 3 · THE ARRAY — eighteen apertures ────────────────────────────────
-     The one deliberate callback to the hero. Drawn as a huge inclined ring
-     that runs off the right edge, so it reads as the building the reader is
-     standing in rather than as an object on the page. A readout walks the
-     ring one tube at a time; a full circuit takes about a minute.            */
-  var APERTURES = 18;
-  var SLOT = 3.1;                                  // seconds per tube
-  function drawArray(t){
-    /* NARROW VIEWPORTS HAVE NO MARGIN. A phone runs its measure edge to edge,
-       so the desktop trick — park the weight in the right gutter — has nothing
-       to park in. There the hoop is pushed almost entirely off the right of the
-       screen and dimmed, leaving one quiet arc in the last quarter-width.
-       Radius is anchored on WIDTH, never on max(CW,CH): on a portrait phone the
-       larger dimension is the HEIGHT, which sizes the ring off a number that
-       has nothing to do with how much horizontal room it has to hide in.       */
-    var narrow = CW < 720;
-    var AS = narrow ? 0.55 : 1;                    // array weight
-    var cx = CW * (narrow ? 1.30  : 0.875);
-    var cy = CH * (narrow ? 0.30  : 0.340);
-    var R  = narrow ? CW * 0.62 : (CW * 0.40 + CH * 0.055);
-    var RY = R * 0.38;                             // inclination
-    var rot = -t * (TAU / 640);                    // slower than the sky, and counter to it
-    var breath = 0.86 + 0.14 * Math.sin(t / 37 * TAU);
-
-    // parallax: the instrument is NEAR, so it leads the sky
-    var ox = px * CW * 1.45, oy = py * CH * 1.45 + scrollY * 0.012;
-
-    ctx.save();
-    ctx.translate((cx + ox) * DPR, (cy + oy) * DPR);
-    ctx.rotate(-0.13);
-    ctx.lineCap = 'round';
-
-    /* The two structural rings, stroked through a DIAGONAL gradient rather than
-       at a flat alpha — upper-left faint, lower-right strong. That single
-       choice does three jobs at once:
-         · the far limb (top of an inclined ellipse) fades, so the ring reads
-           as a hoop in three dimensions instead of a flat outline;
-         · the left limb — the arc that crosses the reading column — drops to
-           near-nothing, which is the whole reason the ring can be this large;
-         · the weight lands in the right margin, where there is no text.
-       One stroke each, no per-segment loop.
-
-       The ramp is anchored at the READING-COLUMN EDGE, not at the ring centre:
-       the hoop runs off the right of the viewport, so the half that is actually
-       on screen is its LEFT half. A gradient centred on the ring would fade
-       precisely the part anyone can see. Ending the ramp near ring-space
-       x ≈ -0.1R puts full weight everywhere clear of the column and ramps down
-       only across the arc that crosses text.                                   */
-    function limbGrad(rx, ry, near, far){
-      // narrow: the hoop is already off-screen, so only the depth fade applies
-      var g = narrow ? ctx.createLinearGradient(0, -ry, 0, ry)
-                     : ctx.createLinearGradient(-rx, -ry, -rx * 0.06, ry);
-      near *= AS; far *= AS;
-      g.addColorStop(0.00, rgba(C.line, far * breath));
-      g.addColorStop(0.42, rgba(C.line, (far + (near-far)*0.18) * breath));
-      g.addColorStop(1.00, rgba(C.line, near * breath));
-      return g;
-    }
-    ctx.lineWidth = Math.max(1, 1.0 * DPR);
-    ctx.strokeStyle = limbGrad(R*DPR, RY*DPR,
-                               DARK ? 3.10 : 2.10, DARK ? 0.10 : 0.12);
-    ctx.beginPath(); ctx.ellipse(0, 0, R*DPR, RY*DPR, 0, 0, TAU); ctx.stroke();
-    ctx.strokeStyle = limbGrad(R*0.47*DPR, RY*0.47*DPR,
-                               DARK ? 1.55 : 1.10, DARK ? 0.06 : 0.07);
-    ctx.beginPath(); ctx.ellipse(0, 0, R*0.47*DPR, RY*0.47*DPR, 0, 0, TAU); ctx.stroke();
-
-    // far side first, so the ring reads as a solid inclined hoop
-    var order = [], k;
-    for (k = 0; k < APERTURES; k++) order.push(k);
-    order.sort(function(a, b){
-      return Math.sin(rot + a/APERTURES*TAU) - Math.sin(rot + b/APERTURES*TAU);
-    });
-
-    var scan = t / SLOT;
-    for (var i = 0; i < APERTURES; i++) {
-      k = order[i];
-      var ang = rot + (k / APERTURES) * TAU;
-      var ax = Math.cos(ang) * R * DPR;
-      var ay = Math.sin(ang) * RY * DPR;
-      var near  = (Math.sin(ang) + 1) * 0.5;       // 1 = front of the hoop
-      // Same anchoring as the ring stroke: full weight once the tube clears the
-      // reading column, ramping to nothing across the arc that crosses it — so
-      // a tube never outshines the hoop it is mounted on, and never lights up
-      // over text.
-      var right = 1;
-      if (!narrow) {
-        right = (Math.cos(ang) + 0.42) / 0.55;
-        if (right < 0) right = 0; else if (right > 1) right = 1;
-        right = 0.06 + 0.94 * right;
-      }
-      var dep = (0.12 + 0.88 * near * near) * right * AS;
-
-      // the readout walking the ring
-      var u = (scan - k) % APERTURES; if (u < 0) u += APERTURES;
-      var hot = u < 1.7 ? (1 - u / 1.7) : 0;
-      hot *= hot;
-
-      var rad = (2.5 + 1.7 * near) * DPR;
-      var aBase = (DARK ? 0.66 : 0.55) * dep * breath;
-
-      // the tube: a short inward stalk, then the aperture itself
-      ctx.strokeStyle = rgba(C.line, dep * (DARK ? 2.2 : 1.5));
-      ctx.lineWidth = Math.max(1, 0.9 * DPR);
-      ctx.beginPath();
-      ctx.moveTo(ax * 0.955, ay * 0.955);
-      ctx.lineTo(ax * 0.885, ay * 0.885);
-      ctx.stroke();
-
-      ctx.strokeStyle = rgba(C.cy, aBase);
-      ctx.lineWidth = Math.max(1, 1.0 * DPR);
-      ctx.beginPath(); ctx.arc(ax, ay, rad, 0, TAU); ctx.stroke();
-
-      if (hot > 0.004) {
-        ctx.globalCompositeOperation = BLEND;
-        ctx.fillStyle = rgba(C.am, hot * (DARK ? 0.62 : 0.55) * dep);
-        ctx.beginPath(); ctx.arc(ax, ay, rad * 0.62, 0, TAU); ctx.fill();
-        ctx.fillStyle = rgba(C.am, hot * (DARK ? 0.14 : 0.10) * dep);
-        ctx.beginPath(); ctx.arc(ax, ay, rad * 3.4, 0, TAU); ctx.fill();
-        ctx.globalCompositeOperation = 'source-over';
-      }
-    }
-    ctx.restore();
-  }
-
-  /* ── 4 · RETICLE ───────────────────────────────────────────────────────
+  /* ── 3 · RETICLE ───────────────────────────────────────────────────────
      Every ~10 s one star is bracketed, held, released. Four corner marks,
      never a filled box, so it can never obscure the pixel it is pointing at
      — and never anything the reader is reading.                             */
@@ -509,7 +377,6 @@
     if (t - washT > 0.11 || washT < -50) { drawWash(t); washT = t; }
     if (wash) ctx.drawImage(wash, 0, 0, W, H);
 
-    drawArray(t);
     drawField(t);
     drawReticle(t);
 
@@ -539,10 +406,10 @@
   }
   function stop(){ if (raf) { cancelAnimationFrame(raf); raf = 0; } }
 
-  /* One good static frame. Not t=0 — nothing has drifted, no tube has warmed
-     and no reticle is up. 34.5 s lands mid-HOLD of the fourth reticle cycle
-     (u = 3.0, inside [RET_IN, RET_IN+RET_HOLD]) with the readout part-way round
-     the ring, so the still shows the whole composition rather than its idle. */
+  /* One good static frame. Not t=0 — nothing has drifted and no reticle is
+     up. 34.5 s lands mid-HOLD of the fourth reticle cycle
+     (u = 3.0, inside [RET_IN, RET_IN+RET_HOLD]), so the still shows the whole
+     composition rather than its idle. */
   var STILL_T = 34.5;
   function still(){
     px = pxT; py = pyT;

@@ -1,0 +1,271 @@
+# NOCTIS Imaging — a ZTF difference-imaging and detection pipeline
+
+A Python pipeline and static website that takes public time-series sky images from the
+**Zwicky Transient Facility (ZTF)**, finds what changed between visits to the same patch
+of sky, and sorts those changes into variable stars, active galaxies, fast-moving
+asteroids, satellites, and (mostly) artifacts. A browser UI then lets you look at every
+result alongside the pixels it came from.
+
+This is a student research project. It puts together existing public data, existing
+subtraction methods, and pretrained models built by other people, and connects them into
+one pipeline that works end to end and has been checked against known results. **It has
+not discovered anything new.** Its results are recoveries of catalogued objects,
+unconfirmed candidates, and classifications. The sections below try to say exactly what
+works, what doesn't, and what isn't built yet.
+
+---
+
+## About / affiliation
+
+Research & Development Project developed through PVNet Advanced Technology Research & Education Internship Program.
+
+Not an official ZTF, Rubin Observatory, SLAC, NASA, or Palomar Observatory project.
+
+- **Data:** all imagery is public ZTF survey data from the Palomar 48-inch Samuel Oschin
+  telescope, served by **IRSA** (NASA/IPAC Infrared Science Archive, Caltech/IPAC).
+- **Models:** the classifiers are **pretrained models published by other teams**, used
+  as-is with no retraining: **braai** (real/bogus), the **ALeRCE** stamp and light-curve
+  classifiers (object type), and **DeepStreaks** (streaks / fast movers).
+- **"NOCTIS Imaging"** is the name of this project and its website. It is not an
+  observatory; the telescope and data are ZTF's.
+
+---
+
+## What the pipeline does
+
+The work is organized in stages. Each stage reads the output of the one before it.
+
+| # | Stage | What happens | Main code |
+|---|-------|--------------|-----------|
+| 1 | **Query + align** | Query IRSA for every epoch of a ZTF grid cell, download frames, and reproject them onto a common pixel grid using each frame's WCS. | `ztf_data/epochs.py`, `fetch.py`, `align.py` |
+| 2 | **Difference imaging** | Median-stack many sharp epochs into a deep reference template, then subtract it from a science frame so static stars cancel and only changes remain. We tried naive subtraction, `ois` (Alard–Lupton), and `PyZOGY`. For classification we use ZTF's own official difference image. | `ztf_data/template.py`, `notebook/stage2*.ipynb` |
+| 3 | **Detect + measure** | Background/noise map, segmentation of both positive and negative residuals at 3σ (deliberately inclusive), deblending, then a catalog: position, RA/Dec, flux, S/N, elongation. Each detection gets a 63×63 (science, reference, difference) cutout. | `ztf_data/detect.py`, `measure.py` |
+| 4 | **Real/bogus + type** | **braai** scores each cutout P(real). Detections that match an ALeRCE object are typed (variable star / AGN / supernova / asteroid). An older ALeRCE stamp CNN also runs locally. | `ztf_classification/` |
+| 5 | **Motion** | Elongated detections are cut as 144×144 streak stamps and scored by the **DeepStreaks** cascade. Candidates are then linked across exposures (and adjacent fields) within one night into tracks with a measured rate and direction, and checked against the **SkyBoT** known-asteroid service. | `ztf_data/streaks.py`, `link.py`, `novelty.py` |
+| 6 | **Survey + UI** | A resumable harvester runs the pipeline over many nights and cells into a SQLite store, which is exported as static JSON for the website. | `ztf_data/harvest.py`, `store.py`, `ui/` |
+
+Each result falls into one of three categories, and the code and UI keep them apart on
+purpose:
+
+- **Recovery:** a known, catalogued object the pipeline found without being told where it was.
+- **Candidate:** something that passed a filter but hasn't been confirmed. Usually an artifact.
+- **Verdict:** a classification of a stationary source, such as a variable star or AGN.
+
+None of the three is labelled "discovery".
+
+---
+
+## Sample results
+
+All numbers come from the project's own runs. Each one comes with a short note on what it
+does and doesn't show.
+
+### The difference viewer
+
+![The difference viewer: a ZTF field with detection markers](ui/guide-img/01-default.png)
+
+*`ui/index.html`: a real ZTF field (468) with the pipeline's catalogued detections overlaid.*
+
+### Reading a cutout
+
+![A science / reference / difference cutout of a variable star](ui/guide-img/cutout-triplet.png)
+
+*One detection's 63-pixel cutout: science frame, deep reference, and difference. Amber
+means the source got brighter, cyan means it got fainter. This one is a variable star
+that braai passed.*
+
+![A difference-only cutout of the asteroid 2019 BE5 streaking](ui/guide-img/cutout-streak.png)
+
+*The near-Earth asteroid 2019 BE5 as a streak in a ZTF difference image. It was found
+without any ephemeris. It is a known object, so this is a recovery, not a discovery.*
+
+### Numbers
+
+**Real/bogus (braai).** On ZTF's own native cutouts for labelled objects, braai recall was
+**0.957** (22 of 23). On cutouts we made ourselves for our own field, recall was only
+**~0.05–0.14**. We traced the gap to a sub-pixel registration *dipole* in how we build the
+science and reference channels. The model and the data were fine. When a detection matches
+an ALeRCE object, we score braai on ZTF's native cutout instead, which raised recall on our
+own 2020 detections from **0.109 → 0.781**.
+
+**Full pipeline on one real field (2020).** 114 detections → braai gate → classification.
+Final verdicts: 36 variable stars, 12 AGN, 21 uncertain, 45 bogus. That fits a stationary
+equatorial field.
+
+**Blind asteroid recovery (2019 BE5).** With no ephemeris used anywhere in detection, the
+pipeline detected BE5 in 8 exposures across 2 ZTF fields and linked them into a single
+track (7 of the 8 points kept after outlier rejection). Measured rate **≈6,901″/hr** and position angle **282.8°**, both matching JPL
+Horizons, with **~11.7″ rms**. The track matched the catalogued 2019 BE5. This is a
+validation of the detector.
+
+**A blind hunt that correctly found nothing (field 518, 2019-02-08).** 16 exposures →
+19 streak candidates → **0 linked tracks**. Per-detection novelty alone would have reported
+16 "novel" objects. The linker rejected all of them as fixed-position subtraction
+artifacts. That's the main reason the linking stage exists.
+
+**A faint limit (2018 VJ10, V≈17.6).** Our detection stage found it, but DeepStreaks'
+pretrained real/bogus gate rejected it. End-to-end recovery works for bright fast movers
+(BE5, V≈15.1) but not for this fainter one. Two data points, not a calibrated limit.
+
+**Type classifiers.** The local 2020 ALeRCE stamp CNN agreed with ALeRCE labels on
+**~0.70** of a fair test set. The ALeRCE light-curve forest scored 0.66 at the top level
+(5/5 on eclipsing binaries) on a 29-object test set. Both are pretrained models. These
+numbers measure agreement with ALeRCE on our inputs, not new science.
+
+**Survey store.** About **666,800 detections across 503 exposures** harvested so far. About
+110,000 are exported to the website, each with its own cutout.
+
+---
+
+## Current status vs. planned
+
+### Working now
+
+- Stages 1–6 above run end to end on real ZTF data, with offline regression tests.
+- Blind recovery of a known fast asteroid across fields, plus track-level novelty checks.
+- A resumable harvester and a static website: difference viewer, survey map, per-cell
+  aligned image stacks and Aladin viewers, explainer and tutorial pages.
+
+### Known limitations
+
+- **No novel discoveries.** Nothing found here has been confirmed as new.
+- **Registration dipole.** braai performs poorly on cutouts we build ourselves. Fixing it
+  would need real sub-pixel registration and PSF matching, which is a major project. Native
+  ZTF cutouts are only available for objects ZTF already alerted on.
+- **Linking is within a single night only.** No multi-night orbit linking.
+- **Faint movers** are rejected by the pretrained DeepStreaks gate (see VJ10).
+- **Colour in the viewer** is two-band (ZTF g and r) synthetic colour, not three real
+  filters, and the bands are not PSF-matched. This is ZTF data, not Rubin data.
+- **Scale.** At roughly 35–65 s per quadrant, one full ZTF night would take days. The
+  whole archive is out of reach. The harvester covers chosen patches of sky.
+- Several validations use small labelled sets, and some type "accuracies" partly compare
+  ALeRCE with ALeRCE (agreement, not independent ground truth).
+
+### Planned / not yet built
+
+- **More images and data on the platform:** more nights and exposures per patch of sky.
+- **Images from different fields:** cover more parts of the sky than the fields processed so far.
+- **Expanding beyond ZTF:** bring in imaging from other surveys.
+- Disk eviction and a disk cap for the harvester.
+- Running the stationary branch (local stamps + braai) inside the harvester itself.
+  Typing currently runs as a separate ALeRCE enrichment pass.
+- Capped Tier-2 ALeRCE typing, and the local stamp CNN as a separate subcommand.
+- Normalizing scores across classes for the older single-image OpenCV detectors.
+- Larger hand-vetted evaluation sets.
+
+### Not offered
+
+There are **no public accounts or user uploads**. The website is a demo and gallery of
+results the pipeline has already produced. Uploads would first need a real plan for
+storage, security, moderation, privacy, and cost.
+
+---
+
+## Repository layout
+
+```
+ztf_data/            Stages 1–3 + motion, linking, novelty, harvester, SQLite store, tests
+ztf_classification/  braai gate, ALeRCE / stamp classifiers, DeepStreaks wrapper, pipeline orchestrator
+streak_testing/      DeepStreaks scoring server + recovery / hunt scripts
+braai_testing/ stamp_testing/ lc_testing/   evaluation scripts for each classifier
+notebook/            tutored, rung-by-rung notebooks for each stage
+ui/                  the results UI (difference viewer, survey map, cell viewers) + build scripts
+showcase/            the website's overview, about, tutorial, and object-explainer pages
+deploy/              static-site build + data sync for hosting
+close_up_object_detection/ connectors/ utilities/ main.py
+                     an earlier, separate OpenCV track that classifies single close-up images
+config.py            loads .env so ztfquery finds the data folder (import it first)
+serve.sh             local web server for the site
+```
+
+`CLAUDE.md` is the detailed engineering log: design decisions, gotchas, and the reasoning
+behind each result.
+
+---
+
+## Setup
+
+Requires **Python 3.11** on macOS or Linux. Everything runs on a CPU. No GPU is needed.
+
+```bash
+python3.11 -m venv .venv && source .venv/bin/activate
+pip install opencv-python numpy torch torchvision ultralytics \
+            ztfquery astropy reproject photutils python-dotenv \
+            scikit-image fastavro tensorflow h5py alerce scikit-learn astroquery cramjam
+# ois and PyZOGY install from GitHub (see CLAUDE.md for the NumPy-2 install notes)
+```
+
+There is no pinned requirements file yet. The exact versions used are listed in `CLAUDE.md`.
+
+Two classifiers need their own isolated environments because their dependency pins clash
+with the main one:
+
+- **`.venv_streaks`** (DeepStreaks): TensorFlow 2.15.1 / Keras 2.15 / NumPy 1.26.4.
+- **`.venv_lc`** (ALeRCE light-curve classifier): a NumPy-1 stack with scikit-learn 1.2.2.
+
+**Data access.** Copy `.env.example` to `.env` and set `ZTFDATA` to a download folder.
+Downloading needs a free [IRSA account](https://irsa.ipac.caltech.edu/). `ztfquery` asks
+for your login the first time and caches it.
+
+**Not in the repo (gitignored):** downloaded FITS (`ztfdata/`), the website's data
+(`ui/data/`), and model weights or vendored model repos (`braai/`, `DeepStreaks/`,
+`stamp_classifier_model/`, `lc_classifier/`). Clone the upstream model repos to use them.
+
+---
+
+## Running it
+
+```bash
+# the website (serves the project root; needs http, not file://)
+./serve.sh                       # → http://localhost:8765/showcase/  and  /ui/
+
+# a survey harvest
+python -m ztf_data.harvest init
+python -m ztf_data.harvest enqueue --date 2019-02-08 --cadence 5x10 --branches motion
+python -m ztf_data.harvest run --workers 2 --branches motion
+python -m ztf_data.harvest link
+python ui/build_survey.py --verify     # export to static JSON for the UI
+
+# tests (run as modules from the project root)
+python -m ztf_data.tests.test_regression_2020
+python -m ztf_data.tests.test_store
+python -m ztf_data.tests.test_harvest_smoke
+```
+
+Some tests need data that is already on disk or network access to IRSA, SkyBoT, or ALeRCE.
+Those report what they could not check instead of failing silently.
+
+---
+
+## Contributing
+
+Feedback is welcome, especially from people who work in astronomical imaging, time-domain
+astronomy, or machine learning for astronomy. You can open an issue to report a bug, point
+out a mistaken claim, or suggest a better method. Small pull requests are welcome too.
+`CLAUDE.md` explains why things are the way they are, so it's worth checking before
+changing load-bearing constants such as the self-subtraction guards or the streak-stamp
+scaling.
+
+**License:** no license has been chosen yet. Until one is added, please ask before reusing
+the code.
+
+---
+
+## Acknowledgements
+
+- **Zwicky Transient Facility.** Based on observations obtained with the Samuel Oschin
+  48-inch Telescope at Palomar Observatory as part of the Zwicky Transient Facility
+  project. ZTF is supported by the U.S. National Science Foundation and a collaboration
+  including Caltech, IPAC, and partner institutions. Data products come from the ZTF
+  Science Data System at IPAC, Caltech.
+- **IRSA** (NASA/IPAC Infrared Science Archive) for serving the ZTF data.
+- **braai**: D. A. Duev et al., real/bogus classifier for ZTF.
+- **ALeRCE** broker: stamp classifier, light-curve classifier, and API.
+- **DeepStreaks**: D. A. Duev et al., streak classifier for fast-moving objects in ZTF.
+- **SkyBoT** (IMCCE) and **JPL Horizons** for known-object positions.
+- **Aladin Lite** (CDS, Strasbourg) for the in-browser sky viewer.
+- **astropy**, **photutils**, **reproject**, **ztfquery**, **ois** (Alard–Lupton optimal
+  image subtraction), and **PyZOGY** (ZOGY image subtraction).
+
+This project only uses these tools and data. It is not affiliated with or endorsed by any
+of the organizations above.

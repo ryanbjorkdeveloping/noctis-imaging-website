@@ -1,10 +1,9 @@
 /* ═══════════════════════════════════════════════════════════════════════════
-   NOCTIS ARRAY — build-log timeline
+   NOCTIS Imaging — build-log timeline
    ---------------------------------------------------------------------------
    Renders the REAL project's build history into <div id="about-timeline">.
-   Unlike the rest of the NOCTIS ARRAY design skin, about.html and this
-   component describe the actual astronomical_image_ai_detection pipeline —
-   see CLAUDE.md at the project root for the full technical record each
+   about.html and this component describe the actual
+   astronomical_image_ai_detection pipeline — see CLAUDE.md at the project root for the full technical record each
    entry below is a condensed version of.
 
    Self-sufficient, like ui/panel.js: it injects its own stylesheet (resolved
@@ -42,7 +41,7 @@
 
   /* ═════════════════════════════════════════════════════════════════════
      THE DATA — edit here. Everything below is generated from this array.
-     `tubes` drives the marker glyph (repurposed here as "stages complete").
+     `tubes` drives the marker glyph: one tick per stage complete.
      `accent` picks a token: cy / am / vi / gr. `datetime` is left unset
      where the exact date isn't on record — buildItem() skips the <time>
      datetime attribute rather than guess one.
@@ -197,9 +196,8 @@
   }
 
   /* ═════════════════════════════════════════════════════════════════════
-     The marker glyph — a ring with one radial tick per tube on the mount.
-     Zero tubes draws a bare four-point reticle instead: a surveyed site
-     with no instrument on it yet.
+     The marker glyph — a ring with one radial tick per completed stage.
+     Zero draws a bare four-point reticle instead.
      ═════════════════════════════════════════════════════════════════════ */
   function buildMarker(tubes, isStatic) {
     var CX = 22, CY = 22, R = 11, IN = R + 2, OUT = R + 5.6;

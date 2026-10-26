@@ -37,7 +37,7 @@
 
   var MAP = [
     { title: "Start", links: [
-      ["../showcase/index.html",     "Overview",  "The array, the sky it watches, and what the pipeline found"],
+      ["../showcase/index.html",     "Overview",  "The pipeline, the sky it looks at, and what it found"],
       ["../showcase/about.html",     "About",     "What this project is, and what it honestly is not"]
     ]},
     { title: "The pipeline, in order", links: [
