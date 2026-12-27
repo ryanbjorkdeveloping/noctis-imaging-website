@@ -15,7 +15,7 @@ WHEN TO RUN
 HOW TO RUN (from the worktree root):
     python ui/thumbs/build_thumbs.py
   If Pillow/numpy aren't on the system python, use the main project venv:
-    /Users/ryanbjork/Documents/CodingApplications/PVNet_Internship/astronomical_image_ai_detection/.venv/bin/python ui/thumbs/build_thumbs.py
+    .venv/bin/python ui/thumbs/build_thumbs.py
 
 OUTPUT
   ui/data/thumbs/<row_id>.png  (e.g. src_p1_000.png), one per detection.

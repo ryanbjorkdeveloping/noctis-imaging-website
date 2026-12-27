@@ -227,15 +227,18 @@ braai_testing/ stamp_testing/ lc_testing/   evaluation scripts for each classifi
 notebook/            tutored, rung-by-rung notebooks for each stage
 ui/                  the results UI (difference viewer, survey map, cell viewers) + build scripts
 showcase/            the website's overview, about, tutorial, and object-explainer pages
-deploy/              static-site build + data sync for hosting
+deploy/              static-site build for hosting
 close_up_object_detection/ connectors/ utilities/ main.py
                      an earlier, separate OpenCV track that classifies single close-up images
 config.py            loads .env so ztfquery finds the data folder (import it first)
 serve.sh             local web server for the site
 ```
 
-`CLAUDE.md` is the detailed engineering log: design decisions, gotchas, and the reasoning
-behind each result.
+The notebooks keep their original outputs, so they show the testing as it was run. For the
+models, `notebook/stage4_pipeline.ipynb` and `notebook/stage2c_deep_reference_multiyear.ipynb`
+cover braai, the ALeRCE types, and DeepStreaks inside the full pipeline. The accuracy checks
+for each model are scripts in `braai_testing/`, `stamp_testing/`, `streak_testing/`, and
+`lc_testing/`.
 
 ---
 
@@ -277,7 +280,7 @@ python3.11 -m venv .venv_lc
 
 **Website.** `bash ui/bootstrap.sh` downloads Aladin Lite and prepares the viewer's data
 (it needs pipeline outputs already on disk). Deploying also needs `rclone` and a
-Cloudflare account; see `deploy/README.md`.
+Cloudflare account.
 
 **Data access.** Copy `.env.example` to `.env` and set `ZTFDATA` to a download folder.
 Downloading needs a free [IRSA account](https://irsa.ipac.caltech.edu/). `ztfquery` asks
@@ -318,12 +321,11 @@ Those report what they could not check instead of failing silently.
 Feedback is welcome, especially from people who work in astronomical imaging, time-domain
 astronomy, or machine learning for astronomy. You can open an issue to report a bug, point
 out a mistaken claim, or suggest a better method. Small pull requests are welcome too.
-`CLAUDE.md` explains why things are the way they are, so it's worth checking before
-changing load-bearing constants such as the self-subtraction guards or the streak-stamp
-scaling.
+Please open an issue before changing constants such as the self-subtraction guards or the
+streak-stamp scaling, since the results depend on them.
 
-**License:** no license has been chosen yet. Until one is added, please ask before reusing
-the code.
+**License:** MIT. See [LICENSE](LICENSE). It covers this project's own code; the ZTF data and
+the pretrained models keep their own terms.
 
 ---
 
