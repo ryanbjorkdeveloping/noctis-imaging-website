@@ -161,6 +161,62 @@ storage, security, moderation, privacy, and cost.
 
 ---
 
+## Tools and models used
+
+Everything the project uses. All machine-learning models are pretrained; none were trained
+or retrained here.
+
+| Category | Tool | Version | Used for |
+|---|---|---|---|
+| **ML models** | braai (`braai_d6_m9`, VGG6 CNN) | d6_m9 | Real/bogus score for each detection |
+| | ALeRCE stamp classifier (CNN) | API + local 2020 checkpoint | Object type from image cutouts |
+| | DeepStreaks (9 CNNs: VGG6, ResNet50, DenseNet121 × 3 gates) | upstream weights | Classifying fast-mover streaks |
+| | ALeRCE `lc_classifier` (hierarchical random forest) | 2.1.0 | Object type from light curves (evaluated separately from the main pipeline) |
+| **ML libraries** | TensorFlow / Keras | 2.21.0 / 3.15.0 | Running braai and the local stamp CNN |
+| | TensorFlow / Keras (`.venv_streaks`) | 2.15.1 / 2.15.0 | Running DeepStreaks |
+| | h5py | 3.14.0 | Loading the pretrained CNN weights |
+| | scikit-learn | 1.9.0 | Evaluation metrics (1.2.2 in `.venv_lc` for the random forest) |
+| **Astronomy** | ztfquery | 1.28.0 | Querying and downloading ZTF images |
+| | Astropy | 8.0.0 | FITS files, sky coordinates, tables, statistics |
+| | reproject | 0.21.0 | Aligning images onto a common grid |
+| | photutils | 3.0.0 | Background maps, source detection, measurement, PSF models |
+| | ois | 0.2 | Alard–Lupton image subtraction |
+| | PyZOGY | 0.0.1 | ZOGY image subtraction (compared with `ois`) |
+| | astroquery | 0.4.11 | SkyBoT, SIMBAD, and JPL Horizons lookups |
+| | alerce | 2.3.0 | ALeRCE API client |
+| | ephem | 4.2.1 | Coordinates for the stamp CNN's metadata |
+| **Python libraries** | NumPy | 2.4.6 | Array math |
+| | SciPy | 1.17.1 | Image filtering |
+| | pandas | 3.0.4 | Query results and light-curve tables |
+| | scikit-image | 0.26.0 | Watershed backend for deblending |
+| | OpenCV | 4.13.0 | The separate close-up image detectors |
+| | Pillow | 12.2.0 | Writing cutouts and image layers |
+| | Matplotlib | 3.11.0 | Plots |
+| | fastavro / cramjam | 1.12.2 / 2.11.0 | Reading ZTF alert packets |
+| | requests | 2.34.2 | HTTP calls (Pan-STARRS lookup, timeouts) |
+| | python-dotenv | 1.2.2 | Loading `.env` |
+| **Data services** | ZTF via IRSA | – | Science, reference, and difference images |
+| | ALeRCE | – | Alerts, native cutouts, classifications |
+| | SkyBoT (IMCCE) | – | Known asteroids |
+| | JPL Horizons | – | Reference asteroid positions |
+| | SIMBAD (CDS) | – | Known stars and galaxies |
+| | Pan-STARRS DR2 via MAST | – | Star/galaxy scores |
+| **Storage** | SQLite | Python built-in | Survey results store |
+| **Website** | HTML, CSS, JavaScript | no framework | All pages |
+| | Aladin Lite | v3 | Interactive sky viewer |
+| | WebGL2, Canvas, SVG, Web Audio | browser built-in | Visuals and sound |
+| | Google Fonts | – | Archivo and JetBrains Mono |
+| **Hosting** | Cloudflare Workers (Wrangler) | – | Serving the site |
+| | Cloudflare R2 | – | Serving the image data |
+| | rclone | – | Uploading data to R2 |
+| **Setup and development** | Python, `venv`, `pip` | 3.11 | Runtime and isolated environments |
+| | JupyterLab, ipykernel, ipywidgets | 4.6.0, 7.3.0, 8.1.8 | Notebooks and download progress bars |
+| | Bash, curl | – | Setup, build, and serve scripts |
+| | Git, GitHub | – | Version control |
+| | Claude Code | – | AI coding assistant |
+
+---
+
 ## Repository layout
 
 ```
@@ -189,19 +245,39 @@ Requires **Python 3.11** on macOS or Linux. Everything runs on a CPU. No GPU is 
 
 ```bash
 python3.11 -m venv .venv && source .venv/bin/activate
-pip install opencv-python numpy torch torchvision ultralytics \
-            ztfquery astropy reproject photutils python-dotenv \
-            scikit-image fastavro tensorflow h5py alerce scikit-learn astroquery cramjam
-# ois and PyZOGY install from GitHub (see CLAUDE.md for the NumPy-2 install notes)
+pip install numpy scipy pandas matplotlib pillow requests python-dotenv \
+            opencv-python scikit-image scikit-learn tensorflow h5py \
+            ztfquery astropy reproject photutils astroquery alerce ephem \
+            fastavro cramjam jupyterlab ipykernel ipywidgets
+
+# image subtraction: install from GitHub, after the packages above
+pip install setuptools wheel
+pip install --no-build-isolation git+https://github.com/toros-astro/ois
+pip install git+https://github.com/dguevel/PyZOGY
 ```
 
-There is no pinned requirements file yet. The exact versions used are listed in `CLAUDE.md`.
+PyZOGY may print an `Invalid script entry point` error. The library still installs.
+There is no pinned requirements file yet; the versions used are in the table above.
 
-Two classifiers need their own isolated environments because their dependency pins clash
-with the main one:
+Two classifiers need their own environments because their dependencies clash with the
+main one:
 
-- **`.venv_streaks`** (DeepStreaks): TensorFlow 2.15.1 / Keras 2.15 / NumPy 1.26.4.
-- **`.venv_lc`** (ALeRCE light-curve classifier): a NumPy-1 stack with scikit-learn 1.2.2.
+```bash
+# DeepStreaks
+python3.11 -m venv .venv_streaks
+.venv_streaks/bin/pip install tensorflow==2.15.1 keras==2.15.0 numpy==1.26.4 \
+            pillow astropy scikit-image matplotlib h5py
+
+# ALeRCE light-curve classifier (clone it to lc_classifier/ first)
+python3.11 -m venv .venv_lc
+.venv_lc/bin/pip install numpy==1.26.4 scikit-learn==1.2.2 jax==0.4.20 jaxlib==0.4.20 \
+            pandas==1.5.3 astropy==5.3.4 scipy==1.12 numba==0.59.1 alerce
+.venv_lc/bin/pip install -e lc_classifier/ --no-deps
+```
+
+**Website.** `bash ui/bootstrap.sh` downloads Aladin Lite and prepares the viewer's data
+(it needs pipeline outputs already on disk). Deploying also needs `rclone` and a
+Cloudflare account; see `deploy/README.md`.
 
 **Data access.** Copy `.env.example` to `.env` and set `ZTFDATA` to a download folder.
 Downloading needs a free [IRSA account](https://irsa.ipac.caltech.edu/). `ztfquery` asks
