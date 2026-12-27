@@ -1,4 +1,15 @@
-# NOCTIS Imaging — a ZTF difference-imaging and detection pipeline
+<p align="center">
+  <img alt="NOCTIS Imaging" src="https://shieldcn.dev/header/graph.svg?title=NOCTIS+Imaging&amp;mode=dark" />
+</p>
+
+<p align="center">
+  <a href="https://noctisimaging.com"><img alt="Website Link" src="https://shieldcn.dev/badge/Website%20Link.svg" /></a>
+  <a href="https://noctisimaging.com/ui/survey.html"><img alt="Survey Browser" src="https://shieldcn.dev/badge/Survey%20Browser.svg?color=525252" /></a>
+  <a href="https://noctisimaging.com/ui/cells.html"><img alt="Sky Cells" src="https://shieldcn.dev/badge/Sky%20Cells.svg?color=525252" /></a>
+</p>
+
+# Overview:
+Ever wanted to know what was out in space? Trillions of objects just out there, waiting to be discovered. Classified. Booked. Ready for exploration. With NOCTIS, 666,811 detections from public ZTF telescope data are sorted and classified by putting existing pretrained ML models into one pipeline. While no new discoveries were found, it blindly recovered a known asteroid, 2019 BE5, proving the pipeline works. Then, [noctisimaging.com](https://noctisimaging.com) showcases all of my findings.
 
 A Python pipeline and static website that takes public time-series sky images from the
 **Zwicky Transient Facility (ZTF)**, finds what changed between visits to the same patch
@@ -13,10 +24,7 @@ not discovered anything new.** Its results are recoveries of catalogued objects,
 unconfirmed candidates, and classifications. The sections below try to say exactly what
 works, what doesn't, and what isn't built yet.
 
----
-
-## About / affiliation
-
+### About / affiliation:
 Research & Development Project developed through PVNet Advanced Technology Research & Education Internship Program.
 
 Not an official ZTF, Rubin Observatory, SLAC, NASA, or Palomar Observatory project.
@@ -29,20 +37,18 @@ Not an official ZTF, Rubin Observatory, SLAC, NASA, or Palomar Observatory proje
 - **"NOCTIS Imaging"** is the name of this project and its website. It is not an
   observatory; the telescope and data are ZTF's.
 
----
-
-## What the pipeline does
+# What the pipeline does:
 
 The work is organized in stages. Each stage reads the output of the one before it.
 
-| # | Stage | What happens | Main code |
-|---|-------|--------------|-----------|
-| 1 | **Query + align** | Query IRSA for every epoch of a ZTF grid cell, download frames, and reproject them onto a common pixel grid using each frame's WCS. | `ztf_data/epochs.py`, `fetch.py`, `align.py` |
-| 2 | **Difference imaging** | Median-stack many sharp epochs into a deep reference template, then subtract it from a science frame so static stars cancel and only changes remain. We tried naive subtraction, `ois` (Alard–Lupton), and `PyZOGY`. For classification we use ZTF's own official difference image. | `ztf_data/template.py`, `notebook/stage2*.ipynb` |
-| 3 | **Detect + measure** | Background/noise map, segmentation of both positive and negative residuals at 3σ (deliberately inclusive), deblending, then a catalog: position, RA/Dec, flux, S/N, elongation. Each detection gets a 63×63 (science, reference, difference) cutout. | `ztf_data/detect.py`, `measure.py` |
-| 4 | **Real/bogus + type** | **braai** scores each cutout P(real). Detections that match an ALeRCE object are typed (variable star / AGN / supernova / asteroid). An older ALeRCE stamp CNN also runs locally. | `ztf_classification/` |
-| 5 | **Motion** | Elongated detections are cut as 144×144 streak stamps and scored by the **DeepStreaks** cascade. Candidates are then linked across exposures (and adjacent fields) within one night into tracks with a measured rate and direction, and checked against the **SkyBoT** known-asteroid service. | `ztf_data/streaks.py`, `link.py`, `novelty.py` |
-| 6 | **Survey + UI** | A resumable harvester runs the pipeline over many nights and cells into a SQLite store, which is exported as static JSON for the website. | `ztf_data/harvest.py`, `store.py`, `ui/` |
+| Stage | What it does |
+| --- | --- |
+| 1. Query + align | Query IRSA for every epoch of a ZTF grid cell, download frames, and reproject them onto a common pixel grid using each frame's WCS. Code: `ztf_data/epochs.py`, `fetch.py`, `align.py` |
+| 2. Difference imaging | Median-stack many sharp epochs into a deep reference template, then subtract it from a science frame so static stars cancel and only changes remain. We tried naive subtraction, `ois` (Alard–Lupton), and `PyZOGY`. For classification we use ZTF's own official difference image. Code: `ztf_data/template.py`, `notebook/stage2*.ipynb` |
+| 3. Detect + measure | Background/noise map, segmentation of both positive and negative residuals at 3σ (deliberately inclusive), deblending, then a catalog: position, RA/Dec, flux, S/N, elongation. Each detection gets a 63×63 (science, reference, difference) cutout. Code: `ztf_data/detect.py`, `measure.py` |
+| 4. Real/bogus + type | **braai** scores each cutout P(real). Detections that match an ALeRCE object are typed (variable star / AGN / supernova / asteroid). An older ALeRCE stamp CNN also runs locally. Code: `ztf_classification/` |
+| 5. Motion | Elongated detections are cut as 144×144 streak stamps and scored by the **DeepStreaks** cascade. Candidates are then linked across exposures (and adjacent fields) within one night into tracks with a measured rate and direction, and checked against the **SkyBoT** known-asteroid service. Code: `ztf_data/streaks.py`, `link.py`, `novelty.py` |
+| 6. Survey + UI | A resumable harvester runs the pipeline over many nights and cells into a SQLite store, which is exported as static JSON for the website. Code: `ztf_data/harvest.py`, `store.py`, `ui/` |
 
 Each result falls into one of three categories, and the code and UI keep them apart on
 purpose:
@@ -53,20 +59,119 @@ purpose:
 
 None of the three is labelled "discovery".
 
----
+# What's used:
 
-## Sample results
+Everything the project uses. All machine-learning models are pretrained; none were trained
+or retrained here.
+
+### ML models:
+
+| What's Used | What it does |
+| --- | --- |
+| braai (`braai_d6_m9`, VGG6 CNN) | Real/bogus score for each detection |
+| ALeRCE stamp classifier (CNN; API + local 2020 checkpoint) | Object type from image cutouts |
+| DeepStreaks (9 CNNs: VGG6, ResNet50, DenseNet121 × 3 gates; upstream weights) | Classifying fast-mover streaks |
+| ALeRCE `lc_classifier` 2.1.0 (hierarchical random forest) | Object type from light curves (evaluated separately from the main pipeline) |
+
+### ML libraries:
+
+| What's Used | What it does |
+| --- | --- |
+| TensorFlow 2.21.0 / Keras 3.15.0 | Running braai and the local stamp CNN |
+| TensorFlow 2.15.1 / Keras 2.15.0 (`.venv_streaks`) | Running DeepStreaks |
+| h5py 3.14.0 | Loading the pretrained CNN weights |
+| scikit-learn 1.9.0 | Evaluation metrics (1.2.2 in `.venv_lc` for the random forest) |
+
+### Astronomy:
+
+| What's Used | What it does |
+| --- | --- |
+| ztfquery 1.28.0 | Querying and downloading ZTF images |
+| Astropy 8.0.0 | FITS files, sky coordinates, tables, statistics |
+| reproject 0.21.0 | Aligning images onto a common grid |
+| photutils 3.0.0 | Background maps, source detection, measurement, PSF models |
+| ois 0.2 | Alard–Lupton image subtraction |
+| PyZOGY 0.0.1 | ZOGY image subtraction (compared with `ois`) |
+| astroquery 0.4.11 | SkyBoT, SIMBAD, and JPL Horizons lookups |
+| alerce 2.3.0 | ALeRCE API client |
+| ephem 4.2.1 | Coordinates for the stamp CNN's metadata |
+
+### Python libraries:
+
+| What's Used | What it does |
+| --- | --- |
+| NumPy 2.4.6 | Array math |
+| SciPy 1.17.1 | Image filtering |
+| pandas 3.0.4 | Query results and light-curve tables |
+| scikit-image 0.26.0 | Watershed backend for deblending |
+| OpenCV 4.13.0 | The separate close-up image detectors |
+| Pillow 12.2.0 | Writing cutouts and image layers |
+| Matplotlib 3.11.0 | Plots |
+| fastavro 1.12.2 / cramjam 2.11.0 | Reading ZTF alert packets |
+| requests 2.34.2 | HTTP calls (Pan-STARRS lookup, timeouts) |
+| python-dotenv 1.2.2 | Loading `.env` |
+
+### Data services:
+
+| What's Used | What it does |
+| --- | --- |
+| ZTF via IRSA | Science, reference, and difference images |
+| ALeRCE | Alerts, native cutouts, classifications |
+| SkyBoT (IMCCE) | Known asteroids |
+| JPL Horizons | Reference asteroid positions |
+| SIMBAD (CDS) | Known stars and galaxies |
+| Pan-STARRS DR2 via MAST | Star/galaxy scores |
+
+### Storage:
+
+| What's Used | What it does |
+| --- | --- |
+| SQLite (Python built-in) | Survey results store |
+
+### Website:
+
+| What's Used | What it does |
+| --- | --- |
+| HTML, CSS, JavaScript (no framework) | All pages |
+| Aladin Lite v3 | Interactive sky viewer |
+| WebGL2, Canvas, SVG, Web Audio (browser built-in) | Visuals and sound |
+| Google Fonts | Archivo and JetBrains Mono |
+
+### Hosting:
+
+| What's Used | What it does |
+| --- | --- |
+| Cloudflare Workers (Wrangler) | Serving the site |
+| Cloudflare R2 | Serving the image data |
+| rclone | Uploading data to R2 |
+
+### Setup and development:
+
+| What's Used | What it does |
+| --- | --- |
+| Python 3.11, `venv`, `pip` | Runtime and isolated environments |
+| JupyterLab 4.6.0, ipykernel 7.3.0, ipywidgets 8.1.8 | Notebooks and download progress bars |
+| Bash, curl | Setup, build, and serve scripts |
+| Git, GitHub | Version control |
+| Claude Code | AI coding assistant |
+
+# Sample results:
+
+<p align="left">
+  <a href="https://noctisimaging.com/ui/index.html"><img alt="Difference Viewer" src="https://shieldcn.dev/badge/Difference%20Viewer.svg" /></a>
+  <a href="https://noctisimaging.com/ui/guide.html"><img alt="Viewer Guide" src="https://shieldcn.dev/badge/Viewer%20Guide.svg?color=636363" /></a>
+</p>
 
 All numbers come from the project's own runs. Each one comes with a short note on what it
 does and doesn't show.
 
-### The difference viewer
+### The difference viewer:
 
 ![The difference viewer: a ZTF field with detection markers](ui/guide-img/01-default.png)
 
 *`ui/index.html`: a real ZTF field (468) with the pipeline's catalogued detections overlaid.*
 
-### Reading a cutout
+### Reading a cutout:
 
 ![A science / reference / difference cutout of a variable star](ui/guide-img/cutout-triplet.png)
 
@@ -79,7 +184,7 @@ that braai passed.*
 *The near-Earth asteroid 2019 BE5 as a streak in a ZTF difference image. It was found
 without any ephemeris. It is a known object, so this is a recovery, not a discovery.*
 
-### Numbers
+### Numbers:
 
 **Real/bogus (braai).** On ZTF's own native cutouts for labelled objects, braai recall was
 **0.957** (22 of 23). On cutouts we made ourselves for our own field, recall was only
@@ -115,18 +220,16 @@ numbers measure agreement with ALeRCE on our inputs, not new science.
 **Survey store.** About **666,800 detections across 503 exposures** harvested so far. About
 110,000 are exported to the website, each with its own cutout.
 
----
+# Current status vs. planned:
 
-## Current status vs. planned
-
-### Working now
+### Working now:
 
 - Stages 1–6 above run end to end on real ZTF data, with offline regression tests.
 - Blind recovery of a known fast asteroid across fields, plus track-level novelty checks.
 - A resumable harvester and a static website: difference viewer, survey map, per-cell
   aligned image stacks and Aladin viewers, explainer and tutorial pages.
 
-### Known limitations
+### Known limitations:
 
 - **No novel discoveries.** Nothing found here has been confirmed as new.
 - **Registration dipole.** braai performs poorly on cutouts we build ourselves. Fixing it
@@ -141,7 +244,7 @@ numbers measure agreement with ALeRCE on our inputs, not new science.
 - Several validations use small labelled sets, and some type "accuracies" partly compare
   ALeRCE with ALeRCE (agreement, not independent ground truth).
 
-### Planned / not yet built
+### Planned / not yet built:
 
 - **More images and data on the platform:** more nights and exposures per patch of sky.
 - **Images from different fields:** cover more parts of the sky than the fields processed so far.
@@ -153,86 +256,27 @@ numbers measure agreement with ALeRCE on our inputs, not new science.
 - Normalizing scores across classes for the older single-image OpenCV detectors.
 - Larger hand-vetted evaluation sets.
 
-### Not offered
+### Not offered:
 
 There are **no public accounts or user uploads**. The website is a demo and gallery of
 results the pipeline has already produced. Uploads would first need a real plan for
 storage, security, moderation, privacy, and cost.
 
----
+# Repository layout:
 
-## Tools and models used
-
-Everything the project uses. All machine-learning models are pretrained; none were trained
-or retrained here.
-
-| Category | Tool | Version | Used for |
-|---|---|---|---|
-| **ML models** | braai (`braai_d6_m9`, VGG6 CNN) | d6_m9 | Real/bogus score for each detection |
-| | ALeRCE stamp classifier (CNN) | API + local 2020 checkpoint | Object type from image cutouts |
-| | DeepStreaks (9 CNNs: VGG6, ResNet50, DenseNet121 × 3 gates) | upstream weights | Classifying fast-mover streaks |
-| | ALeRCE `lc_classifier` (hierarchical random forest) | 2.1.0 | Object type from light curves (evaluated separately from the main pipeline) |
-| **ML libraries** | TensorFlow / Keras | 2.21.0 / 3.15.0 | Running braai and the local stamp CNN |
-| | TensorFlow / Keras (`.venv_streaks`) | 2.15.1 / 2.15.0 | Running DeepStreaks |
-| | h5py | 3.14.0 | Loading the pretrained CNN weights |
-| | scikit-learn | 1.9.0 | Evaluation metrics (1.2.2 in `.venv_lc` for the random forest) |
-| **Astronomy** | ztfquery | 1.28.0 | Querying and downloading ZTF images |
-| | Astropy | 8.0.0 | FITS files, sky coordinates, tables, statistics |
-| | reproject | 0.21.0 | Aligning images onto a common grid |
-| | photutils | 3.0.0 | Background maps, source detection, measurement, PSF models |
-| | ois | 0.2 | Alard–Lupton image subtraction |
-| | PyZOGY | 0.0.1 | ZOGY image subtraction (compared with `ois`) |
-| | astroquery | 0.4.11 | SkyBoT, SIMBAD, and JPL Horizons lookups |
-| | alerce | 2.3.0 | ALeRCE API client |
-| | ephem | 4.2.1 | Coordinates for the stamp CNN's metadata |
-| **Python libraries** | NumPy | 2.4.6 | Array math |
-| | SciPy | 1.17.1 | Image filtering |
-| | pandas | 3.0.4 | Query results and light-curve tables |
-| | scikit-image | 0.26.0 | Watershed backend for deblending |
-| | OpenCV | 4.13.0 | The separate close-up image detectors |
-| | Pillow | 12.2.0 | Writing cutouts and image layers |
-| | Matplotlib | 3.11.0 | Plots |
-| | fastavro / cramjam | 1.12.2 / 2.11.0 | Reading ZTF alert packets |
-| | requests | 2.34.2 | HTTP calls (Pan-STARRS lookup, timeouts) |
-| | python-dotenv | 1.2.2 | Loading `.env` |
-| **Data services** | ZTF via IRSA | – | Science, reference, and difference images |
-| | ALeRCE | – | Alerts, native cutouts, classifications |
-| | SkyBoT (IMCCE) | – | Known asteroids |
-| | JPL Horizons | – | Reference asteroid positions |
-| | SIMBAD (CDS) | – | Known stars and galaxies |
-| | Pan-STARRS DR2 via MAST | – | Star/galaxy scores |
-| **Storage** | SQLite | Python built-in | Survey results store |
-| **Website** | HTML, CSS, JavaScript | no framework | All pages |
-| | Aladin Lite | v3 | Interactive sky viewer |
-| | WebGL2, Canvas, SVG, Web Audio | browser built-in | Visuals and sound |
-| | Google Fonts | – | Archivo and JetBrains Mono |
-| **Hosting** | Cloudflare Workers (Wrangler) | – | Serving the site |
-| | Cloudflare R2 | – | Serving the image data |
-| | rclone | – | Uploading data to R2 |
-| **Setup and development** | Python, `venv`, `pip` | 3.11 | Runtime and isolated environments |
-| | JupyterLab, ipykernel, ipywidgets | 4.6.0, 7.3.0, 8.1.8 | Notebooks and download progress bars |
-| | Bash, curl | – | Setup, build, and serve scripts |
-| | Git, GitHub | – | Version control |
-| | Claude Code | – | AI coding assistant |
-
----
-
-## Repository layout
-
-```
-ztf_data/            Stages 1–3 + motion, linking, novelty, harvester, SQLite store, tests
-ztf_classification/  braai gate, ALeRCE / stamp classifiers, DeepStreaks wrapper, pipeline orchestrator
-streak_testing/      DeepStreaks scoring server + recovery / hunt scripts
-braai_testing/ stamp_testing/ lc_testing/   evaluation scripts for each classifier
-notebook/            tutored, rung-by-rung notebooks for each stage
-ui/                  the results UI (difference viewer, survey map, cell viewers) + build scripts
-showcase/            the website's overview, about, tutorial, and object-explainer pages
-deploy/              static-site build for hosting
-close_up_object_detection/ connectors/ utilities/ main.py
-                     an earlier, separate OpenCV track that classifies single close-up images
-config.py            loads .env so ztfquery finds the data folder (import it first)
-serve.sh             local web server for the site
-```
+| Where | What it does |
+| --- | --- |
+| `ztf_data/` | Stages 1–3 + motion, linking, novelty, harvester, SQLite store, tests |
+| `ztf_classification/` | braai gate, ALeRCE / stamp classifiers, DeepStreaks wrapper, pipeline orchestrator |
+| `streak_testing/` | DeepStreaks scoring server + recovery / hunt scripts |
+| `braai_testing/`, `stamp_testing/`, `lc_testing/` | Evaluation scripts for each classifier |
+| `notebook/` | Tutored, rung-by-rung notebooks for each stage |
+| `ui/` | The results UI (difference viewer, survey map, cell viewers) + build scripts |
+| `showcase/` | The website's overview, about, tutorial, and object-explainer pages |
+| `deploy/` | Static-site build for hosting |
+| `close_up_object_detection/`, `connectors/`, `utilities/`, `main.py` | An earlier, separate OpenCV track that classifies single close-up images |
+| `config.py` | Loads `.env` so ztfquery finds the data folder (import it first) |
+| `serve.sh` | Local web server for the site |
 
 The notebooks keep their original outputs, so they show the testing as it was run. For the
 models, `notebook/stage4_pipeline.ipynb` and `notebook/stage2c_deep_reference_multiyear.ipynb`
@@ -240,9 +284,11 @@ cover braai, the ALeRCE types, and DeepStreaks inside the full pipeline. The acc
 for each model are scripts in `braai_testing/`, `stamp_testing/`, `streak_testing/`, and
 `lc_testing/`.
 
----
+# Setup:
 
-## Setup
+<p align="left">
+  <a href="https://irsa.ipac.caltech.edu/"><img alt="IRSA Account" src="https://shieldcn.dev/badge/IRSA%20Account.svg" /></a>
+</p>
 
 Requires **Python 3.11** on macOS or Linux. Everything runs on a CPU. No GPU is needed.
 
@@ -260,7 +306,7 @@ pip install git+https://github.com/dguevel/PyZOGY
 ```
 
 PyZOGY may print an `Invalid script entry point` error. The library still installs.
-There is no pinned requirements file yet; the versions used are in the table above.
+There is no pinned requirements file yet; the versions used are in the tables above.
 
 Two classifiers need their own environments because their dependencies clash with the
 main one:
@@ -290,9 +336,7 @@ for your login the first time and caches it.
 (`ui/data/`), and model weights or vendored model repos (`braai/`, `DeepStreaks/`,
 `stamp_classifier_model/`, `lc_classifier/`). Clone the upstream model repos to use them.
 
----
-
-## Running it
+# Running it:
 
 ```bash
 # the website (serves the project root; needs http, not file://)
@@ -314,9 +358,12 @@ python -m ztf_data.tests.test_harvest_smoke
 Some tests need data that is already on disk or network access to IRSA, SkyBoT, or ALeRCE.
 Those report what they could not check instead of failing silently.
 
----
+# Contributing:
 
-## Contributing
+<p align="left">
+  <a href="https://github.com/ryanbjorkdeveloping/noctis-imaging-website/issues"><img alt="Open an Issue" src="https://shieldcn.dev/badge/Open%20an%20Issue.svg" /></a>
+  <a href="LICENSE"><img alt="MIT License" src="https://shieldcn.dev/badge/MIT%20License.svg?color=636363" /></a>
+</p>
 
 Feedback is welcome, especially from people who work in astronomical imaging, time-domain
 astronomy, or machine learning for astronomy. You can open an issue to report a bug, point
@@ -327,9 +374,7 @@ streak-stamp scaling, since the results depend on them.
 **License:** MIT. See [LICENSE](LICENSE). It covers this project's own code; the ZTF data and
 the pretrained models keep their own terms.
 
----
-
-## Acknowledgements
+# Acknowledgements:
 
 - **Zwicky Transient Facility.** Based on observations obtained with the Samuel Oschin
   48-inch Telescope at Palomar Observatory as part of the Zwicky Transient Facility
