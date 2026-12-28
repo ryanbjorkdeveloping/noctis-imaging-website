@@ -16,6 +16,7 @@ The two assertions worth the file:
 
 import os
 import tempfile
+from contextlib import closing
 
 import numpy as np
 from astropy.table import Table
@@ -72,8 +73,9 @@ def _targets(n=4, date="2019-02-08"):
 
 
 def test_harvest_smoke():
-    with tempfile.TemporaryDirectory() as tmp:
-        con = store.init(store.connect(os.path.join(tmp, "survey.db")))
+    # closing(): Windows cannot delete the temp folder while the database is open
+    with tempfile.TemporaryDirectory() as tmp, \
+            closing(store.init(store.connect(os.path.join(tmp, "survey.db")))) as con:
         real_run_field = harvest.run_field
         calls = {"n": 0}
 

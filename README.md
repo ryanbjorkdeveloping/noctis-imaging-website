@@ -319,7 +319,7 @@ recommended. A GPU is optional.
 ```bat
 git clone https://github.com/ryanbjorkdeveloping/noctis-imaging-website.git
 cd noctis-imaging-website
-setup_windows.bat
+.\setup_windows.bat
 .venv\Scripts\python run_pipeline.py test
 ```
 
@@ -452,8 +452,9 @@ yourself with a pull request.
 
 2. Follow [Setup](#setup) to create `.venv` and install the packages. You only need
    `.venv_streaks`, `.venv_lc`, and the model repos if you are changing the classifiers.
-3. Copy `.env.example` to `.env` and set `ZTFDATA` to a folder on your computer. An empty
-   folder is fine for the tests below.
+3. Setup writes a `.env` file for you. If you installed things by hand instead, copy
+   `.env.example` to `.env` and set `ZTFDATA` to a folder on your computer. An empty folder is
+   fine for the tests below.
 4. Check that it works. These tests need no downloaded data, model weights, or IRSA account:
 
    ```bash

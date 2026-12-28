@@ -25,6 +25,7 @@ import json
 import os
 import sqlite3
 import subprocess
+from pathlib import Path
 
 import config  # noqa: F401  LOAD-BEARING: before paths.py reaches ztfquery.io
 
@@ -283,7 +284,8 @@ def connect(path=DB_PATH, readonly=False, check_same_thread=True):
     """
     path = str(path)
     if readonly:
-        con = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=30.0,
+        con = sqlite3.connect(Path(path).absolute().as_uri() + "?mode=ro",   # URI-safe on Windows
+                              uri=True, timeout=30.0,
                               check_same_thread=check_same_thread)
     else:
         os.makedirs(os.path.dirname(path), exist_ok=True)

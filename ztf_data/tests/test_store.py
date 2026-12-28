@@ -13,6 +13,7 @@ CHECK, and the honesty mapping that must never turn an outage into a recovery.
 import os
 import sqlite3
 import tempfile
+from contextlib import closing
 
 from ztf_data import store
 from ztf_data.store import (
@@ -47,9 +48,12 @@ def _det(row_id, **kw):
 
 
 def test_store():
-    with tempfile.TemporaryDirectory() as tmp:
+    # closing(): Windows cannot delete the temp folder while the database is open
+    with tempfile.TemporaryDirectory() as tmp, \
+            closing(store.init(store.connect(os.path.join(tmp, "survey.db")))) as con:
         db = os.path.join(tmp, "survey.db")
-        con = store.init(store.connect(db))
+        with closing(store.connect(db, readonly=True)) as ro:    # the export's way in
+            assert ro.execute("SELECT COUNT(*) FROM targets").fetchone()[0] == 0
 
         # ---------------------------------------------------------- enqueue
         n = store.enqueue(con, [_target(1), _target(2)], MOTION)

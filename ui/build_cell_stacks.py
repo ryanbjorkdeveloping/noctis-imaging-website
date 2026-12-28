@@ -278,7 +278,31 @@ def dedupe_epochs(epochs):
     return sorted(best.values(), key=lambda e: e["obsjd"])
 
 
-def build_cell(cell, con, size, force, want_sky=True):
+def cached_manifest(path, cell, epochs, base_key, want_base, download):
+    """The manifest on disk, or None if it no longer matches the store.
+
+    Existing is not enough: adding a night to a cell that is already baked must rebuild
+    it, or the new images never appear. The same goes for a base layer that was missing
+    last time (an offline run) and can be had now.
+    """
+    if not os.path.exists(path):
+        return None
+    try:
+        with open(path) as fh:
+            man = json.load(fh)
+    except ValueError:
+        return None
+    ident = lambda es: sorted((e["exposure_id"], e["science_filefracday"]) for e in es)
+    if ident(man["epochs"]) != ident(epochs):
+        return None
+    if want_base and not man.get(base_key) and reference_path(
+            cell["field"], cell["ccdid"], cell["qid"], FILTERCODE.get(cell["fid"], "zr"),
+            download=download):
+        return None
+    return man
+
+
+def build_cell(cell, con, size, force, want_sky=True, download=True):
     key = cell["cell_key"]
     epochs = dedupe_epochs(cell.get("epochs") or [])
     if len(epochs) < 1:
@@ -286,8 +310,10 @@ def build_cell(cell, con, size, force, want_sky=True):
 
     out_dir = os.path.join(OUT_ROOT, key)
     manifest_path = os.path.join(out_dir, "manifest.json")
-    if os.path.exists(manifest_path) and not force:
-        return json.load(open(manifest_path)), "cached"
+    if not force:
+        man = cached_manifest(manifest_path, cell, epochs, "sky", want_sky, download)
+        if man:
+            return man, "cached"
     os.makedirs(out_dir, exist_ok=True)
 
     field, ccdid, qid = cell["field"], cell["ccdid"], cell["qid"]
@@ -324,7 +350,7 @@ def build_cell(cell, con, size, force, want_sky=True):
     sky, sky_meta = None, None
     if want_sky:
         fc = FILTERCODE.get(cell["fid"], "zr")
-        rp = reference_path(field, ccdid, qid, fc)
+        rp = reference_path(field, ccdid, qid, fc, download=download)
         if rp:
             # A reference truncated by an interrupted download raises deep inside
             # astropy. Do NOT let that kill the run: the sky is one optional
@@ -431,6 +457,8 @@ def main():
     ap.add_argument("--size", type=int, default=SIZE)
     ap.add_argument("--no-sky", action="store_true",
                     help="skip the deep reference base layer (no IRSA needed)")
+    ap.add_argument("--offline", action="store_true",
+                    help="use a deep reference only if it is already on disk")
     a = ap.parse_args()
 
     if not os.path.exists(CELLS_JSON):
@@ -447,7 +475,8 @@ def main():
         # One bad cell must not discard the other 25. Failures are recorded as
         # skips with their reason, the same as the deliberate ones.
         try:
-            man, msg = build_cell(c, con, a.size, a.force, want_sky=not a.no_sky)
+            man, msg = build_cell(c, con, a.size, a.force, want_sky=not a.no_sky,
+                                  download=not a.offline)
         except Exception as exc:
             man, msg = None, "%s: %s" % (type(exc).__name__, exc)
         if man is None:

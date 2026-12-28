@@ -86,7 +86,8 @@ def _choose_device(models, gpus):
         cpu = score_families(models, x)
         _place = "gpu"
         gpu = score_families(models, x)
-        worst = max(float(np.abs(cpu[f][a] - gpu[f][a]).max()) for f in cpu for a in cpu[f])
+        # np.max, not max(): it propagates a NaN score, which then fails the test below
+        worst = float(np.max([np.abs(cpu[f][a] - gpu[f][a]) for f in cpu for a in cpu[f]]))
     except Exception as exc:
         worst, why = float("inf"), f"failed: {type(exc).__name__}"
     else:

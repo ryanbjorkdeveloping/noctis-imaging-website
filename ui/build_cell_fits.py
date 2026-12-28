@@ -61,7 +61,7 @@ from ztf_data.fetch import resolve_local
 # would silently produce a different grid than the PNG stack uses.
 from build_cell_stacks import (
     downsampled_grid, dedupe_epochs, reference_path, robust_sigma, FILTERCODE,
-    DIFF_PRODUCT, CELLS_JSON, SIZE,
+    DIFF_PRODUCT, CELLS_JSON, SIZE, cached_manifest,
 )
 
 OUT_ROOT = os.path.join(ROOT, "ui", "data", "survey", "cells")
@@ -98,7 +98,7 @@ def _write_fits(arr, wcs_out, path):
     hdu.writeto(path, overwrite=True, checksum=False, output_verify="silentfix")
 
 
-def build_cell_fits(cell, force):
+def build_cell_fits(cell, force, download=True):
     key = cell["cell_key"]
     epochs = dedupe_epochs(cell.get("epochs") or [])
     if not epochs:
@@ -106,8 +106,10 @@ def build_cell_fits(cell, force):
 
     out_dir = os.path.join(OUT_ROOT, key, "fits")
     manifest_path = os.path.join(out_dir, "manifest.json")
-    if os.path.exists(manifest_path) and not force:
-        return json.load(open(manifest_path)), "cached"
+    if not force:
+        man = cached_manifest(manifest_path, cell, epochs, "ref", True, download)
+        if man:
+            return man, "cached"
     os.makedirs(out_dir, exist_ok=True)
 
     field, ccdid, qid = cell["field"], cell["ccdid"], cell["qid"]
@@ -141,7 +143,7 @@ def build_cell_fits(cell, force):
     # stats out of a multi-MB array client-side.
     ref_name, ref_sky_mu, ref_sky_sigma = None, None, None
     fc = FILTERCODE.get(cell["fid"], "zr")
-    rp = reference_path(field, ccdid, qid, fc)
+    rp = reference_path(field, ccdid, qid, fc, download=download)
     if rp:
         try:
             with fits.open(rp) as hdul:
@@ -206,6 +208,8 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--force", action="store_true", help="rebuild cells already baked")
     ap.add_argument("--cell", help="build only this cell_key")
+    ap.add_argument("--offline", action="store_true",
+                    help="use a deep reference only if it is already on disk")
     a = ap.parse_args()
 
     if not os.path.exists(CELLS_JSON):
@@ -218,7 +222,7 @@ def main():
     for c in cells:
         t0 = time.time()
         try:
-            man, msg = build_cell_fits(c, a.force)
+            man, msg = build_cell_fits(c, a.force, download=not a.offline)
         except Exception as exc:
             man, msg = None, "%s: %s" % (type(exc).__name__, exc)
         if man is None:

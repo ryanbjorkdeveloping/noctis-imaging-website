@@ -23,16 +23,30 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent
 
 
-def step(*args):
+STREAK_PY = ROOT / ".venv_streaks" / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+
+
+def step(*args, python=sys.executable):
     print("\n>>", " ".join(args), flush=True)
     # UTF-8 mode: Windows otherwise defaults to a legacy code page, and the pipeline's
     # own output (arrows, arcsecond marks) would crash it.
     env = {**os.environ, "PYTHONUTF8": "1"}
-    subprocess.run([sys.executable, *args], cwd=ROOT, env=env, check=True)
+    subprocess.run([str(python), *args], cwd=ROOT, env=env, check=True)
+
+
+def check_scorer():
+    """Fail here, not per image: the harvester keeps going without streak scores."""
+    if not STREAK_PY.exists():
+        sys.exit("The streak-model environment is missing. Run the setup script first.")
+    if os.environ.get("NOCTIS_DEVICE", "auto").strip().lower() not in ("", "auto", "cpu"):
+        step("-c", "from ztf_classification.deepstreaks import load_deepstreaks as f; f()",
+             python=STREAK_PY)
 
 
 def run(a):
+    check_scorer()
     harvest = ("-m", "ztf_data.harvest")
+    offline = ["--offline"] if a.offline else []
     step(*harvest, "init")
     if a.offline:
         step(*harvest, "enqueue", "--local")
@@ -40,11 +54,11 @@ def run(a):
         step(*harvest, "enqueue", "--date", a.date,
              "--cadence", f"{a.cells}x{a.epochs}", "--spread")
     step(*harvest, "run", "--workers", str(a.workers), "--batch", "20",
-         "--max-batches", "40", *(["--offline"] if a.offline else []))
+         "--max-batches", "40", *offline)
     step(*harvest, "link")
     step("ui/build_survey.py", "--verify")
-    step("ui/build_cell_stacks.py", *(["--no-sky"] if a.offline else []))
-    step("ui/build_cell_fits.py")
+    step("ui/build_cell_stacks.py", *offline)
+    step("ui/build_cell_fits.py", *offline)
     print("\nDone. View it with:  python run_pipeline.py serve")
 
 
@@ -58,7 +72,7 @@ def serve(a):
 
 
 def test(a):
-    # the tests that need neither telescope data nor a network
+    # the tests that need no telescope data
     for name in ("test_store", "test_harvest_smoke", "test_irsa_guard",
                  "test_quadrant_resolve", "test_streak_scorer"):
         step("-m", f"ztf_data.tests.{name}")

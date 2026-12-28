@@ -75,7 +75,8 @@ def main():
 
     env = ROOT / ".env"
     if not env.exists():
-        env.write_text(f"ZTFDATA='{(ROOT / 'ztfdata').as_posix()}/'\n", encoding="utf-8")
+        folder = (ROOT / "ztfdata").as_posix().replace("'", "\\'")     # C:/Users/O'Brien
+        env.write_text(f"ZTFDATA='{folder}/'\n", encoding="utf-8")
         print(f"wrote {env.name}: images will be stored in {ROOT / 'ztfdata'}")
 
     run = r".venv\Scripts\python" if WINDOWS else ".venv/bin/python"
