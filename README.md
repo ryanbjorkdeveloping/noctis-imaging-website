@@ -309,10 +309,11 @@ There is a setup script for **Windows, macOS, and Linux**. You need [Python 3.11
 recommended. A GPU is optional.
 
 > [!WARNING]
-> **I have only tested this setup on a Mac.** Linux should work much the same way, but I haven't
-> tested it. I haven't tested Windows either, and I'm not sure whether it will work. If you try it on
-> Linux or Windows, please [open an issue](https://github.com/ryanbjorkdeveloping/noctis-imaging-website/issues)
-> and tell me what happened, even if it worked.
+> **I have only run the full pipeline on real sky images on a Mac.** Setup and the basic tests
+> also pass on Windows and Linux, in [automatic checks on GitHub](https://github.com/ryanbjorkdeveloping/noctis-imaging-website/actions/workflows/setup.yml).
+> I expect a full run to work there too, but I'm not sure, especially on Windows. If you try it, please
+> [open an issue](https://github.com/ryanbjorkdeveloping/noctis-imaging-website/issues) and tell me
+> what happened, even if it worked.
 
 ### Windows:
 
@@ -445,7 +446,7 @@ yourself with a pull request.
 
 - **Finding and fixing issues.** I'm interested in contributors who can find problems with
   what's in this repository now and help fix them. The [known limitations](#known-limitations)
-  are a good place to start, and so is trying the setup on Windows or Linux.
+  are a good place to start, and so is trying a full run on Windows or Linux.
 - **Expanding beyond ZTF.** Right now everything here comes from ZTF. I hope contributors can
   help me bring in images from other telescopes and surveys, so the project can cover fields of
   the sky that ZTF doesn't capture.
