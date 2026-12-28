@@ -164,7 +164,7 @@ or retrained here.
 
 # AI assistance:
 - **Me:** I did most of the thinking and planning for this project. I chose the models and data sources, set up the Jupyter notebooks (`notebook/`) and tested the core pipeline stages (alignment through classification) in them myself until they worked, diagnosed the subtraction problem, and checked the results.
-- **Claude Code:** once my notebooks worked, I had Claude scale them into a full pipeline. Claude also wrote much of the code that isn't in the notebooks (asteroid linking, known-object checks, and the survey harvester) and designed and built the website. It helped with debugging and planning as a thinking partner, helped manage version control, and wrote this README, which I reviewed.
+- **Claude Code:** once my notebooks worked, I had Claude scale them into a full pipeline. Claude also wrote much of the code that isn't in the notebooks (asteroid linking, known-object checks, and the survey harvester) and designed and built the website. It wrote the website's text too, including the descriptions, tutorials, and object explainer pages; I read through those pages and checked that the information looked accurate. It also helped with debugging and planning as a thinking partner, helped manage version control, and wrote this README, which I reviewed.
 - **GitHub Copilot:** helped with some README edits, which I reviewed.
 
 # Sample results:
