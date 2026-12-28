@@ -304,9 +304,15 @@ for each model are scripts in `braai_testing/`, `stamp_testing/`, `streak_testin
   <a href="https://irsa.ipac.caltech.edu/"><img alt="IRSA Account" src="https://shieldcn.dev/badge/IRSA%20Account.svg" /></a>
 </p>
 
-Runs on **Windows, macOS, and Linux**. You need [Python 3.11](https://www.python.org/downloads/),
+There is a setup script for **Windows, macOS, and Linux**. You need [Python 3.11](https://www.python.org/downloads/),
 [Git](https://git-scm.com/downloads), and a few GB of free disk space. 16 GB of memory is
 recommended. A GPU is optional.
+
+> [!WARNING]
+> **I have only tested this setup on a Mac.** Linux should work much the same way, but I haven't
+> tested it. I haven't tested Windows either, and I'm not sure whether it will work. If you try it on
+> Linux or Windows, please [open an issue](https://github.com/ryanbjorkdeveloping/noctis-imaging-website/issues)
+> and tell me what happened, even if it worked.
 
 ### Windows:
 
