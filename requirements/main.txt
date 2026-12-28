@@ -1,4 +1,6 @@
 # Main environment (Python 3.11; macOS, Linux and Windows). Versions the project was built with.
+# Not in the project root on purpose: Cloudflare installs a root requirements.txt when it
+# builds the website, which needs none of this.
 numpy==2.4.6
 scipy==1.17.1
 pandas==3.0.4

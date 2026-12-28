@@ -3,7 +3,7 @@ name: Setup on Windows, macOS and Linux
 on:
   push:
     branches: [main]
-    paths: ["**.py", "requirements*.txt", "setup_*", ".github/workflows/setup.yml"]
+    paths: ["**.py", "requirements/**", "setup_*", ".github/workflows/setup.yml"]
   pull_request:
   workflow_dispatch:
 permissions:

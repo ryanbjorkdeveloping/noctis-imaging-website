@@ -64,8 +64,8 @@ def main():
         gpu_note = "NVIDIA GPU if it passes the accuracy check, otherwise CPU"
         streak_extra = ["tensorflow[and-cuda]==2.15.1"]
 
-    venv(".venv", "-r", "requirements.txt")
-    venv(".venv_streaks", "-r", "requirements-streaks.txt", *streak_extra)
+    venv(".venv", "-r", "requirements/main.txt")
+    venv(".venv_streaks", "-r", "requirements/streaks.txt", *streak_extra)
 
     for name, url in MODELS.items():
         if name == "braai" and a.minimal:
