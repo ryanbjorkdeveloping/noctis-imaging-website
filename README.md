@@ -441,6 +441,15 @@ time-domain astronomy, or machine learning for astronomy. You can open an issue 
 bug, point out a mistaken claim, or suggest a better method. You can also fix something
 yourself with a pull request.
 
+### What I'd love help with:
+
+- **Finding and fixing issues.** I'm interested in contributors who can find problems with
+  what's in this repository now and help fix them. The [known limitations](#known-limitations)
+  are a good place to start, and so is trying the setup on Windows or Linux.
+- **Expanding beyond ZTF.** Right now everything here comes from ZTF. I hope contributors can
+  help me bring in images from other telescopes and surveys, so the project can cover fields of
+  the sky that ZTF doesn't capture.
+
 ### Set up your own copy:
 
 1. Fork this repository on GitHub, then clone your fork:
