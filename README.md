@@ -27,13 +27,6 @@ works, what doesn't, and what isn't built yet.
 ### About:
 Built by Ryan Bjork, a high school student, through the PVNet Advanced Technology Research & Education Internship Program (summer 2026 – present). Mentor: Ted Vegvari, PVNet, who gave feedback and guidance throughout.
 
-### Start here (for reviewers):
-- Notebooks showing my testing: `notebook/stage2_subtraction.ipynb`, `notebook/stage4_pipeline.ipynb`
-- Blind asteroid recovery result: see "Numbers" below.
-
-### About / affiliation:
-Research & Development Project developed through PVNet Advanced Technology Research & Education Internship Program.
-
 Not an official ZTF, Rubin Observatory, SLAC, NASA, or Palomar Observatory project.
 
 - **Data:** all imagery is public ZTF survey data from the Palomar 48-inch Samuel Oschin
@@ -43,6 +36,13 @@ Not an official ZTF, Rubin Observatory, SLAC, NASA, or Palomar Observatory proje
   classifiers (object type), and **DeepStreaks** (streaks / fast movers).
 - **"NOCTIS Imaging"** is the name of this project and its website. It is not an
   observatory; the telescope and data are ZTF's.
+
+### Start here (for reviewers):
+- Notebooks showing my testing: `notebook/stage2_subtraction.ipynb`, `notebook/stage4_pipeline.ipynb`
+- `notebook/stage1_alignment.ipynb`, "Cell 3" and "Cell 4": picks the sharpest frame as the reference, then uses each image's WCS to reproject every frame onto its pixel grid.
+- `notebook/stage2_subtraction.ipynb`, "Cell 6: RUNG 2": runs `ois` to match the template's blur to the science image, then compares the leftover noise with plain subtraction.
+- `notebook/stage2_validation.ipynb`, "Cell 5": crops ZTF's official difference image to the same 1000×1000 patch and measures its noise, to compare with my `ois` result.
+- Blind asteroid recovery result: see "Numbers" below.
 
 # What the pipeline does:
 

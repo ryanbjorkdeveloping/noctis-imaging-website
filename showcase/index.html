@@ -846,8 +846,8 @@ footer{border-top:1px solid var(--line);padding-block:clamp(34px,5vw,64px) 30px;
       <div>
         <p class="tag" style="margin-bottom:10px">Figures from the repository</p>
         <dl class="hero-stats">
-          <div><dt>Sky cells harvested</dt><dd data-count="29" data-dur="1500">0</dd></div>
-          <div><dt>Raw detections</dt><dd data-count="288953" data-dur="2300">0</dd></div>
+          <div><dt>Sky cells harvested</dt><dd data-count="94" data-dur="1500">0</dd></div>
+          <div><dt>Raw detections</dt><dd data-count="666811" data-dur="2300">0</dd></div>
           <div><dt>Novel discoveries</dt><dd class="hi-zero" data-count="0" data-dur="1200">0</dd></div>
         </dl>
       </div>
@@ -1161,8 +1161,8 @@ footer{border-top:1px solid var(--line);padding-block:clamp(34px,5vw,64px) 30px;
     <div class="shead rv">
       <span class="num">05 &mdash; COVERAGE</span>
       <h2>The sky we have actually looked at.</h2>
-      <p>Here's a visual showing the real sky cells we've actually harvested from ZTF's archive — 29
-         quadrants of real data across five UT nights between 2018 and 2020, plotted at their true
+      <p>Here's a visual showing the real sky cells we've actually harvested from ZTF's archive — 94
+         quadrants of real data across ten UT nights between 2018 and 2022, plotted at their true
          coordinates. This is a bounded, resumable harvest of chosen sky, not a live nightly survey;
          tile brightness is epoch depth — how many times that patch was revisited and stacked against
          a shared reference.</p>
@@ -1174,7 +1174,7 @@ footer{border-top:1px solid var(--line);padding-block:clamp(34px,5vw,64px) 30px;
       <span><b style="background:var(--cy);opacity:.28"></b>1&ndash;3 epochs stacked</span>
       <span><b style="background:var(--am)"></b>Known object recovered blind &mdash; 2019 BE5</span>
     </div>
-    <p class="tag rv" data-d="2" style="margin-top:14px">29 cells &middot; 209 exposures &middot; 288,953 raw detections &middot;
+    <p class="tag rv" data-d="2" style="margin-top:14px">94 cells &middot; 503 exposures &middot; 666,811 raw detections &middot;
        0 discoveries</p>
     <p class="tag rv" data-d="3" style="margin-top:8px">
        <a href="../ui/cells.html" data-magnet style="color:var(--cy)">browse the sky cells &rarr;</a>
@@ -1210,13 +1210,13 @@ footer{border-top:1px solid var(--line);padding-block:clamp(34px,5vw,64px) 30px;
         <span class="rn">03</span>
         <h3>Survey browser</h3>
         <p>Every exposure the pipeline has processed and how it classified each one. Recoveries, candidates and verdicts stay in separate categories.</p>
-        <span class="rmeta">29 cells &middot; 209 exposures</span>
+        <span class="rmeta">94 cells &middot; 503 exposures</span>
       </a>
       <a class="rcard rv" data-d="4" href="../ui/cells.html" data-magnet>
         <span class="rn">04</span>
         <h3>Sky cells</h3>
         <p>One patch of sky at a time. Step or blink through every repeat visit, aligned on a shared grid, with that visit's detections overlaid.</p>
-        <span class="rmeta">27 cells with image stacks</span>
+        <span class="rmeta">92 cells with image stacks</span>
       </a>
     </div>
   </div>
@@ -2342,9 +2342,9 @@ const cursor = (() => {
 
 /* ═══════════════════════════════════════════════════════════════════════
    10 · ALL-SKY COVERAGE — Aitoff equal-area projection of the REAL harvest
-   The tiles below are not procedural — they are the 29 sky cells our own
+   The tiles below are not procedural — they are the 94 sky cells our own
    ztf_data harvester has actually run (ra/dec + epoch count baked from
-   ui/data/survey/views/cells.json + summary.json, built 2026-08-13). See
+   ui/data/survey/views/cells.json + summary.json, built 2026-08-26). See
    ../ui/cells.html for the live, browsable version of this same data.
    ═══════════════════════════════════════════════════════════════════════ */
 (function sky(){
@@ -2383,14 +2383,36 @@ const cursor = (() => {
   const REAL_CELLS = [
     [139.102617,9.312055,16], [124.421758,15.654823,15], [124.627226,15.050949,14],
     [163.719821,-12.262534,10], [140.727985,2.124063,10], [141.354204,16.499199,10],
-    [139.641689,23.685055,10], [132.771468,30.919366,10], [131.764203,30.910752,10],
-    [137.094926,30.874355,9], [136.088485,30.901056,9], [136.062414,30.035041,9],
-    [134.933208,30.914935,9], [133.925894,30.922103,9], [133.922241,30.055649,9],
-    [134.920526,30.048573,9], [137.059865,30.00869,8], [284.395667,2.107791,4],
-    [291.32382,2.103245,4], [295.175517,9.29053,4], [299.465734,16.476924,4],
-    [149.834788,2.124105,3], [122.703785,15.062115,3], [123.731254,15.059352,2],
-    [127.246499,16.501077,2], [126.34537,16.51504,2], [125.311412,16.519156,2],
-    [122.496227,15.648675,2], [46.240874,-5.067654,1]
+    [197.917382,16.481739,10], [139.641689,23.685055,10], [132.771468,30.919366,10],
+    [131.764203,30.910752,10], [137.094926,30.874355,9], [136.088485,30.901056,9],
+    [136.062414,30.035041,9], [134.933208,30.914935,9], [133.925894,30.922103,9],
+    [133.922241,30.055649,9], [134.920526,30.048573,9], [137.059865,30.00869,8],
+    [184.951433,-12.266221,5], [298.020924,-12.274082,5], [181.313498,-5.074463,5],
+    [188.402561,-5.078683,5], [301.695459,-5.086375,5], [29.51142,2.125262,5],
+    [188.541497,2.270219,5], [102.938895,9.298147,5], [190.047007,9.118854,5],
+    [197.171633,9.294086,5], [204.31189,9.295296,5], [302.191649,9.291703,5],
+    [18.34924,16.510267,5], [205.078342,16.476292,5], [306.748241,16.477478,5],
+    [12.020177,23.679424,5], [19.547967,23.682966,5], [27.071929,23.685156,5],
+    [102.300682,23.673138,5], [192.060362,23.667555,5], [199.54423,23.669515,5],
+    [206.99726,23.662301,5], [311.812751,23.662093,5], [19.91099,30.867899,5],
+    [105.748892,30.858257,5], [121.455343,30.851034,5], [191.1066,30.881797,5],
+    [199.955625,30.853984,5], [317.637849,30.845483,5], [118.854106,38.036064,5],
+    [186.668183,38.070579,5], [196.370953,38.035388,5], [114.774518,45.216716,5],
+    [120.190956,52.386916,5], [284.395667,2.107791,4], [291.32382,2.103245,4],
+    [32.989612,9.312751,4], [225.36277,9.277798,4], [295.175517,9.29053,4],
+    [33.749803,16.5012,4], [219.594164,16.464125,4], [226.862791,16.465277,4],
+    [299.465734,16.476924,4], [214.472175,23.649374,4], [221.952681,23.650499,4],
+    [251.860425,23.691274,4], [266.822701,23.689843,4], [207.785714,30.833367,4],
+    [215.636462,30.835206,4], [223.471426,30.880876,4], [262.735965,30.877011,4],
+    [204.960741,38.014363,4], [213.577214,38.016178,4], [239.408185,38.0587,4],
+    [248.024047,38.058387,4], [256.638904,38.059834,4], [265.254706,38.058773,4],
+    [238.601662,45.238431,4], [248.380325,45.237495,4], [258.152629,45.23778,4],
+    [240.862035,52.408274,4], [251.962375,52.407703,4], [149.834788,2.124105,3],
+    [122.703785,15.062115,3], [316.827959,45.202695,3], [307.476028,52.373361,3],
+    [318.574898,52.373353,3], [279.693056,59.532018,3], [293.035592,59.532817,3],
+    [273.859469,66.670508,3], [123.731254,15.059352,2], [127.246499,16.501077,2],
+    [126.34537,16.51504,2], [125.311412,16.519156,2], [122.496227,15.648675,2],
+    [46.240874,-5.067654,1]
   ];
   // 2019 BE5 — the one known object recovered blind by the linker
   const REAL_RECOVERY = { ra:123.893682, dec:15.162557 };
