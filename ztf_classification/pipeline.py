@@ -284,7 +284,9 @@ def build_streak_batch(results, catalog, diff_data, elong_thresh=1.5, size=144):
     return batch, ids
 
 
-_STREAK_PY = os.path.join(PROJECT_ROOT, ".venv_streaks", "bin", "python")
+# a venv's interpreter lives in Scripts\\python.exe on Windows, bin/python elsewhere
+_STREAK_PY = os.path.join(PROJECT_ROOT, ".venv_streaks",
+                          *(("Scripts", "python.exe") if os.name == "nt" else ("bin", "python")))
 # module-level so ONE persistent server is reused across every call in this process
 # (and, under a ProcessPool sweep, one per worker — module globals are per-process).
 # None = not yet started; False = start failed / died -> stay on the one-shot fallback.

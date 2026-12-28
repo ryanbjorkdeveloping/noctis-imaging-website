@@ -63,8 +63,16 @@ DeepStreaks/
 ui/vendor/
 ui/data/
 
-# Plans / local working notes
+# Plans / local working notes / AI-assistant files: never published
 .opencode/
+.claude/
+CLAUDE.md
+CLAUDE.local.md
+stage*_ztf_handoff_briefing.md
+stage4_*_setup_1.md
+stage4_*_plan.md
+stage4_*_planning.md
+screenshots/
 
 # Harvest run logs (regenerable output, not code)
 *.log

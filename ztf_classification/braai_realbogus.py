@@ -1,7 +1,5 @@
 import os
 import numpy as np
-import tensorflow as tf
-from tensorflow import keras
 
 
 def load_braai(models_dir, base_name="braai_d6_m9"):
@@ -12,6 +10,7 @@ def load_braai(models_dir, base_name="braai_d6_m9"):
     robust path across TF/Keras versions.
     """
     import h5py
+    from tensorflow import keras    # here, not at import: the motion path never needs it
 
     model = keras.Sequential([
         keras.Input(shape=(63, 63, 3)),

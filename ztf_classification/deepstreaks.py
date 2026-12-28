@@ -13,12 +13,20 @@ on the old HDF5 group layout -> we load weights MANUALLY BY NAME via h5py.
 """
 
 import os
-os.environ["CUDA_VISIBLE_DEVICES"] = ""
 os.environ["TF_CPP_MIN_LOG_LEVEL"] = "3"
+# NOCTIS_DEVICE = auto (default: GPU if there is one and it passes the check below),
+# cpu, or gpu (same as auto, but an error instead of a quiet CPU run).
+DEVICE = os.environ.get("NOCTIS_DEVICE", "auto").strip().lower() or "auto"
+if DEVICE == "cpu":
+    os.environ["CUDA_VISIBLE_DEVICES"] = ""
 
+import contextlib
 import json
+import sys
+
 import h5py
-import numpy as np 
+import numpy as np
+import tensorflow as tf
 from keras.models import model_from_json
 
 # project root -> the vendored DeepStreaks clone
@@ -30,6 +38,66 @@ CONFIG_PATH = os.path.join(PROJECT_ROOT, "DeepStreaks", "service", "code", "conf
 FAMILIES = ("rb", "kd", "sl")
 ARCHS = ("vgg6", "resnet50", "densenet121")
 THRESHOLD = 0.5
+
+# where score_families runs: "default" (no GPU in play), or "cpu"/"gpu" on a machine
+# that has one. Set by _choose_device.
+_place = "default"
+
+
+def _log(msg):
+    # stderr, never stdout: the scoring server's stdout is a JSON protocol
+    print(f"[deepstreaks] {msg}", file=sys.stderr, flush=True)
+
+
+def _visible_gpus():
+    if DEVICE not in ("auto", "cpu", "gpu"):
+        raise ValueError(f"NOCTIS_DEVICE={DEVICE!r}: use auto, cpu or gpu")
+    gpus = tf.config.list_physical_devices("GPU")
+    if DEVICE == "cpu":
+        tf.config.set_visible_devices([], "GPU")
+        return []
+    for g in gpus:      # several workers can share one card
+        with contextlib.suppress(ValueError, RuntimeError):
+            tf.config.experimental.set_memory_growth(g, True)
+    return gpus
+
+
+def _choose_device(models, gpus):
+    """Use the GPU only if it reproduces the CPU's scores.
+
+    LOAD-BEARING. Apple's tensorflow-metal runs these models 3.6x faster and WRONG: the
+    VGG6 scores differ by up to 1.0, with no error raised. Speed is never worth that, so
+    every GPU has to agree with the CPU on known stamps before it may score real ones.
+    """
+    global _place
+    _place = "default"
+    if not gpus:
+        if DEVICE == "gpu":
+            raise RuntimeError("NOCTIS_DEVICE=gpu, but TensorFlow sees no GPU")
+        _log("scoring on CPU")
+        return
+    from streak_testing.synthetic_streaks import make_dataset
+    state = np.random.get_state()
+    np.random.seed(0)
+    x = make_dataset(6)[0].astype(np.float32)
+    np.random.set_state(state)
+    try:
+        _place = "cpu"
+        cpu = score_families(models, x)
+        _place = "gpu"
+        gpu = score_families(models, x)
+        worst = max(float(np.abs(cpu[f][a] - gpu[f][a]).max()) for f in cpu for a in cpu[f])
+    except Exception as exc:
+        worst, why = float("inf"), f"failed: {type(exc).__name__}"
+    else:
+        why = f"disagrees with the CPU (scores differ by up to {worst:.2f})"
+    _place = "gpu" if worst < 0.02 else "cpu"
+    if _place == "gpu":
+        _log(f"scoring on GPU (matches the CPU to {worst:.4f})")
+    elif DEVICE == "gpu":
+        raise RuntimeError(f"NOCTIS_DEVICE=gpu, but this GPU {why}")
+    else:
+        _log(f"GPU ignored: it {why}. Scoring on CPU")
 
 # load a single model: architecture from JSON, weights MANUALLY via h5py.
 #
@@ -83,11 +151,13 @@ def load_deepstreaks():
     with open(CONFIG_PATH) as f:
         cfg = json.load(f)["models"]
 
+    gpus = _visible_gpus()          # before any model exists: TF fixes devices on first use
     models = {fam: {} for fam in FAMILIES}
     for fam in FAMILIES:
         for arch in ARCHS:
             base_name = cfg[f"{fam}_{arch}"]
             models[fam][arch] = _load_one(base_name)
+    _choose_device(models, gpus)
     return models
 
 # Score a batch of (N,144,144,1) images through every model. 
@@ -97,7 +167,15 @@ def score_families(models, batch):
     for fam in FAMILIES:
         out[fam] = {}
         for arch in ARCHS:
-            preds = models[fam][arch].predict(batch, verbose=0)
+            model = models[fam][arch]
+            if _place == "default":
+                preds = model.predict(batch, verbose=0)
+            else:
+                # direct calls, not predict(): predict caches a graph whose device is
+                # fixed on first use, so a CPU/GPU comparison would compare nothing
+                with tf.device("/CPU:0" if _place == "cpu" else "/GPU:0"):
+                    preds = np.concatenate([model(batch[i:i + 32], training=False).numpy()
+                                            for i in range(0, len(batch), 32)])
             out[fam][arch] = preds.reshape(-1) # (N, 1) -> (N,)
     return out
 

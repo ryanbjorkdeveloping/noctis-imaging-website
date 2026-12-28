@@ -276,6 +276,8 @@ storage, security, moderation, privacy, and cost.
 | `deploy/` | Static-site build for hosting |
 | `close_up_object_detection/`, `connectors/`, `utilities/`, `main.py` | An earlier, separate OpenCV track that classifies single close-up images |
 | `config.py` | Loads `.env` so ztfquery finds the data folder (import it first) |
+| `setup_windows.bat`, `setup_mac_linux.sh` | One-command setup for each system |
+| `run_pipeline.py` | Process new images, view the results, or test the setup |
 | `serve.sh` | Local web server for the site |
 
 The notebooks keep their original outputs, so they show the testing as it was run. For the
@@ -290,32 +292,59 @@ for each model are scripts in `braai_testing/`, `stamp_testing/`, `streak_testin
   <a href="https://irsa.ipac.caltech.edu/"><img alt="IRSA Account" src="https://shieldcn.dev/badge/IRSA%20Account.svg" /></a>
 </p>
 
-Requires **Python 3.11** on macOS or Linux. Everything runs on a CPU. No GPU is needed.
+Runs on **Windows, macOS, and Linux**. You need [Python 3.11](https://www.python.org/downloads/),
+[Git](https://git-scm.com/downloads), and a few GB of free disk space. 16 GB of memory is
+recommended. A GPU is optional.
+
+### Windows:
+
+```bat
+git clone https://github.com/ryanbjorkdeveloping/noctis-imaging-website.git
+cd noctis-imaging-website
+setup_windows.bat
+.venv\Scripts\python run_pipeline.py test
+```
+
+### macOS and Linux:
 
 ```bash
-python3.11 -m venv .venv && source .venv/bin/activate
-pip install numpy scipy pandas matplotlib pillow requests python-dotenv \
-            opencv-python scikit-image scikit-learn tensorflow h5py \
-            ztfquery astropy reproject photutils astroquery alerce ephem \
-            fastavro cramjam jupyterlab ipykernel ipywidgets
+git clone https://github.com/ryanbjorkdeveloping/noctis-imaging-website.git
+cd noctis-imaging-website
+./setup_mac_linux.sh
+.venv/bin/python run_pipeline.py test
+```
 
-# image subtraction: install from GitHub, after the packages above
+Both scripts create two Python environments (DeepStreaks needs older libraries than the rest
+of the project), download the pretrained models, and write a `.env` file saying where images
+are stored. They are safe to re-run.
+
+### CPU or GPU:
+
+The pipeline picks for you each time it runs. If TensorFlow finds a GPU, the pipeline first
+scores a set of test images on both the GPU and the CPU, and uses the GPU only if the answers
+match. Otherwise it uses the CPU. The first lines of output say which one was picked.
+
+| Computer | What scores the streak images |
+| --- | --- |
+| Linux with an NVIDIA GPU | GPU, if it passes the check |
+| Windows with an NVIDIA GPU | CPU. For the GPU, install [WSL2](https://learn.microsoft.com/windows/wsl/install) and follow the Linux steps inside it ([TensorFlow has no GPU support on native Windows after 2.10](https://www.tensorflow.org/install/pip)) |
+| Mac | CPU. Apple's GPU plugin was 3.6× faster in my test but gave wrong scores, so setup does not install it |
+| Anything else | CPU |
+
+To choose yourself, add `--device cpu` or `--device gpu` to `run_pipeline.py run`. The GPU only
+speeds up streak scoring; finding sources in each image always runs on the CPU. NVIDIA support
+has not been tested on real hardware yet, so please open an issue if you try it.
+
+### Optional extras:
+
+These are only needed for the subtraction notebooks and the light-curve evaluation. The
+light-curve steps have only been run on macOS.
+
+```bash
+# image subtraction, inside .venv
 pip install setuptools wheel
 pip install --no-build-isolation git+https://github.com/toros-astro/ois
 pip install git+https://github.com/dguevel/PyZOGY
-```
-
-PyZOGY may print an `Invalid script entry point` error. The library still installs.
-There is no pinned requirements file yet; the versions used are in the tables above.
-
-Two classifiers need their own environments because their dependencies clash with the
-main one:
-
-```bash
-# DeepStreaks
-python3.11 -m venv .venv_streaks
-.venv_streaks/bin/pip install tensorflow==2.15.1 keras==2.15.0 numpy==1.26.4 \
-            pillow astropy scikit-image matplotlib h5py
 
 # ALeRCE light-curve classifier (clone it to lc_classifier/ first)
 python3.11 -m venv .venv_lc
@@ -324,11 +353,14 @@ python3.11 -m venv .venv_lc
 .venv_lc/bin/pip install -e lc_classifier/ --no-deps
 ```
 
-**Website.** `bash ui/bootstrap.sh` downloads Aladin Lite and prepares the viewer's data
+PyZOGY may print an `Invalid script entry point` error. The library still installs.
+
+**Difference viewer.** The survey and sky-cell pages need nothing extra. The difference viewer
+(`ui/index.html`) shows one fixed field and has its own build: `bash ui/bootstrap.sh` downloads Aladin Lite and prepares the viewer's data
 (it needs pipeline outputs already on disk). Deploying also needs `rclone` and a
 Cloudflare account.
 
-**Data access.** Copy `.env.example` to `.env` and set `ZTFDATA` to a download folder.
+**Data access.** Setup stores images in `ztfdata/`; edit `ZTFDATA` in `.env` to move them.
 Downloading needs a free [IRSA account](https://irsa.ipac.caltech.edu/). `ztfquery` asks
 for your login the first time and caches it.
 
@@ -337,6 +369,27 @@ for your login the first time and caches it.
 `stamp_classifier_model/`, `lc_classifier/`). Clone the upstream model repos to use them.
 
 # Running it:
+
+### Add new images:
+
+Use `.venv\Scripts\python` instead of `.venv/bin/python` on Windows.
+
+```bash
+# download a night, find what changed, and rebuild the survey pages
+.venv/bin/python run_pipeline.py run --date 2019-02-08 --cells 3 --epochs 5
+
+# or process ZTF difference images already in the data folder, with no downloads
+.venv/bin/python run_pipeline.py run --offline
+
+# look at the results: http://localhost:8765/ui/survey.html
+.venv/bin/python run_pipeline.py serve
+```
+
+`--cells` is how many patches of sky and `--epochs` is how many images of each. Expect about a
+minute per image plus download time. You can stop and re-run it: finished images are skipped.
+Results stay on your computer; they do not appear on noctisimaging.com.
+
+### Individual steps:
 
 ```bash
 # the website (serves the project root; needs http, not file://)

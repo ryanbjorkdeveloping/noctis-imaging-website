@@ -739,13 +739,37 @@ class _LegacyResult:
         self.cutouts_dir = cutouts_dir
 
 
+def _check_pid(pid):
+    """Raise ProcessLookupError if pid is not running."""
+    if os.name != "nt":
+        os.kill(pid, 0)
+        return
+    # NOT os.kill on Windows: signal 0 is CTRL_C_EVENT there, so the "harmless" probe
+    # would send a real Ctrl-C instead of asking a question.
+    import ctypes
+    from ctypes import wintypes
+    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    k32.OpenProcess.restype = wintypes.HANDLE
+    k32.OpenProcess.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
+    k32.GetExitCodeProcess.argtypes = (wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD))
+    k32.CloseHandle.argtypes = (wintypes.HANDLE,)
+    handle = k32.OpenProcess(0x1000, False, pid)    # PROCESS_QUERY_LIMITED_INFORMATION
+    if not handle:
+        raise ProcessLookupError(pid)
+    code = wintypes.DWORD()
+    k32.GetExitCodeProcess(handle, ctypes.byref(code))
+    k32.CloseHandle(handle)
+    if code.value != 259:                           # STILL_ACTIVE
+        raise ProcessLookupError(pid)
+
+
 def acquire_lock():
     """One harvester at a time: reset_running() would otherwise steal a live claim."""
     LOCKFILE.parent.mkdir(parents=True, exist_ok=True)
     if LOCKFILE.exists():
         try:
             pid = int(LOCKFILE.read_text().strip())
-            os.kill(pid, 0)
+            _check_pid(pid)
             raise RuntimeError(f"another harvester is running (pid {pid}); "
                                f"remove {LOCKFILE} if that is stale")
         except (ValueError, ProcessLookupError, PermissionError):

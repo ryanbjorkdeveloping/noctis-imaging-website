@@ -30,8 +30,10 @@ for src in "$DIFF_SRC" "$CAT_SRC" "$VER_SRC"; do
 done
 
 mkdir -p ui/data/fits ui/data/catalog
-# Copy catalogs verbatim.
-cp "$CAT_SRC" ui/data/catalog/
+# Copy catalogs...
+# ...minus the local folder in stamp_path: this file is PUBLISHED, and an absolute path
+# leaks the machine's username. The UI only ever reads the basename.
+sed -E 's#(^|[ "])/[^ "]*/(src_[pm]1_[0-9]+\.npy)#\1\2#g' "$CAT_SRC" > "ui/data/catalog/$(basename "$CAT_SRC")"
 cp "$VER_SRC" ui/data/catalog/
 
 # Decompress the .fits.fz to a plain uncompressed .fits, because Aladin Lite v3's

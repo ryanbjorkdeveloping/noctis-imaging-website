@@ -580,11 +580,11 @@ def _exposure_thumbs(exposure, dets, out_root):
     at all, so re-running the export after adding one night costs only that night.
     """
     eid = exposure["exposure_id"]
-    rel_dir = os.path.join("thumbs", str(eid))
+    rel_dir = f"thumbs/{eid}"          # a URL in the export: "/" on every OS
     abs_dir = os.path.join(out_root, rel_dir)
     meta_path = os.path.join(abs_dir, "channels.json")
 
-    wanted = {d["row_id"]: os.path.join(rel_dir, f"{d['row_id']}.png") for d in dets}
+    wanted = {d["row_id"]: f"{rel_dir}/{d['row_id']}.png" for d in dets}
     if os.path.exists(meta_path):
         try:
             with open(meta_path) as f:

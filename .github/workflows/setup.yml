@@ -1,0 +1,27 @@
+# Runs each system's real setup script on a clean machine, then the offline tests.
+name: Setup on Windows, macOS and Linux
+on:
+  push:
+    branches: [main]
+    paths: ["**.py", "requirements*.txt", "setup_*", ".github/workflows/setup.yml"]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  setup:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-latest, setup: .\setup_windows.bat, py: .venv\Scripts\python }
+          - { os: macos-latest, setup: ./setup_mac_linux.sh, py: .venv/bin/python }
+          - { os: ubuntu-latest, setup: ./setup_mac_linux.sh, py: .venv/bin/python }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.11" }
+      - run: ${{ matrix.setup }} --minimal
+      - run: ${{ matrix.py }} run_pipeline.py test

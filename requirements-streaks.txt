@@ -1,0 +1,10 @@
+# DeepStreaks environment (.venv_streaks). Keras 2 is required by the pretrained weights,
+# which is why this cannot share the main environment.
+tensorflow==2.15.1
+keras==2.15.0
+numpy==1.26.4
+pillow
+astropy
+scikit-image
+matplotlib
+h5py
