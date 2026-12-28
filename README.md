@@ -24,6 +24,13 @@ not discovered anything new.** Its results are recoveries of catalogued objects,
 unconfirmed candidates, and classifications. The sections below try to say exactly what
 works, what doesn't, and what isn't built yet.
 
+### About:
+Built by Ryan Bjork, a high school student, through the PVNet Advanced Technology Research & Education Internship Program (summer 2026 – present). Mentor: Ted Vegvari, PVNet, who gave feedback and guidance throughout.
+
+### Start here (for reviewers):
+- Notebooks showing my testing: `notebook/stage2_subtraction.ipynb`, `notebook/stage4_pipeline.ipynb`
+- Blind asteroid recovery result: see "Numbers" below.
+
 ### About / affiliation:
 Research & Development Project developed through PVNet Advanced Technology Research & Education Internship Program.
 
@@ -44,7 +51,7 @@ The work is organized in stages. Each stage reads the output of the one before i
 | Stage | What it does |
 | --- | --- |
 | 1. Query + align | Query IRSA for every epoch of a ZTF grid cell, download frames, and reproject them onto a common pixel grid using each frame's WCS. Code: `ztf_data/epochs.py`, `fetch.py`, `align.py` |
-| 2. Difference imaging | Median-stack many sharp epochs into a deep reference template, then subtract it from a science frame so static stars cancel and only changes remain. We tried naive subtraction, `ois` (Alard–Lupton), and `PyZOGY`. For classification we use ZTF's own official difference image. Code: `ztf_data/template.py`, `notebook/stage2*.ipynb` |
+| 2. Difference imaging | Median-stack many sharp epochs into a deep reference template, then subtract it from a science frame so static stars cancel and only changes remain. I tried naive subtraction, `ois` (Alard–Lupton), and `PyZOGY`. For classification I use ZTF's own official difference image. Code: `ztf_data/template.py`, `notebook/stage2*.ipynb` |
 | 3. Detect + measure | Background/noise map, segmentation of both positive and negative residuals at 3σ (deliberately inclusive), deblending, then a catalog: position, RA/Dec, flux, S/N, elongation. Each detection gets a 63×63 (science, reference, difference) cutout. Code: `ztf_data/detect.py`, `measure.py` |
 | 4. Real/bogus + type | **braai** scores each cutout P(real). Detections that match an ALeRCE object are typed (variable star / AGN / supernova / asteroid). An older ALeRCE stamp CNN also runs locally. Code: `ztf_classification/` |
 | 5. Motion | Elongated detections are cut as 144×144 streak stamps and scored by the **DeepStreaks** cascade. Candidates are then linked across exposures (and adjacent fields) within one night into tracks with a measured rate and direction, and checked against the **SkyBoT** known-asteroid service. Code: `ztf_data/streaks.py`, `link.py`, `novelty.py` |
@@ -153,7 +160,12 @@ or retrained here.
 | JupyterLab 4.6.0, ipykernel 7.3.0, ipywidgets 8.1.8 | Notebooks and download progress bars |
 | Bash, curl | Setup, build, and serve scripts |
 | Git, GitHub | Version control |
-| Claude Code | AI coding assistant |
+| Claude Code | AI coding assistant (see AI assistance below) |
+
+# AI assistance:
+- **Me:** I did most of the thinking and planning for this project. I chose the models and data sources, set up the Jupyter notebooks (`notebook/`) and tested the core pipeline stages (alignment through classification) in them myself until they worked, diagnosed the subtraction problem, and checked the results.
+- **Claude Code:** once my notebooks worked, I had Claude scale them into a full pipeline. Claude also wrote much of the code that isn't in the notebooks (asteroid linking, known-object checks, and the survey harvester) and designed and built the website. It helped with debugging and planning as a thinking partner, helped manage version control, and wrote this README, which I reviewed.
+- **GitHub Copilot:** helped with some README edits, which I reviewed.
 
 # Sample results:
 
@@ -187,10 +199,10 @@ without any ephemeris. It is a known object, so this is a recovery, not a discov
 ### Numbers:
 
 **Real/bogus (braai).** On ZTF's own native cutouts for labelled objects, braai recall was
-**0.957** (22 of 23). On cutouts we made ourselves for our own field, recall was only
-**~0.05–0.14**. We traced the gap to a sub-pixel registration *dipole* in how we build the
+**0.957** (22 of 23). On cutouts I made myself for my own field, recall was only
+**~0.05–0.14**. I traced the gap to a sub-pixel registration *dipole* in how I build the
 science and reference channels. The model and the data were fine. When a detection matches
-an ALeRCE object, we score braai on ZTF's native cutout instead, which raised recall on our
+an ALeRCE object, I score braai on ZTF's native cutout instead, which raised recall on my
 own 2020 detections from **0.109 → 0.781**.
 
 **Full pipeline on one real field (2020).** 114 detections → braai gate → classification.
@@ -208,16 +220,16 @@ validation of the detector.
 16 "novel" objects. The linker rejected all of them as fixed-position subtraction
 artifacts. That's the main reason the linking stage exists.
 
-**A faint limit (2018 VJ10, V≈17.6).** Our detection stage found it, but DeepStreaks'
+**A faint limit (2018 VJ10, V≈17.6).** My detection stage found it, but DeepStreaks'
 pretrained real/bogus gate rejected it. End-to-end recovery works for bright fast movers
 (BE5, V≈15.1) but not for this fainter one. Two data points, not a calibrated limit.
 
 **Type classifiers.** The local 2020 ALeRCE stamp CNN agreed with ALeRCE labels on
 **~0.70** of a fair test set. The ALeRCE light-curve forest scored 0.66 at the top level
 (5/5 on eclipsing binaries) on a 29-object test set. Both are pretrained models. These
-numbers measure agreement with ALeRCE on our inputs, not new science.
+numbers measure agreement with ALeRCE on my inputs, not new science.
 
-**Survey store.** About **666,800 detections across 503 exposures** harvested so far. About
+**Survey store.** **666,811 detections across 503 exposures** harvested so far. About
 110,000 are exported to the website, each with its own cutout.
 
 # Current status vs. planned:
@@ -232,7 +244,7 @@ numbers measure agreement with ALeRCE on our inputs, not new science.
 ### Known limitations:
 
 - **No novel discoveries.** Nothing found here has been confirmed as new.
-- **Registration dipole.** braai performs poorly on cutouts we build ourselves. Fixing it
+- **Registration dipole.** braai performs poorly on cutouts I build myself. Fixing it
   would need real sub-pixel registration and PSF matching, which is a major project. Native
   ZTF cutouts are only available for objects ZTF already alerted on.
 - **Linking is within a single night only.** No multi-night orbit linking.
@@ -270,7 +282,7 @@ storage, security, moderation, privacy, and cost.
 | `ztf_classification/` | braai gate, ALeRCE / stamp classifiers, DeepStreaks wrapper, pipeline orchestrator |
 | `streak_testing/` | DeepStreaks scoring server + recovery / hunt scripts |
 | `braai_testing/`, `stamp_testing/`, `lc_testing/` | Evaluation scripts for each classifier |
-| `notebook/` | Tutored, rung-by-rung notebooks for each stage |
+| `notebook/` | Step-by-step notebooks for each stage |
 | `ui/` | The results UI (difference viewer, survey map, cell viewers) + build scripts |
 | `showcase/` | The website's overview, about, tutorial, and object-explainer pages |
 | `deploy/` | Static-site build for hosting |
@@ -418,17 +430,56 @@ Those report what they could not check instead of failing silently.
   <a href="LICENSE"><img alt="MIT License" src="https://shieldcn.dev/badge/MIT%20License.svg?color=636363" /></a>
 </p>
 
-Feedback is welcome, especially from people who work in astronomical imaging, time-domain
-astronomy, or machine learning for astronomy. You can open an issue to report a bug, point
-out a mistaken claim, or suggest a better method. Small pull requests are welcome too.
+Contributions are welcome, especially from people who work in astronomical imaging,
+time-domain astronomy, or machine learning for astronomy. You can open an issue to report a
+bug, point out a mistaken claim, or suggest a better method. You can also fix something
+yourself with a pull request.
+
+### Set up your own copy:
+
+1. Fork this repository on GitHub, then clone your fork:
+
+   ```bash
+   git clone https://github.com/<your-username>/noctis-imaging-website.git
+   cd noctis-imaging-website
+   ```
+
+2. Follow [Setup](#setup) to create `.venv` and install the packages. You only need
+   `.venv_streaks`, `.venv_lc`, and the model repos if you are changing the classifiers.
+3. Copy `.env.example` to `.env` and set `ZTFDATA` to a folder on your computer. An empty
+   folder is fine for the tests below.
+4. Check that it works. These tests need no downloaded data, model weights, or IRSA account:
+
+   ```bash
+   python -m ztf_data.tests.test_store
+   python -m ztf_data.tests.test_harvest_smoke
+   python -m ztf_data.tests.test_irsa_guard
+   python -m ztf_data.tests.test_quadrant_resolve
+   ```
+
+### Make a change:
+
+1. Create a separate branch. Please do not work on `main`:
+
+   ```bash
+   git checkout -b fix/short-description
+   ```
+
+2. Keep each branch to one fix or feature, and run the tests above again.
+3. Push the branch to your fork and open a pull request into `main`. Say what you changed,
+   why, and how you tested it. Include a screenshot for website changes.
+4. I review every pull request before it is merged into `main`, and I may ask for changes.
+
 Please open an issue before changing constants such as the self-subtraction guards or the
-streak-stamp scaling, since the results depend on them.
+streak-stamp scaling, since the results depend on them. Do not commit `.env`, downloaded
+ZTF data, or model weights.
 
 **License:** MIT. See [LICENSE](LICENSE). It covers this project's own code; the ZTF data and
 the pretrained models keep their own terms.
 
 # Acknowledgements:
 
+- **PVNet** Advanced Technology Research & Education Internship Program, and my mentor **Ted Vegvari**, for guidance and feedback.
 - **Zwicky Transient Facility.** Based on observations obtained with the Samuel Oschin
   48-inch Telescope at Palomar Observatory as part of the Zwicky Transient Facility
   project. ZTF is supported by the U.S. National Science Foundation and a collaboration
@@ -443,5 +494,5 @@ the pretrained models keep their own terms.
 - **astropy**, **photutils**, **reproject**, **ztfquery**, **ois** (Alard–Lupton optimal
   image subtraction), and **PyZOGY** (ZOGY image subtraction).
 
-This project only uses these tools and data. It is not affiliated with or endorsed by any
-of the organizations above.
+This project was done through a PVNet internship. It only uses the other tools and data
+above, and is not affiliated with or endorsed by any of the other organizations listed.
